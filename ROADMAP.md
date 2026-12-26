@@ -4,14 +4,14 @@
 
 ## 当前进度 · 2026-12-26
 
-**下一步为 [08c 和 Q1 真机验收](TASKS.md)准备可复用的脱敏记录。** G1 模拟联调和 Q1 干净构建检查已通过。语音延迟、升级和真实使用体验仍需设备窗口，完成前暂缓发布。
+**[08c 和 Q1](TASKS.md) 已有[本地验收表](DEVELOPMENT.md#生成设备验收记录)，待真机测量。** G1 模拟联调和 Q1 干净构建检查已通过。等待设备期间先简化计时事件的本地采集，减少手工摘录。语音延迟、升级和真实使用体验通过验收前暂缓发布。
 
 我们的目标是让用户戴上头显就能接着昨天的话题，在对话中随时打断角色，交给电脑的任务也能看到进度、决定是否继续。
 
 | 当前状态 | 已确认的范围 |
 | --- | --- |
 | 构建版本 | [5.3.0（34）](app/build.gradle.kts)。下方 5.4 至 6.0 表示开发里程碑，尚未作为这些版本发布。 |
-| 已验证 | [01–07 验收修复](https://github.com/WhiteChristmas/VR-Agent-Companion/compare/018ad5a...7b7ba89)、08a、08b 和 G1a–G1c 已通过[远端检查](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51985683384)。本地已核对干净构建中的 APK 版本、5 个资源文件、Windows 文件版本和 3 个桌面模型，见[打包检查](ASSETS.md#干净构建核对)。 |
+| 已验证 | [01–07 验收修复](https://github.com/WhiteChristmas/VR-Agent-Companion/compare/018ad5a...7b7ba89)、08a、08b 和 G1a–G1c 已通过[远端检查](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51985683384)。[Q1 远端构建检查](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51989464428)已核对 APK 版本、5 个资源文件、Windows 文件版本和 3 个桌面模型，见[打包检查](ASSETS.md#干净构建核对)。 |
 | 待验证 | 实际语音延迟、三角色听感、完整跨端流程、头显升级和性能。现有模拟结果不能证明这些体验已经达标。 |
 
 ## 发布前的三步
