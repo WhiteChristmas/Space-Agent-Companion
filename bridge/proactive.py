@@ -122,7 +122,9 @@ class ProactivePolicy:
         min_interval_sec: int | None = None,
     ) -> dict:
         cur = self.config()
-        next_enabled = cur["enabled"] if enabled is None else bool(enabled)
+        if enabled is not None and not isinstance(enabled, bool):
+            raise ValueError("enabled must be a boolean")
+        next_enabled = cur["enabled"] if enabled is None else enabled
         next_start = cur["quietStart"] if quiet_start is None else str(quiet_start).strip()
         next_end = cur["quietEnd"] if quiet_end is None else str(quiet_end).strip()
         _parse_hhmm(next_start)

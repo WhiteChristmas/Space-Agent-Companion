@@ -106,6 +106,10 @@ uv run --frozen --python 3.11 python -m unittest -v test_release_gate_g1 test_pa
 uv run --frozen --python 3.11 python -m unittest -v test_memory_migration test_memory_share test_task_journal test_proactive test_auto_behavior
 ```
 
+静默与回滚联调用 `uv run --frozen --python 3.11 python -m unittest -v test_release_gate_g1.ReleaseGateG1Tests.test_g1_migrated_workspace_silence_restart_and_rollback test_memory_migration`。用例只操作临时匿名库。先迁移，再用配对头显检查显式预约与默认静默。桌面暂停提醒后重启模拟服务，确认两台头显都保持静默。解除暂停后同时发送休息请求，只应收到一条文字提醒，全程不应出现二进制音频。关闭模拟服务后回滚，检查原有记忆、预约和 SQLite 完整性。
+
+重复迁移会生成独立的默认备份，显式指定已存在的备份路径会报错。演练时保存每次返回的 `backup_path`，按需要恢复的时间点选择。回滚会替换整个数据库，迁移后的变更不会保留。完整性和表结构检查无法鉴别备份属于哪个用户或工作区。
+
 任务联调用 `uv run --frozen --python 3.11 python -m unittest -v test_release_gate_g1.ReleaseGateG1Tests.test_g1_approval_and_paired_task_recovery`。两台模拟头显使用同一回环地址和不同配对凭据。第一台发送文字请求，桌面命令处理器先拒绝一项，再批准另一项。检查第一条任务消息为 `awaiting_approval`，批准后才出现 `running`。执行中断开连接，第二台即使持有任务 ID 也不能接管、取消或读日志。原设备通过 `resume_session` 取回进度、控制台输出及最终结果。核对模拟执行器调用次数和临时任务库记录。用例不运行真实命令。
 
 单独复现记忆隔离用 `uv run --frozen --python 3.11 python -m unittest -v test_release_gate_g1.ReleaseGateG1Tests.test_g1_paired_memory_through_desktop_and_headset_messages`。该用例通过本机 WSS 发送头显消息，调用桌面命令处理器，使用临时 SQLite 库和模拟模型。模型回显当前记忆和前几轮对话，便于检测撤销后从历史回复重新带入的内容。测试不操作桌面界面，不连接云端。

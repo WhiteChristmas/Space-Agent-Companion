@@ -401,8 +401,9 @@ class ReleaseGateG1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(j2.get("task-g1-1", device_id=DEV_B))
         self.assertIsNone(TaskJournal(self.db_path, self.ws_beta, boot_session="boot-2").get("task-g1-1"))
 
-    def test_g1_anonymous_migration_and_rollback(self):
-        legacy_db = self.root / "legacy_g1.sqlite3"
+    async def test_g1_migrated_workspace_silence_restart_and_rollback(self):
+        legacy_db = self.root / "data" / "naiwa.sqlite3"
+        legacy_db.parent.mkdir()
         backup_db = self.root / "legacy_g1.bak"
         scope = str(self.ws_alpha.resolve())
         with closing(sqlite3.connect(legacy_db)) as db, db:
@@ -420,10 +421,65 @@ class ReleaseGateG1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], mem.facts(device_id=DEV_A, character_id="dragon"))
         self.assertEqual([], mem.facts(device_id=DEV_B, character_id="naiwa"))
 
+        pairing = PairingManager(store=MemoryPairingStore(), timeout=5.0)
+        tls_store = MemoryTlsStore()
+        ssl_ctx = build_pinned_client_ssl_context()
+
+        async def messages(ws, **request):
+            # The character acknowledgement is an ordered barrier after the request.
+            await ws.send(json.dumps(request))
+            await ws.send(json.dumps(dict(type="character", id="naiwa")))
+            lines = []
+            async with asyncio.timeout(3):
+                while True:
+                    raw = await ws.recv()
+                    self.assertIsInstance(raw, str, "Rest reminders must never send audio")
+                    event = json.loads(raw)
+                    if event["type"] == "character":
+                        return lines
+                    if event["type"] == "transcript":
+                        self.assertEqual("system", event["role"])
+                        lines.append(event["text"])
+
+        async def offer(ws):
+            return await messages(ws, type="rest_opportunity", available=True)
+
+        async with self._workspace_server(self.ws_alpha, pairing, tls_store) as (desktop, url):
+            token_a = await self._pair_client(url, desktop, DEV_A, "Headset A")
+            token_b = await self._pair_client(url, desktop, DEV_B, "Headset B")
+            async with websockets.connect(url, ssl=ssl_ctx) as a:
+                lines = await messages(a, type="start", device_id=DEV_A, token=token_a)
+                self.assertTrue(any("复查日志" in line for line in lines))
+                self.assertEqual([], await offer(a))
+                desktop.command(dict(type="proactive_update", enabled="false"))
+                self.assertFalse(desktop.runtime.proactive.config()["enabled"])
+                desktop.command(dict(type="proactive_update", enabled=True, quietStart="00:00", quietEnd="00:00"))
+                desktop.command(dict(type="proactive_snooze", minutes=60))
+                self.assertEqual([], await offer(a))
+
+        async with self._workspace_server(self.ws_alpha, pairing, tls_store) as (desktop, url):
+            async with (
+                websockets.connect(url, ssl=ssl_ctx) as a,
+                websockets.connect(url, ssl=ssl_ctx) as b,
+            ):
+                for ws, device, token in ((a, DEV_A, token_a), (b, DEV_B, token_b)):
+                    lines = await messages(ws, type="start", device_id=device, token=token)
+                    self.assertFalse(any("复查日志" in line for line in lines))
+                    self.assertEqual([], await offer(ws))
+                desktop.command(dict(type="proactive_snooze", minutes=0))
+                first, second = await asyncio.gather(offer(a), offer(b))
+                self.assertEqual(1, len(first + second))
+                self.assertIn("奶蛙", (first + second)[0])
+                self.assertEqual([], await offer(a))
+                self.assertEqual([], await offer(b))
+
         rollback_memory_db(legacy_db, backup_db)
         with closing(sqlite3.connect(legacy_db)) as db:
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
             rows = db.execute("SELECT fact FROM facts").fetchall()
+            self.assertEqual([("复查日志",)], db.execute("SELECT reminder FROM preferences").fetchall())
+            self.assertEqual("ok", db.execute("PRAGMA quick_check").fetchone()[0])
+        self.assertNotIn("proactive_config", tables)
         self.assertNotIn("facts_v2", tables)
         self.assertEqual([("偏好中文",)], rows)
 

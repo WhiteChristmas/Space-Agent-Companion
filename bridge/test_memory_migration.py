@@ -73,6 +73,41 @@ class MemoryMigrationAndIsolationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([("偏好简短回答",), ("使用中文汇报",)], legacy_rows)
             self.assertNotIn("facts_v2", tables)
 
+    def test_repeat_migration_preserves_first_restore_point(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.sqlite3"
+            self._create_legacy_db(path, tmp)
+            first = migrate_memory_db(path).backup_path
+            original = first.read_bytes()
+            second = migrate_memory_db(path)
+            self.assertTrue(second.already_v2)
+            self.assertNotEqual(first, second.backup_path)
+            self.assertEqual(original, first.read_bytes())
+            with self.assertRaises(FileExistsError):
+                migrate_memory_db(path, backup_path=first)
+            self.assertEqual(original, first.read_bytes())
+            rollback_memory_db(path, second.backup_path)
+            self.assertEqual(2, len(Memory(path, Path(tmp)).facts()))
+            rollback_memory_db(path, first)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual([], db.execute("SELECT name FROM sqlite_master WHERE name='facts_v2'").fetchall())
+
+    def test_invalid_restore_does_not_replace_memory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.sqlite3"
+            self._create_legacy_db(path, tmp)
+            original = path.read_bytes()
+            backup = path.with_suffix(".bak")
+            backup.touch()
+            with self.assertRaises(ValueError):
+                rollback_memory_db(path, path)
+            for content in ("", "CREATE TABLE unrelated(id INTEGER)", "CREATE TABLE facts(id INTEGER)"):
+                with closing(sqlite3.connect(backup)) as db:
+                    db.execute(content)
+                with self.assertRaises(ValueError):
+                    rollback_memory_db(path, backup)
+                self.assertEqual(original, path.read_bytes())
+
     async def test_agent_memory_isolated_by_character_and_device(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

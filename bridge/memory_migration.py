@@ -86,8 +86,20 @@ def migrate_memory_db(
     backup = Path(backup_path) if backup_path is not None else target.with_name(target.name + ".pre_m1.bak")
     backup.parent.mkdir(parents=True, exist_ok=True)
 
-    with closing(sqlite3.connect(target)) as src, closing(sqlite3.connect(backup)) as dst:
-        src.backup(dst)
+    # SQLite backup overwrites an existing destination, including the first legacy snapshot.
+    try:
+        backup.touch(exist_ok=False)
+    except FileExistsError:
+        if backup_path is not None:
+            raise
+        backup = target.with_name(f"{target.name}.pre_m1.{uuid4().hex}.bak")
+        backup.touch(exist_ok=False)
+    try:
+        with closing(sqlite3.connect(target)) as src, closing(sqlite3.connect(backup)) as dst:
+            src.backup(dst)
+    except Exception:
+        backup.unlink(missing_ok=True)
+        raise
 
     stamp = _utc_now()
     with closing(sqlite3.connect(target)) as db, db:
@@ -154,12 +166,31 @@ def rollback_memory_db(db_path: Path, backup_path: Path) -> None:
     backup = Path(backup_path)
     if not backup.is_file():
         raise FileNotFoundError(f"Backup not found: {backup}")
-    with closing(sqlite3.connect(backup)) as check:
-        check.execute("PRAGMA schema_version").fetchone()
+    if target.exists() and target.samefile(backup):
+        raise ValueError("Restore requires a separate backup file")
     tmp = target.with_name(f"{target.name}.restore.{os.getpid()}.{uuid4().hex[:6]}")
     try:
         with closing(sqlite3.connect(backup)) as src, closing(sqlite3.connect(tmp)) as dst:
             src.backup(dst)
+            # Validate the actual snapshot before replacing anything. Empty files
+            # also open as SQLite databases and pass a plain integrity check.
+            if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise ValueError("Backup failed SQLite integrity check")
+            schemas = {
+                "facts": {"id", "scope", "fact"},
+                "preferences": {"scope", "share_facts", "reminder"},
+                "facts_v2": {"id", "scope", "device_id", "character_id", "fact"},
+                "preferences_v2": {"scope", "device_id", "character_id", "share_facts", "reminder"},
+            }
+            found = False
+            for table, required in schemas.items():
+                if _table_exists(dst, table):
+                    columns = {row[1] for row in dst.execute(f"PRAGMA table_info({table})")}
+                    if not required <= columns:
+                        raise ValueError(f"Invalid memory table: {table}")
+                    found = True
+            if not found:
+                raise ValueError("Backup has no memory tables")
         os.replace(tmp, target)
     finally:
         if tmp.exists():
