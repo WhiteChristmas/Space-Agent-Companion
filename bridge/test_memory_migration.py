@@ -16,7 +16,9 @@ from memory_migration import migrate_memory_db, rollback_memory_db
 
 
 class MemoryMigrationAndIsolationTests(unittest.IsolatedAsyncioTestCase):
-    def _create_legacy_db(self, db_path: Path, scope: str):
+    def _create_legacy_db(self, db_path: Path, workspace: Path):
+        # Match Memory.scope even when Windows TEMP contains an 8.3 alias.
+        scope = str(workspace.resolve())
         with closing(sqlite3.connect(db_path)) as db, db:
             db.execute("""CREATE TABLE facts(
                 id INTEGER PRIMARY KEY, scope TEXT NOT NULL, fact TEXT NOT NULL, UNIQUE(scope, fact))""")
@@ -31,8 +33,7 @@ class MemoryMigrationAndIsolationTests(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             db_path = root / "anon_legacy.sqlite3"
             backup_path = root / "anon_legacy.bak"
-            scope = str(root.resolve())
-            self._create_legacy_db(db_path, scope)
+            self._create_legacy_db(db_path, root)
 
             report = migrate_memory_db(db_path, backup_path=backup_path, default_device="dev_a", default_character="naiwa")
             self.assertTrue(backup_path.is_file())
@@ -76,7 +77,9 @@ class MemoryMigrationAndIsolationTests(unittest.IsolatedAsyncioTestCase):
     def test_repeat_migration_preserves_first_restore_point(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.sqlite3"
-            self._create_legacy_db(path, tmp)
+            other = path.parent / "other"
+            other.mkdir()
+            self._create_legacy_db(path, other / "..")
             first = migrate_memory_db(path).backup_path
             original = first.read_bytes()
             second = migrate_memory_db(path)
@@ -87,7 +90,8 @@ class MemoryMigrationAndIsolationTests(unittest.IsolatedAsyncioTestCase):
                 migrate_memory_db(path, backup_path=first)
             self.assertEqual(original, first.read_bytes())
             rollback_memory_db(path, second.backup_path)
-            self.assertEqual(2, len(Memory(path, Path(tmp)).facts()))
+            self.assertCountEqual(["偏好简短回答", "使用中文汇报"], Memory(path, path.parent).facts())
+            self.assertEqual([], Memory(path, other).facts())
             rollback_memory_db(path, first)
             with closing(sqlite3.connect(path)) as db:
                 self.assertEqual([], db.execute("SELECT name FROM sqlite_master WHERE name='facts_v2'").fetchall())
@@ -95,7 +99,7 @@ class MemoryMigrationAndIsolationTests(unittest.IsolatedAsyncioTestCase):
     def test_invalid_restore_does_not_replace_memory(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.sqlite3"
-            self._create_legacy_db(path, tmp)
+            self._create_legacy_db(path, path.parent)
             original = path.read_bytes()
             backup = path.with_suffix(".bak")
             backup.touch()

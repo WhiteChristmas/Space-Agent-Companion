@@ -11,7 +11,7 @@
 | 当前状态 | 已确认的范围 |
 | --- | --- |
 | 构建版本 | [5.3.0（34）](app/build.gradle.kts)。下方 5.4 至 6.0 表示开发里程碑，尚未作为这些版本发布。 |
-| 已合入 | [01–07 验收修复](https://github.com/WhiteChristmas/VR-Agent-Companion/compare/018ad5a...7b7ba89)、[08a](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51968025312)、[08b](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51971434553)、[G1a](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51974979852) 和 [G1b](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51978546931) 已通过远端检查。G1c 本地验证覆盖 171 项桥接、62 项 Android、13 项桌面、5 项仓库检查及两端构建。 |
+| 已合入 | [01–07 验收修复](https://github.com/WhiteChristmas/VR-Agent-Companion/compare/018ad5a...7b7ba89)、[08a](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51968025312)、[08b](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51971434553)、[G1a](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51974979852) 和 [G1b](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51978546931) 已通过远端检查。G1c 的[首次远端检查](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51982175979)暴露了 Windows 短路径下的测试数据问题。已在本机用短路径复现并修正，回归测试同时核对恢复内容与工作区隔离。 |
 | 待验证 | 实际语音延迟、三角色听感、完整跨端流程、头显升级和性能。现有模拟结果不能证明这些体验已经达标。 |
 
 ## 发布前的三步
