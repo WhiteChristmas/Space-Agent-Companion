@@ -26,7 +26,10 @@ foreach ($role in "whale","dragon") {
 $asset = '../app/src/main/assets/naiwa-animated.glb'
 if (!(Test-Path $asset)) { $asset = '../app/src/main/assets/naiwa.glb' }
 Copy-Item $asset build/ui/avatar.glb
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /win32icon:build/companion.ico /out:build/VRCompanion.exe /r:System.Web.Extensions.dll /r:build/Microsoft.Web.WebView2.Core.dll /r:build/Microsoft.Web.WebView2.WinForms.dll Companion.cs
+$productVersion = (Get-Content -Raw package.json | ConvertFrom-Json).version
+if ($productVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeric desktop version' }
+Set-Content -Encoding ASCII build/Version.cs ('[assembly: System.Reflection.AssemblyFileVersion("' + $productVersion + '.0")]')
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /win32icon:build/companion.ico /out:build/VRCompanion.exe /r:System.Web.Extensions.dll /r:build/Microsoft.Web.WebView2.Core.dll /r:build/Microsoft.Web.WebView2.WinForms.dll Companion.cs build\Version.cs
 if ($LASTEXITCODE) { throw 'Desktop build failed' }
 # Older shortcuts referenced desktop/companion.ico, which moved into build/.
 # Only migrate this build's existing shortcut, leaving custom icons alone.

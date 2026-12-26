@@ -42,3 +42,7 @@ jobs:
         run: .\desktop\build.ps1
       - name: Test and build Android
         run: .\gradlew.bat --no-daemon testDebugUnitTest assembleDebug
+      - name: Check build audit fixtures
+        run: uv run --no-project --python 3.11 python tools/test_build_outputs.py
+      - name: Verify packaged versions and public asset selection
+        run: uv run --no-project --python 3.11 python tools/check_build_outputs.py

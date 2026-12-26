@@ -15,7 +15,11 @@ npm.cmd ci --prefix desktop --no-audit --no-fund
 node --test desktop/cli.test.mjs
 powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
 .\gradlew.bat testDebugUnitTest assembleDebug
+uv run --no-project --python 3.11 python tools/test_build_outputs.py
+uv run --no-project --python 3.11 python tools/check_build_outputs.py
 ```
+
+最后两步用于干净检出。设置 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT`，检查脚本会从已安装的稳定版 Build Tools 选择 `aapt.exe`，读取实际 APK 清单，再读取 Windows EXE 文件版本。资源内容对照当前 Git 提交，详见[核对范围](ASSETS.md#干净构建核对)。个人工作区包含本地角色时应预期检查失败，请在独立检出里重建，保留个人文件。
 
 完整 Windows 构建会写入 `desktop/build`。若已有实例在运行，另用干净检出目录验证，避免替换正在使用的 DLL 和 EXE。只改 React 时可先运行 `npm.cmd --prefix desktop run build`。该命令只打包 JS 和 CSS，入口 HTML、图标和模型由完整构建复制。首次构建请使用完整脚本。已有缓存时可在 Gradle 命令后加 `--offline`。
 

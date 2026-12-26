@@ -7,6 +7,17 @@
 | `*-portrait.glb` | 用户本机可选形象。大肥鱼有独立骨骼和口型层，白龙娘为静态。禁止提交到本仓库，也不要公开带这些文件的安装包、构建目录和截图。 |
 | 本地参考音频、模型权重、录音与语音样本 | 保存在被 Git 忽略的本地目录。仅使用有权使用的文件。 |
 
+## 干净构建核对
+
+按[开发手册](DEVELOPMENT.md)在干净检出中完成两端构建，再运行[打包检查](tools/check_build_outputs.py)。本次调试构建核对结果如下。
+
+| 输出 | 实际内容与比对依据 |
+| --- | --- |
+| Android APK | 清单版本 5.3.0（34），应用 ID 与 Gradle 一致。`assets/` 中的 `box.usdz`、`naiwa.glb`、`naiwa-gaga.wav`、`whale.glb`、`dragon.glb` 均与 Git 提交内容逐字节一致。 |
+| Windows | EXE 文件版本 5.3.0.0。桌面 `avatar.glb` 对应 `naiwa.glb`，另两个模型与原版同名，三者均核对文件内容。桌面脚本会将本地肖像复制为普通文件名，仅看名称无法区分。 |
+
+本次未发现额外的本地肖像、参考音频、配置和数据库文件。检查覆盖 APK 资源、常见敏感文件名和桌面运行文件清单，不分析任意编译代码内嵌的数据。桌面构建缓存 `sdk/`、`sdk.zip` 和编译输入 `Version.cs` 不属于运行文件。不要直接分发整个构建目录。检查通过不能证明已取得再分发许可。公开发布前仍需核实奶蛙素材、示例资源 `box.usdz` 及第三方依赖的使用条件。个人肖像和参考音频继续只留本机。
+
 ## 静态形象署名
 
 - DeepSeek 鲸鱼女仆。原型来自[上善无形](https://space.bilibili.com/4456176)，女仆装及 DeepSeek 设计来自 [ZipZipPipe](https://www.pixiv.net/users/18604994)。[原作视频](https://www.bilibili.com/video/BV1tE9XBbErS/?t=5)。模型馆按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 分享，保留署名、非商业、相同方式共享和修改标记。
