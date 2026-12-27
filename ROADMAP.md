@@ -4,6 +4,8 @@
 
 ## 当前进度 · 2026-12-27
 
+[体验审查与验收标准](docs/USABILITY.md)列出九项问题与待验场景。先处理桌面 CLI 发现、版本验证和状态一致性，再验证任务反馈、角色、连接与语音。
+
 产品和仓库统一更名为 [Space Agent Companion](https://github.com/WhiteChristmas/Space-Agent-Companion)，保留原安装标识。当前开发版 **6.0.0（35）** 尚未提交。PICO Vibe Lab 上一版 5.3.0（34）已分别提交国际区（任务 `1455`，后台显示 `SUBMIT_REVIEW`）和国内区（任务 `48033`，后台显示 `SUBMIT_BUILD`）。本次查询两区均未上线。
 
 **[08c 和 Q1](TASKS.md) 已有[本地验收表](DEVELOPMENT.md#生成设备验收记录)，待真机测量。** G1 模拟联调和 Q1 干净构建检查已通过。[模拟器复测](TASKS.md#trial-600)使用 AMD 核显通过 3 项仪器测试。下一步排查桌面 Codex 检测，验证真实任务与双窗口联动。语音延迟、升级和实际体验仍需真机验收。
