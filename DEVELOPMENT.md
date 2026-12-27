@@ -108,7 +108,7 @@ uv run --no-project --python 3.11 python tools/check_build_outputs.py
 
 1. 需要语音识别时运行 `uv run --project bridge python bridge/setup_models.py`。未安装时保留文字输入。
 2. 首次配置可运行 `if (!(Test-Path bridge/.env)) { Copy-Item bridge/.env.example bridge/.env }`。离线调试写入 `NAIWA_MODE=local` 和 `NAIWA_TTS=off`。不要覆盖已有配置。Agent 模式可设置 Gemini 或兼容 Chat Completions 的模型服务。Live 模式单独处理语音。
-3. 运行 `desktop/build/VRCompanion.exe`，在专用网络查看监听地址。不要同时启动 `start-vr-agent.cmd`。首次配对和局域网工具审批需要 Windows 控制中心。桌面隐藏至托盘后仍在运行。
+3. 运行 `desktop/build/VRCompanion.exe`，在专用网络查看监听地址。不要同时启动 `start-vr-agent.cmd`。首次配对需要 Windows 控制中心；已配对会话可在「设置 → 电脑操作权限」选择逐次确认、工作区放开（默认）或完全放开（保存在 `bridge/data/tool_policy.json`，也可用环境变量 `VR_TOOL_POLICY` 覆盖）。桌面隐藏至托盘后仍在运行。
 4. 头显安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。经用户同意后先用 `pico-cli device list` 确认目标，再执行 `pico-cli app install app/build/outputs/apk/debug/app-debug.apk --replace --device <设备ID>`。安装和启动分开验证。保持应用 ID 和签名，避免卸载用户数据。
 5. 头显在连接设置中选择电脑或填入控制中心显示的地址。局域网填 IP 和端口或完整的 `wss://` 地址。首次连接或换到新地址时，在 Windows 核对头显配对码和指纹后确认。仅本地回环测试可用明文。调试用 ADB 端口与应用连接的 8765 端口用途不同。发现服务是 `_vrcompanion._tcp.local.`。排障依次检查电脑监听、同一局域网、地址、握手、语音服务及工具审批状态。
 
@@ -124,7 +124,7 @@ uv run --no-project --python 3.11 python tools/check_build_outputs.py
 
 ## 语音与角色验证
 
-CosyVoice 需 NVIDIA 环境及本地权重。先配置识别模型，再用 `uv run --project bridge python bridge/setup_voice.py cosy` 安装。用 `--check-only` 复验已安装引擎。设置 `NAIWA_TTS=cosy` 后启动时静默预热，设置 `NAIWA_KEEP_WARM=0` 可回到按需加载。预热会占用显存。桌面「对话」耗时截至第一包发送，不能等同于头显实际听到的时间。
+CosyVoice 需 NVIDIA 环境及本地权重。先配置识别模型，再用 `uv run --project bridge python bridge/setup_voice.py cosy` 安装。用 `--check-only` 复验已安装引擎。空闲未占用 GPU 时，可运行 `uv run --project bridge python bridge/setup_voice.py --seed-reference whale`（或 `dragon`）利用已安装的 Qwen3-TTS 生成本地参考音频与文本供 CosyVoice 3 按角色缓存。设置 `NAIWA_TTS=cosy` 后启动时静默预热，设置 `NAIWA_KEEP_WARM=0` 可回到按需加载。预热会占用显存。桌面「对话」耗时截至第一包发送，不能等同于头显实际听到的时间。
 
 原版角色可用 `uv run --project bridge python tools/animate_naiwa.py whale` 和同命令的 `dragon` 参数重建。非公开人物资源见[资源说明](ASSETS.md)。本地验收使用头显同名角色，在桌面逐个切换，放大检查脸部、衣摆和袜子有无错色，观察待机与挥手时袖口、手指和头发是否拉伸。对静态模型只检查画面、字幕和角色回应。检查完记录是否在真机验证过。
 

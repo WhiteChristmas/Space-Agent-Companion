@@ -4,15 +4,15 @@
 
 **先解决“电脑能收到请求，为什么做不了任务”。** 目前用户需要自己判断电脑服务、头显连接、Codex 检测和执行审批分别进行到了哪一步。建议先让 Windows 概览和设置给出一致的答案，再验收头显上完整的一次任务。
 
-**状态更新（2026-12-27）：体验 01–03 代码与回归已通过，待关闭运行中托盘重建 EXE 后复验桌面快捷方式启动。** 本次使用 Windows 正常启动入口、本机可选角色模型和 PICO 6.3.1 新模拟器。实测表示在界面或日志中直接观察到，代码审查表示存在可复现的逻辑分支，待验表示尚无足够证据。优先级按阻塞程度排列。
+**状态更新（2026-12-27）：体验 01–03 代码与回归已通过，且已重建并重启 Windows 客户端 `VRCompanion.exe`（6.0.0.0），待通过桌面快捷方式复验。** 本次使用 Windows 正常启动入口、本机可选角色模型和 PICO 6.3.1 新模拟器。实测表示在界面或日志中直接观察到，代码审查表示存在可复现的逻辑分支，待验表示尚无足够证据。优先级按阻塞程度排列。
 
 ## 第一优先级：恢复电脑任务入口
 
-### 01 · 本机装了 Codex，桌面端仍提示找不到（已修复待重建复验）
+### 01 · 本机装了 Codex，桌面端仍提示找不到（已修复并重建 EXE，待快捷方式复验）
 
 **实测。** 开发终端运行 `codex --version` 返回 `0.180.0-alpha.5.1`。正常启动 Windows 客户端，在「设置 → Codex CLI → 重新检测」操作后，概览仍显示“未找到 Codex”。服务已监听，任务页显示 0 个执行中。
 
-**修复与验证。** [检测器](../bridge/codex_detect.py)新增只读 `HKCU` `AppModel\Repository\Packages` 查询，定位 `OpenAI.Codex_*` 安装根目录下可信 CLI 子路径（`app/resources/codex.exe`、`resources/codex.exe`、`bin/codex.exe`），不再递归扫描缓存目录，也不会误选 Electron 界面程序 `app/Codex.exe`。本机独立进程实测 `detect_codex()` 在无 PATH `codex` 时仍准确返回 `source="store"`、`version="0.180.0-alpha.5.1"`。单测覆盖仅商店、仅独立、并存、缺失与忽略缓存目录。待关闭运行中 `VRCompanion.exe` 重建后验证桌面快捷方式启动。
+**修复与验证。** [检测器](../bridge/codex_detect.py)新增只读 `HKCU` `AppModel\Repository\Packages` 查询，定位 `OpenAI.Codex_*` 安装根目录下可信 CLI 子路径（`app/resources/codex.exe`、`resources/codex.exe`、`bin/codex.exe`），不再递归扫描缓存目录，也不会误选 Electron 界面程序 `app/Codex.exe`。本机独立进程实测 `detect_codex()` 在无 PATH `codex` 时仍准确返回 `source="store"`、`version="0.180.0-alpha.5.1"`。单测覆盖仅商店、仅独立、并存、缺失与忽略缓存目录。已重建并重启 `VRCompanion.exe`（6.0.0.0），待通过桌面快捷方式启动复验。
 
 ### 02 · 文件存在就可能显示可用（已修复）
 
