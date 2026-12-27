@@ -19,10 +19,10 @@ app:
   detail_images: [vibelab-assets/detail.png]
   videos: []
 version:
-  name: "5.3.0"
+  name: "6.0.0"
   notes: >-
-    Initial Vibe Lab submission. Includes a floating spatial companion, three
-    characters, a separate chat panel, desktop pairing and Codex task monitoring.
+    Manage memories separately for each character, share selected summaries,
+    and pause proactive messages. Follow Codex tasks across reconnects.
 build:
   repo_url: https://github.com/WhiteChristmas/Space-Agent-Companion
   repo_visibility: public

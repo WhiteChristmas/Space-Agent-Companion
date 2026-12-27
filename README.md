@@ -17,9 +17,11 @@
   <a href="#character-gallery">🎨 角色图鉴</a>
 </p>
 
-![Windows 控制中心显示已连接的头显、奶蛙和正在运行的桌面测试](docs/images/overview.png)
+**6.0.0 · 开发版**　PICO、Windows 和本地服务已统一版本。支持按角色分开记忆、主动分享摘要和断线后查看任务进度。[试用与待验项目](TASKS.md#trial-600) · [发布进度](ROADMAP.md)
 
-*Windows control center · v4.3.1. Screenshots use demo addresses and simulated task events. The character previews use the optional [Naiwa model by gyz6666](https://github.com/gyz6666/naiwa-static-model).*
+![Windows 6.0.0 控制中心在等待头显连接，右侧显示大肥鱼和服务组件](docs/images/overview-6.png)
+
+*本机预览已关闭语音。真机请使用电脑的局域网地址，图中的 127.0.0.1 仅供本机测试。下方旧版演示图包含模拟任务和可选模型。*
 
 ## Architecture
 
@@ -34,7 +36,7 @@ The application ID is unchanged. Update both clients together. Legacy SQLite fac
 
 ## Features
 
-**5.3.0** adds optional local portraits of the whale maid and white dragon. The repository keeps the animated originals for installations without local portraits. See [asset credits and conditions](ASSETS.md) and [development instructions](DEVELOPMENT.md). A private build with optional assets must stay local.
+The app supports optional local portraits of the whale maid and white dragon. The repository keeps the animated originals for installations without local portraits. See [asset credits and conditions](ASSETS.md) and [development instructions](DEVELOPMENT.md). A private build with optional assets must stay local.
 
 
 **5.1.0** adds two original animated companions. Select DeepSeek 大肥鱼 or GPT 龙娘 in the headset 角色 panel. The choice persists locally and selects a per-session persona and signature in Agent mode. Windows follows headset selection and offers a separate preview in 角色. Character names do not switch model providers or the shared TTS voice. Outfits and offline voice clips remain specific to Naiwa.

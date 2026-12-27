@@ -2,6 +2,12 @@
 
 [开发任务书](TASKS.md) · [路线图](ROADMAP.md) · [协作方式](CONTRIBUTING.md) · [资源说明](ASSETS.md) · [安全边界](SECURITY.md)
 
+## 版本同步与试用
+
+以 `app/build.gradle.kts` 的 `versionName` 为准，升级时递增 `versionCode`。同步桌面 package 与锁文件、服务端 pyproject 与 uv.lock、vibelab.yaml、AGENTS.md 和版本记录。运行 `node --test tools/project.test.mjs` 检查一致性。提交配置的版本与后台在审版本分别记录在[路线图](ROADMAP.md)。
+
+先按[资源说明](ASSETS.md)检查干净构建，再用 `desktop/build/VRCompanion.exe --preview` 生成概览和迷你窗口截图。预览会向构建目录写入 `preview.png` 和 `mini.png`，再次核对打包清单前请将截图移出。请勿将本机回环地址填入独立头显。详见[试用记录](TASKS.md#trial-600)。
+
 ## 从干净检出开始
 
 使用 Windows 11、Git、uv、Python 3.11、Node.js 22、JDK 21、Android SDK Platform 35、.NET Framework 4.8 和 WebView2 Runtime。用 Android Studio 设置 SDK，或设置环境变量 `ANDROID_HOME` 和 `JAVA_HOME`。仓库提供 Gradle Wrapper。首次构建需访问 PyPI、npm、NuGet、Google Maven、Maven Central 和 PICO 的 Volcengine Maven 仓库。

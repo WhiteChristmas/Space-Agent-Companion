@@ -13,8 +13,8 @@
 
 | 输出 | 实际内容与比对依据 |
 | --- | --- |
-| Android APK | 清单版本 5.3.0（34），应用 ID 与 Gradle 一致。`assets/` 中的 `box.usdz`、`naiwa.glb`、`naiwa-gaga.wav`、`whale.glb`、`dragon.glb` 均与 Git 提交内容逐字节一致。 |
-| Windows | EXE 文件版本 5.3.0.0。桌面 `avatar.glb` 对应 `naiwa.glb`，另两个模型与原版同名，三者均核对文件内容。桌面脚本会将本地肖像复制为普通文件名，仅看名称无法区分。 |
+| Android APK | 清单版本 6.0.0（35），应用 ID 与 Gradle 一致。`assets/` 中的 `box.usdz`、`naiwa.glb`、`naiwa-gaga.wav`、`whale.glb`、`dragon.glb` 均与 Git 提交内容逐字节一致。 |
+| Windows | EXE 文件版本 6.0.0.0。桌面 `avatar.glb` 对应 `naiwa.glb`，另两个模型与原版同名，三者均核对文件内容。桌面脚本会将本地肖像复制为普通文件名，仅看名称无法区分。 |
 
 本次未发现额外的本地肖像、参考音频、配置和数据库文件。检查覆盖 APK 资源、常见敏感文件名和桌面运行文件清单，不分析任意编译代码内嵌的数据。桌面构建缓存 `sdk/`、`sdk.zip` 和编译输入 `Version.cs` 不属于运行文件。不要直接分发整个构建目录。检查通过不能证明已取得再分发许可。公开发布前仍需核实奶蛙素材、示例资源 `box.usdz` 及第三方依赖的使用条件。个人肖像和参考音频继续只留本机。
 

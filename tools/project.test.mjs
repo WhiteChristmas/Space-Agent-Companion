@@ -11,6 +11,10 @@ test("release metadata matches both clients, project guidance and changelog",()=
   const android=read("app/build.gradle.kts")
   const version=android.match(/versionName = "([^"]+)"/)[1]
   const code=android.match(/versionCode = (\d+)/)[1]
+  assert.equal(read("vibelab.yaml").match(/^version:\s*\r?\n  name: "([^"]+)"/m)?.[1],version)
+  for(const file of ["bridge/pyproject.toml","bridge/uv.lock"]){
+    assert.equal(read(file).match(/^name = "pico-vr-voice-bridge"\r?\nversion = "([^"]+)"/m)?.[1],version,file)
+  }
   const lock=JSON.parse(read("desktop/package-lock.json"))
   for(const v of [lock.version,lock.packages[""].version,JSON.parse(read("desktop/package.json")).version]){
     assert.equal(v,version)

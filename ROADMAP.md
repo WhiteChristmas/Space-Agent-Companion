@@ -2,9 +2,9 @@
 
 [开发任务书](TASKS.md) · [开发手册](DEVELOPMENT.md) · [贡献指南](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [安全边界](SECURITY.md)
 
-## 当前进度 · 2026-12-26
+## 当前进度 · 2026-12-27
 
-产品和仓库统一更名为 [Space Agent Companion](https://github.com/WhiteChristmas/Space-Agent-Companion)，保留原安装标识。已向 PICO Vibe Lab 国际区提交 5.3.0（源码 `4cc5fc6`，构建任务 `1455`），提交时尚未上线。后续状态以创作者后台为准。
+产品和仓库统一更名为 [Space Agent Companion](https://github.com/WhiteChristmas/Space-Agent-Companion)，保留原安装标识。当前开发版 **6.0.0（35）** 尚未提交。PICO Vibe Lab 上一版 5.3.0（34）已分别提交国际区（任务 `1455`，后台显示 `SUBMIT_REVIEW`）和国内区（任务 `48033`，后台显示 `SUBMIT_BUILD`）。本次查询两区均未上线。
 
 **[08c 和 Q1](TASKS.md) 已有[本地验收表](DEVELOPMENT.md#生成设备验收记录)，待真机测量。** G1 模拟联调和 Q1 干净构建检查已通过。等待设备期间先简化计时事件的本地采集，减少手工摘录。语音延迟、升级和实际体验仍需真机验收。
 
@@ -12,7 +12,7 @@
 
 | 当前状态 | 已确认的范围 |
 | --- | --- |
-| 构建版本 | [5.3.0（34）](app/build.gradle.kts)。下方 5.4 至 6.0 表示开发里程碑，尚未作为这些版本发布。 |
+| 构建版本 | [6.0.0（35）](app/build.gradle.kts)。5.x 章节保留迭代历史，6.1 及以后为候选方向。[查看试用记录](TASKS.md#trial-600)。 |
 | 已验证 | [01–07 验收修复](https://github.com/WhiteChristmas/Space-Agent-Companion/compare/018ad5a...7b7ba89)、08a、08b 和 G1a–G1c 已通过[远端检查](https://github.com/WhiteChristmas/Space-Agent-Companion/actions/runs/51985683384)。[Q1 远端构建检查](https://github.com/WhiteChristmas/Space-Agent-Companion/actions/runs/51989464428)已核对 APK 版本、5 个资源文件、Windows 文件版本和 3 个桌面模型，见[打包检查](ASSETS.md#干净构建核对)。 |
 | 待验证 | 实际语音延迟、三角色听感、完整跨端流程、头显升级和性能。现有模拟结果不能证明这些体验已经达标。 |
 

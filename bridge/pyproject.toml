@@ -1,6 +1,6 @@
 [project]
 name = "pico-vr-voice-bridge"
-version = "0.1.0"
+version = "6.0.0"
 description = "Space Agent Companion modular voice agent and Gemini Live bridge for PICO Space Pro"
 requires-python = ">=3.11"
 dependencies = [
