@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1060" height="358" viewBox="0 0 1060 358" font-family="Segoe UI, Arial, sans-serif">
-  <title>VR Agent Companion architecture</title>
+  <title>Space Agent Companion architecture</title>
   <desc>The PICO client connects over a LAN WebSocket. The Windows control center uses local IPC. The agent coordinates speech, models, memory and tools.</desc>
   <rect width="1060" height="358" rx="26" fill="#101729"/>
   <g stroke="#95a6cb" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round">

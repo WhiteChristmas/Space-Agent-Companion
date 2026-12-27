@@ -33,7 +33,17 @@ Set-Content -Encoding ASCII build/Version.cs ('[assembly: System.Reflection.Asse
 if ($LASTEXITCODE) { throw 'Desktop build failed' }
 # Older shortcuts referenced desktop/companion.ico, which moved into build/.
 # Only migrate this build's existing shortcut, leaving custom icons alone.
-$link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'VR Agent Companion.lnk'
+$desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+$link = Join-Path $desktopDir 'Space Agent Companion.lnk'
+$oldLink = Join-Path $desktopDir 'VR Agent Companion.lnk'
+if ((Test-Path -LiteralPath $oldLink -PathType Leaf) -and !(Test-Path -LiteralPath $link)) {
+    $existing = (New-Object -ComObject WScript.Shell).CreateShortcut($oldLink)
+    if ($existing.TargetPath -eq (Resolve-Path build/VRCompanion.exe).Path) {
+        $existing.Description = 'Space Agent Companion'
+        $existing.Save()
+        Rename-Item -LiteralPath $oldLink -NewName 'Space Agent Companion.lnk'
+    }
+}
 if (Test-Path -LiteralPath $link -PathType Leaf) {
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $exe = (Resolve-Path build/VRCompanion.exe).Path

@@ -27,7 +27,7 @@ async def advertise(host, port, *, tls=False, fingerprint="", host_id=""):
         "fp": (fingerprint or "")[:16],
         "host_id": (host_id or "")[:16],
     }
-    info = ServiceInfo(SERVICE, f"VR Agent {suffix}.{SERVICE}", parsed_addresses=[host],
+    info = ServiceInfo(SERVICE, f"Space Agent Companion {suffix}.{SERVICE}", parsed_addresses=[host],
                        port=port, server=f"vr-agent-{suffix}.local.", properties=properties)
     az = AsyncZeroconf(interfaces=[host], ip_version=IPVersion.V4Only)
     try:

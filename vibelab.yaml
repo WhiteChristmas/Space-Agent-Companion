@@ -1,0 +1,32 @@
+app:
+  name: Space Agent Companion
+  slogan: A spatial companion for conversation and Windows coding tasks
+  description: >-
+    Place a 3D companion in your space and use a separate panel for chat and tasks.
+    Switch between three characters with automatic gestures. Pair your headset with
+    the Windows companion on the same private network to chat, manage memories and
+    follow Codex tasks. Review computer actions on Windows before they run.
+    The desktop bridge is required for chat and PC features. Download and setup
+    instructions are at https://github.com/WhiteChristmas/Space-Agent-Companion.
+    Microphone access is optional for voice input. Text input works without it.
+    Speech and AI features depend on locally installed models or separately
+    configured providers. Codex tasks require a configured Codex CLI.
+  tags: [vibelab_server_vibe_app_tag_productivity]
+  category: application
+  icon: app/src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png
+  landscape: vibelab-assets/cover.png
+  detail_images: [vibelab-assets/detail.png]
+  videos: []
+version:
+  name: "5.3.0"
+  notes: >-
+    Initial Vibe Lab submission. Includes a floating spatial companion, three
+    characters, a separate chat panel, desktop pairing and Codex task monitoring.
+build:
+  repo_url: https://github.com/WhiteChristmas/Space-Agent-Companion
+  repo_visibility: public
+  tech_stack: android_spatial
+  ai_tool: Codex CLI
+  ai_model: GPT-6
+  features: [avatar]
+  teammates: []

@@ -14,6 +14,6 @@ Windows 对新发起的文件读取、目录、命令、启动程序、Codex 和
 
 ## 负责任的报告
 
-如果 GitHub 显示 [Report a vulnerability](https://github.com/WhiteChristmas/VR-Agent-Companion/security/advisories/new)，请用该私密入口。若未启用，请用维护者已公布的私密联系方式，或仅在公开 Issue 请求建立私密沟通渠道。不要公开复现细节、密钥、个人路径、真实录音或日志。
+如果 GitHub 显示 [Report a vulnerability](https://github.com/WhiteChristmas/Space-Agent-Companion/security/advisories/new)，请用该私密入口。若未启用，请用维护者已公布的私密联系方式，或仅在公开 Issue 请求建立私密沟通渠道。不要公开复现细节、密钥、个人路径、真实录音或日志。
 
 私下提供版本、操作系统、受影响边界、最小化复现、预期行为和影响。怀疑泄露时先停止服务、断开不可信连接、撤销相关凭据。保留脱敏时间线并核对电脑任务记录。修复后覆盖允许、拒绝、取消、超时和重连场景。

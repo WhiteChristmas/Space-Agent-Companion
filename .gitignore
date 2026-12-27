@@ -75,3 +75,5 @@ app/src/main/assets/nailong-laugh.mp3
 
 # Locally prepared noncommercial static portraits
 /app/src/main/assets/*-portrait.glb
+.vibelab/
+/vibelab-assets/

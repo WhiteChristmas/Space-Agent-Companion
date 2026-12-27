@@ -551,7 +551,7 @@ class AgentSession:
                     if persona:
                         brain = copy.copy(brain)
                         _, marker, rules = brain.system.partition("处理电脑任务时")
-                        brain.system = (f"你是 VR Agent Companion 的{persona[0]}。{persona[1]}口头禅是{persona[2]}\n"
+                        brain.system = (f"你是 Space Agent Companion 的{persona[0]}。{persona[1]}口头禅是{persona[2]}\n"
                                         + (marker + rules if marker else brain.system))
                     options = {}
                     if (isinstance(brain, Brain) and not brain.endpoint and self.speaker.provider == "cosy"

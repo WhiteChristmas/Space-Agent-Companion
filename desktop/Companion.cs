@@ -11,10 +11,14 @@ using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
+[assembly: System.Reflection.AssemblyProduct("Space Agent Companion")]
+[assembly: System.Reflection.AssemblyTitle("Space Agent Companion")]
+
 class Companion : Form {
     const string Origin = "https://companion.invalid/";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    const string Product = "VR Agent Companion";
+    const string LegacyRunName = "VR Agent Companion";
+    const string Product = "Space Agent Companion";
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     readonly string bridge = Path.GetFullPath(Path.Combine(Root, @"..\..\bridge"));
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
@@ -125,11 +129,13 @@ class Companion : Form {
         if (kind == "hide") { Hide(); return; }
         if (kind == "ready" || kind == "autorun") {
             using (var key = Registry.CurrentUser.CreateSubKey(RunKey)) {
+                var legacy = (string)key.GetValue(LegacyRunName) == "\"" + Application.ExecutablePath + "\" --tray";
                 if (kind == "autorun") {
+                    if (legacy) key.DeleteValue(LegacyRunName, false);
                     if ((bool)data["enabled"]) key.SetValue(Product, "\"" + Application.ExecutablePath + "\" --tray");
                     else key.DeleteValue(Product,false);
                 }
-                Emit(new {type="autorun", enabled=key.GetValue(Product)!=null});
+                Emit(new {type="autorun", enabled=key.GetValue(Product)!=null || (legacy && kind == "ready")});
             }
             if (kind == "autorun") return;
             if (smoke) {

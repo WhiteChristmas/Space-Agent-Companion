@@ -59,7 +59,7 @@ def generate_self_signed_identity(host: str | None = None) -> TlsIdentity:
     """Generate an ECDSA P-256 self-signed identity valid for 10 years."""
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.now(timezone.utc)
-    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "VR Agent Companion")])
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Space Agent Companion")])
     san_entries: list[x509.GeneralName] = [
         x509.DNSName("localhost"),
         x509.IPAddress(ip_address("127.0.0.1")),

@@ -27,6 +27,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "VR Agent Companion"
+rootProject.name = "Space Agent Companion"
 
 include(":app")

@@ -1,7 +1,7 @@
 <p align="center">
   <img src="docs/images/naiwa.png" width="120" alt="奶蛙戴着银黑色头显">
 </p>
-<h1 align="center">VR Agent Companion · VR 智能体伴侣</h1>
+<h1 align="center">Space Agent Companion</h1>
 <p align="center">
   在 PICO 里和奶蛙聊天，让电脑上的 Codex 执行任务，随时查看进度。<br>
   Talk to Naiwa in VR and follow Codex tasks on your headset or Windows desktop.

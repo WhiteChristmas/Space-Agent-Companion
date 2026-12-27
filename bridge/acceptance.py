@@ -57,7 +57,7 @@ def render(record: dict, events: list[dict]) -> str:
             raise ValueError(field)
     if type(record["构建号"]) is not int or record["构建号"] <= 0:
         raise ValueError("构建号")
-    lines = ["# VR 智能体伴侣 · 设备验收记录", "",
+    lines = ["# Space Agent Companion · 设备验收记录", "",
              f'构建 {record["版本"]}（{record["构建号"]}） · 提交 `{record["提交"]}`', "",
              "## 环境与性能", "", "| 项目 | 记录 |", "| --- | --- |"]
     for field in ("系统版本", *OPTIONS, *METRICS):

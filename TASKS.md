@@ -1,14 +1,14 @@
-# VR Agent Companion 开发任务书
+# Space Agent Companion 开发任务书
 
 [路线图](ROADMAP.md) · [开发手册](DEVELOPMENT.md) · [版本记录](CHANGELOG.md) · [安全边界](SECURITY.md)
 
 ## 2026-12-26 · Neon 交付验收
 
-**结论为部分通过，暂缓发布。** 本次检查 [12 个提交](https://github.com/WhiteChristmas/VR-Agent-Companion/compare/a18276f...018ad5a)，基线为 `018ad5a`。5.4 至 6.0 是规划里程碑，当前构建标识仍为 5.3.0（34）。本记录只描述该提交，后续修复需附独立证据。
+**结论为部分通过，暂缓发布。** 本次检查 [12 个提交](https://github.com/WhiteChristmas/Space-Agent-Companion/compare/a18276f...018ad5a)，基线为 `018ad5a`。5.4 至 6.0 是规划里程碑，当前构建标识仍为 5.3.0（34）。本记录只描述该提交，后续修复需附独立证据。
 
 | 验收层次 | 结果 | 范围 |
 | --- | --- | --- |
-| [GitHub CI](https://github.com/WhiteChristmas/VR-Agent-Companion/actions/runs/51928287659) | 通过 | 原提交的 Windows 工作流 |
+| [GitHub CI](https://github.com/WhiteChristmas/Space-Agent-Companion/actions/runs/51928287659) | 通过 | 原提交的 Windows 工作流 |
 | 独立检出 | 212 项通过 | 桥接 142、Android 53、桌面 12、仓库 5。Windows EXE 和 Android Debug APK 构建成功 |
 | 补充验证 | 3 组未通过 | 临时 Kotlin 测试、模拟桌面消息与匿名 SQLite、模拟拒绝审批。复现方式见下方，未计入 212 项 |
 | 实机与发布 | 未验收 | 未连接头显、启用麦克风、调用付费模型、迁移用户库或替换运行中的程序 |

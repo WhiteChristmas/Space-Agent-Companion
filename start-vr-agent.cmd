@@ -8,7 +8,7 @@ if not defined NAIWA_IP (
     pause
     exit /b 1
 )
-echo VR Agent Companion - use only on a trusted private network.
+echo Space Agent Companion - use only on a trusted private network.
 echo LAN PC tool requests require the Windows control center instead of this launcher.
 echo Headset address: %NAIWA_IP%:8765
 echo Keep this window open. Press Ctrl+C to stop.
