@@ -13,6 +13,39 @@ from voice_bench import device_report
 
 
 class TimingExporterTests(unittest.TestCase):
+    def test_unbound_ack_cannot_take_next_sentence_or_create_alias(self):
+        exp = TimingExporter(enabled=True)
+        self.assertFalse(exp.on_turn_started("old", 1))
+        exp.arm_sentence(3)
+        self.assertFalse(exp.record_timing("old", 1, playback=33))
+        self.assertFalse(exp.record_timing("other", 2, playback=22))
+        self.assertFalse(exp.record_offline("other"))
+        self.assertEqual(exp.events(), [])
+        self.assertEqual(exp.status()["armed"], {"mode": "warm", "sentence": 3})
+        self.assertTrue(exp.on_turn_started("active", 1))
+        self.assertEqual(exp.events()[0]["connectionId"], "c1")
+        self.assertFalse(exp.record_timing("old", 1, playback=11))
+        self.assertTrue(exp.record_timing("active", 1, playback=44))
+        self.assertEqual(exp.events()[-1]["playback"], 44)
+
+    def test_pause_and_reset_do_not_resume_pending_ack(self):
+        exp = TimingExporter(enabled=True)
+        exp.arm_sentence(1)
+        exp.on_turn_started("a", 1)
+        self.assertEqual(exp.status()["pendingCount"], 1)
+        exp.stop()
+        self.assertEqual(exp.status()["pendingCount"], 0)
+        self.assertEqual(exp.status()["ackCount"], 0)
+        exp.start()
+        exp.arm_sentence(2)
+        self.assertFalse(exp.record_timing("a", 1, playback=30))
+        self.assertEqual(device_report(exp.events())["warm"]["failed_sentences"], {1: "missing_ack"})
+        exp.on_turn_started("a", 2)
+        exp.reset()
+        exp.arm_sentence(1)
+        self.assertFalse(exp.record_timing("a", 2, playback=40))
+        self.assertEqual(exp.events(), [])
+
     def test_default_off_records_nothing(self):
         exp = TimingExporter()
         self.assertFalse(exp.status()["enabled"])
@@ -84,6 +117,7 @@ class TimingExporterTests(unittest.TestCase):
 
         # Sentence 2: legacy fallback recorded and flagged unsupported_source.
         exp.arm_sentence(2, mode="warm")
+        self.assertTrue(exp.on_turn_started("secret-conn-alpha", 2))
         self.assertTrue(
             exp.record_timing(
                 "secret-conn-alpha",
@@ -102,6 +136,8 @@ class TimingExporterTests(unittest.TestCase):
         exp.arm_sentence(3, mode="cold")
         self.assertTrue(exp.on_turn_started("secret-conn-beta", 1))
         self.assertTrue(exp.record_offline("secret-conn-beta"))
+        self.assertEqual(exp.status()["pendingCount"], 0)
+        self.assertEqual(exp.status()["ackCount"], 2)
         self.assertFalse(exp.record_offline("secret-conn-beta"))
 
         # Synthetic events are ignored.

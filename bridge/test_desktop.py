@@ -28,6 +28,24 @@ class DesktopTest(unittest.IsolatedAsyncioTestCase):
         self.publish = self.enterContext(patch("desktop_host.publish"))
         self.desktop.listening(self.runtime)
 
+    def test_timing_export_matches_pending_turns_across_two_headsets(self):
+        first = self.desktop.observe(SimpleNamespace(remote_address=("127.0.0.1", 1)))
+        second = self.desktop.observe(SimpleNamespace(remote_address=("127.0.0.1", 2)))
+        self.desktop.command(dict(type="timing_export_start"))
+        first.timing(10, 20, 30, turn_id=1)
+        self.desktop.command(dict(type="timing_export_arm", sentence=1))
+        first.timing(10, 20, 30, turn_id=1, playback=99)
+        second.timing(10, 20, 30, turn_id=1)
+        self.desktop.command(dict(type="timing_export_arm", sentence=2))
+        first.timing(10, 20, 30, turn_id=2)
+        first.timing(10, 20, 30, turn_id=2, playback=55)
+        second.timing(10, 20, 30, turn_id=1, playback=44)
+        events = self.desktop.timing_exporter.events()
+        self.assertEqual(
+            [(e["connectionId"], e["turnId"], e.get("sentence"), e.get("playback")) for e in events],
+            [("c1", 1, 1, None), ("c2", 2, 2, None), ("c2", 2, None, 55), ("c1", 1, None, 44)],
+        )
+
     def test_memory_sharing_and_delete(self):
         self.desktop.command(dict(type="remember", text="中文内容"))
         self.desktop.command(dict(type="share", enabled=False))

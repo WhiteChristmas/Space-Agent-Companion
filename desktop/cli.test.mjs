@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {record,display,labels,taskActionHint} from "./cli.mjs"
-import {updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState,connectionSummary} from "./connections.mjs"
+import {updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState,connectionSummary,timingProgress} from "./connections.mjs"
 
 test("late disconnect preserves the new socket and its tasks at the same IP",()=>{
   const old={peer:"192.0.2.5",connectionId:"old",type:"status"}
@@ -193,4 +193,13 @@ test("one task ID transitions cleanly across awaiting_approval, running, unknown
   assert.equal(labels.unknown,"结果待确认")
   const awaiting=[{type:"tool",id:"job_two",status:"awaiting_approval",connectionId:"c1",peer:"192.0.2.9"}]
   assert.equal(offlineTasks(awaiting,{type:"offline",connectionId:"c1",peer:"192.0.2.9"})[0].status,"unknown")
+})
+
+test("timing progress separates pending, acknowledged and missing turns",()=>{
+  const text=timingProgress({recordedCount:5,ackCount:2,pendingCount:1})
+  assert.match(text,/收到播放回执 2 句/)
+  assert.match(text,/等待回执 1 句/)
+  assert.match(text,/缺少回执 2 句/)
+  assert.doesNotMatch(timingProgress({recordedCount:2,ackCount:2,pendingCount:0}),/缺少|等待/)
+  assert.equal(timingProgress({recordedCount:1}),"已标记 1 句")
 })

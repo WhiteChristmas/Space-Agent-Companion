@@ -56,6 +56,11 @@ class TimingExporter:
                 else None
             ),
             "recordedCount": len(self._recorded_slots),
+            "ackCount": len(self._recorded_turns),
+            "pendingCount": sum(
+                1 for key in self._bound_turns
+                if key not in self._recorded_turns and key[0] not in self._closed_aliases
+            ),
             "eventCount": len(self._events),
             "counts": counts,
             "lastExportPath": self._last_export_path,
@@ -74,6 +79,10 @@ class TimingExporter:
     def stop(self) -> dict[str, Any]:
         self.enabled = False
         self._armed = None
+        # End the capture interval. Keep exported samples (including missing
+        # acknowledgements), but never reuse their aliases after a restart.
+        self._aliases.clear()
+        self._bound_turns.clear()
         return self.status()
 
     def reset(self) -> dict[str, Any]:
@@ -139,7 +148,9 @@ class TimingExporter:
         return slot
 
     def on_turn_started(self, raw_connection_id: str, turn_id: int) -> bool:
-        if not self.enabled or not isinstance(raw_connection_id, str) or not raw_connection_id:
+        if not self.enabled or self._armed is None:
+            return False
+        if not isinstance(raw_connection_id, str) or not raw_connection_id:
             return False
         if type(turn_id) is not int or turn_id <= 0:
             return False
@@ -167,12 +178,13 @@ class TimingExporter:
             return False
         if playback is None or audio_source == "synthetic":
             return False
-        alias = self._alias(raw_connection_id)
-        key = (alias, turn_id)
-        if key in self._recorded_turns or alias in self._closed_aliases:
+        # Only the initial send can consume a label. A playback ack can
+        # arrive after another sentence has been armed or on another socket.
+        alias = self._aliases.get(raw_connection_id)
+        if alias is None or alias in self._closed_aliases:
             return False
-        slot = self._bind_sample(alias, turn_id)
-        if slot is None:
+        key = (alias, turn_id)
+        if key not in self._bound_turns or key in self._recorded_turns:
             return False
         event: dict[str, Any] = {
             "type": "timing",

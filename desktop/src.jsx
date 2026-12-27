@@ -5,7 +5,7 @@ import {LayoutGrid,MessageCircle,Layers,Brain,Settings,Glasses,Box,ArrowUpRight,
 import {Avatar} from "./Avatar"
 import {Console} from "./Console"
 import {record,labels,isActiveStatus,taskActionHint} from "./cli.mjs"
-import {connectionKey,updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState,connectionSummary} from "./connections.mjs"
+import {connectionKey,updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState,connectionSummary,timingProgress} from "./connections.mjs"
 import "./styles.css"
 
 // Keep the Windows process pipe independent of the user's console code page.
@@ -160,7 +160,7 @@ function App(){
         case "tool_policy":
           if(["strict","workspace","full"].includes(e.mode))setToolPolicy(e.mode)
           break
-        case "stopped": S(e);C({});P({});M({items:[]});setDevices([]);setHeadsetRole(null);setCodexState(old=>reduceCodexState(old,e));log("服务已停止")
+        case "stopped": setTimingExport({enabled:false});S(e);C({});P({});M({items:[]});setDevices([]);setHeadsetRole(null);setCodexState(old=>reduceCodexState(old,e));log("服务已停止")
           T(old=>old.map(t=>isActiveStatus(t.status)?{...t,status:"unknown"}:t));break
         case "status":if(e.state==="connected"){C(old=>updateClients(old,e));log("头显已连接 "+e.peer)}break
         case "offline":
@@ -380,8 +380,8 @@ function App(){
       </form>
       {proactive.snoozedUntil>Date.now()/1000&&<p>已暂停提醒至 {new Date(proactive.snoozedUntil*1000).toLocaleTimeString("zh-CN",{hour12:false})}。</p>}
      </section>
-     <section><h3>08c 语音计时导出 <small>{timingExport.enabled?`已开启 · 已记 ${timingExport.recordedCount} 句`:"默认关闭"}</small></h3>
-      <p>仅导出场景、句子编号、临时代号（c1/c2）与数值计时字段，不含设备标识、地址、对话文本或音频。</p>
+     <section><h3>08c 语音计时导出 <small>{timingExport.enabled?"已开启":"已关闭"}</small></h3>
+      {online&&timingExport.recordedCount>0&&<p role="status">{timingProgress(timingExport)}</p>}
       <label><input type="checkbox" disabled={!online} checked={!!timingExport.enabled} onChange={e=>send(e.target.checked?"timing_export_start":"timing_export_stop",{mode:timingMode,sentence:Number(timingSentence)||1})}/>启用本地计时导出（08c）</label>
       <div className="prefs">
         <label>场景<select disabled={!online||!timingExport.enabled} value={timingMode} onChange={e=>setTimingMode(e.target.value)}>
@@ -393,6 +393,9 @@ function App(){
         <button type="button" disabled={!online||!timingExport.enabled} onClick={()=>send("timing_export_arm",{mode:timingMode,sentence:Number(timingSentence)||1})}>标记下一句</button>
         <button type="button" disabled={!online||!timingExport.armed} onClick={()=>send("timing_export_cancel")}>取消本句</button>
         <button type="button" className="primary" disabled={!online||!timingExport.eventCount} onClick={()=>send("timing_export_save")}>导出脱敏 JSONL</button>
+        <button type="button" disabled={!online||!timingExport.eventCount} onClick={()=>{
+          if(confirm("清空本轮计时和未完成的标记？未导出的记录将丢失，重置不删除已导出的文件。再次导出同一场景会覆盖原文件，请先备份。"))send("timing_export_reset")
+        }}>重置本轮</button>
       </div>
       {timingExport.armed&&<p>待采集：{timingExport.armed.mode} 第 {timingExport.armed.sentence} 句</p>}
       {timingExport.lastExportPath&&<p>已导出至：<code dir="ltr">{timingExport.lastExportPath}</code></p>}

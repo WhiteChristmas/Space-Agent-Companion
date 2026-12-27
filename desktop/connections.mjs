@@ -107,3 +107,13 @@ export function connectionSummary({service, connected, peers = [], pairPendingCo
     isLoopbackPreview:false,
   }
 }
+
+export function timingProgress({recordedCount,ackCount,pendingCount}){
+  const parts=[`已标记 ${recordedCount} 句`]
+  if(ackCount==null||pendingCount==null)return parts[0]
+  parts.push(`收到播放回执 ${ackCount} 句`)
+  const missing=recordedCount-ackCount-pendingCount
+  if(missing>0)parts.push(`缺少回执 ${missing} 句`)
+  if(pendingCount>0)parts.push(`等待回执 ${pendingCount} 句，建议稍后再导出或关闭。`)
+  return parts.join(" · ")
+}
