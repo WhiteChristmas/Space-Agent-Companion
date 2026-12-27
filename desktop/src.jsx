@@ -394,11 +394,11 @@ function App(){
         <button type="button" disabled={!online||!timingExport.armed} onClick={()=>send("timing_export_cancel")}>取消本句</button>
         <button type="button" className="primary" disabled={!online||!timingExport.eventCount} onClick={()=>send("timing_export_save")}>导出脱敏 JSONL</button>
         <button type="button" disabled={!online||!timingExport.eventCount} onClick={()=>{
-          if(confirm("清空本轮计时和未完成的标记？未导出的记录将丢失，重置不删除已导出的文件。再次导出同一场景会覆盖原文件，请先备份。"))send("timing_export_reset")
+          if(confirm("清空本轮计时和未完成的标记？未导出的记录将丢失，已导出的文件会保留。"))send("timing_export_reset")
         }}>重置本轮</button>
       </div>
       {timingExport.armed&&<p>待采集：{timingExport.armed.mode} 第 {timingExport.armed.sentence} 句</p>}
-      {timingExport.lastExportPath&&<p>已导出至：<code dir="ltr">{timingExport.lastExportPath}</code></p>}
+      {timingExport.lastExportPath&&<p>上次成功导出至 <code dir="ltr">{timingExport.lastExportPath}</code>。再次导出会自动编号，保留旧文件。</p>}
      </section>
      {service.memory&&<VoiceStudio key={[service.voice,service.preset,service.speed,service.qwenVoice].join()} service={service} preview={preview} update={update}/>}
      {service.configurable&&<section><h3>语言模型</h3>

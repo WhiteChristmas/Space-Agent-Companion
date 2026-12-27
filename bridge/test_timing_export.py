@@ -13,6 +13,23 @@ from voice_bench import device_report
 
 
 class TimingExporterTests(unittest.TestCase):
+    def test_repeated_exports_preserve_previous_runs_and_report_actual_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "voice-timing-warm.jsonl"
+            target.write_bytes(b"previous run\n")
+            for number in (2, 3):
+                exp = TimingExporter(enabled=True)
+                exp.arm_sentence(number)
+                exp.on_turn_started("private", number)
+                saved = exp.export_jsonl(target)
+                expected = target.with_name(f"voice-timing-warm-{number}.jsonl")
+                self.assertEqual(saved["path"], str(expected))
+                self.assertEqual(exp.status()["lastExportPath"], str(expected))
+            self.assertEqual(target.read_bytes(), b"previous run\n")
+            for number in (2, 3):
+                path = target.with_name(f"voice-timing-warm-{number}.jsonl")
+                self.assertEqual(json.loads(path.read_text())["sentence"], number)
+
     def test_unbound_ack_cannot_take_next_sentence_or_create_alias(self):
         exp = TimingExporter(enabled=True)
         self.assertFalse(exp.on_turn_started("old", 1))

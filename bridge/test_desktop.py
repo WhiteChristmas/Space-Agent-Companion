@@ -46,6 +46,22 @@ class DesktopTest(unittest.IsolatedAsyncioTestCase):
             [("c1", 1, 1, None), ("c2", 2, 2, None), ("c2", 2, None, 55), ("c1", 1, None, 44)],
         )
 
+    def test_timing_export_write_error_keeps_recording_for_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.runtime.workspace = Path(tmp)
+            self.desktop.command(dict(type="timing_export_start"))
+            self.desktop.command(dict(type="timing_export_arm", sentence=1))
+            self.desktop.timing_exporter.on_turn_started("a", 1)
+            with patch("desktop_host.TimingExporter.export_jsonl", side_effect=PermissionError("private")):
+                self.desktop.command(dict(type="timing_export_save"))
+            warning = self.publish.call_args.kwargs
+            self.assertEqual(warning["type"], "warning")
+            self.assertNotIn("private", warning["message"])
+            self.desktop.command(dict(type="timing_export_save"))
+            state = self.publish.call_args.kwargs["state"]
+            self.assertEqual(state["recordedCount"], 1)
+            self.assertTrue(Path(state["lastExportPath"]).is_file())
+
     def test_memory_sharing_and_delete(self):
         self.desktop.command(dict(type="remember", text="中文内容"))
         self.desktop.command(dict(type="share", enabled=False))

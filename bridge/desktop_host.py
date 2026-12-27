@@ -365,6 +365,8 @@ class Desktop:
                     self.timing_exporter.export_jsonl(out_file)
                     state = self.timing_exporter.status()
                 publish(type="timing_export_state", state=state)
+            except OSError:
+                publish(type="warning", message="计时导出失败，本轮记录仍保留。请检查目录权限和磁盘空间后重试。")
             except (ValueError, TypeError) as exc:
                 publish(type="warning", message=str(exc))
             return

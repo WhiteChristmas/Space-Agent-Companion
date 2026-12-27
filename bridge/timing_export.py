@@ -9,6 +9,7 @@ or audio bytes.
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -222,7 +223,25 @@ class TimingExporter:
         target = Path(output_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         lines = [json.dumps(ev, ensure_ascii=True) for ev in self._events]
-        target.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        # Reserve a new file in one operation, including across simultaneous exports.
+        for number in range(1, 10001):
+            candidate = target if number == 1 else target.with_name(f"{target.stem}-{number}{target.suffix}")
+            try:
+                stream = candidate.open("x", encoding="utf-8")
+            except FileExistsError:
+                continue
+            try:
+                with stream:
+                    stream.write("\n".join(lines) + ("\n" if lines else ""))
+            except OSError:
+                # Only remove the incomplete file created by this attempt.
+                with suppress(OSError):
+                    candidate.unlink()
+                raise
+            target = candidate
+            break
+        else:
+            raise ValueError("计时文件编号已用完，请先归档旧记录。")
         self._last_export_path = str(target)
         return {
             "path": str(target),
