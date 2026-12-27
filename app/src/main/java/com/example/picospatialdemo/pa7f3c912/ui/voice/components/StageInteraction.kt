@@ -1,5 +1,6 @@
 package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 
+import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
@@ -17,15 +18,67 @@ import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import com.pico.spatial.ui.foundation.layout.offset
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal data class StageOffset(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
-    fun move(dx: Float, dy: Float, dz: Float, width: Float, height: Float): StageOffset {
-        if (!dx.isFinite() || !dy.isFinite() || !dz.isFinite()) return this
+    fun clamp(width: Float, height: Float): StageOffset {
         val side = ((width - 320f) / 2).coerceIn(0f, 80f)
         val lift = ((height - 320f) / 2).coerceIn(0f, 40f)
-        return StageOffset(if (side == 0f) 0f else (x + dx).coerceIn(-side, side),
-            if (lift == 0f) 0f else (y + dy).coerceIn(-lift, lift),
-            (z + dz).coerceIn(-48f, 48f))
+        val safeX = if (!x.isFinite() || side == 0f) 0f else x.coerceIn(-side, side)
+        val safeY = if (!y.isFinite() || lift == 0f) 0f else y.coerceIn(-lift, lift)
+        val safeZ = if (!z.isFinite()) 0f else z.coerceIn(-48f, 48f)
+        return StageOffset(safeX, safeY, safeZ)
+    }
+
+    fun move(dx: Float, dy: Float, dz: Float, width: Float, height: Float): StageOffset {
+        if (!dx.isFinite() || !dy.isFinite() || !dz.isFinite()) return this
+        return StageOffset(x + dx, y + dy, z + dz).clamp(width, height)
+    }
+
+    fun serialize(): String = "$x,$y,$z"
+
+    companion object {
+        fun parse(raw: String?): StageOffset {
+            if (raw.isNullOrBlank()) return StageOffset()
+            val parts = raw.split(",")
+            if (parts.size != 3) return StageOffset()
+            val x = parts[0].toFloatOrNull()
+            val y = parts[1].toFloatOrNull()
+            val z = parts[2].toFloatOrNull()
+            if (x == null || y == null || z == null || !x.isFinite() || !y.isFinite() || !z.isFinite()) {
+                return StageOffset()
+            }
+            return StageOffset(x.coerceIn(-80f, 80f), y.coerceIn(-40f, 40f), z.coerceIn(-48f, 48f))
+        }
+    }
+}
+
+internal object StagePositionStore {
+    private const val PREFS_NAME = "stage_position"
+    private const val KEY_OFFSET = "offset"
+
+    private val _resetSeq = MutableStateFlow(0L)
+    val resetSeq: StateFlow<Long> = _resetSeq.asStateFlow()
+
+    fun load(context: Context): StageOffset = runCatching {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_OFFSET, null)
+        StageOffset.parse(raw)
+    }.getOrDefault(StageOffset())
+
+    fun save(context: Context, offset: StageOffset) {
+        runCatching {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_OFFSET, offset.serialize())
+                .apply()
+        }
+    }
+
+    fun requestReset(context: Context) {
+        save(context, StageOffset())
+        _resetSeq.value = _resetSeq.value + 1L
     }
 }
 
@@ -39,8 +92,12 @@ internal fun Modifier.stageInteraction(
     val hovered by hover.collectIsHoveredAsState()
     val react by rememberUpdatedState(onReact)
     val ready by rememberUpdatedState(canReact)
-    var position by remember { mutableStateOf(StageOffset()) }
+    val resetSeq by StagePositionStore.resetSeq.collectAsState()
+    var position by remember { mutableStateOf(StagePositionStore.load(context)) }
     var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(resetSeq) {
+        if (resetSeq > 0L) position = StageOffset()
+    }
     val x by animateFloatAsState(position.x, label = "stageX")
     val y by animateFloatAsState(position.y, label = "stageY")
     val z by animateFloatAsState(position.z, label = "stageZ")
@@ -51,15 +108,23 @@ internal fun Modifier.stageInteraction(
         }
     }
     return offsetXY(x.dp, y.dp).offset(z = z.dp)
-        .onSizeChanged { position = position.move(0f, 0f, 0f, it.width / scale, it.height / scale) }
+        .onSizeChanged {
+            position = position.clamp(it.width / scale, it.height / scale)
+        }
         .hoverable(hover)
         .pointerInput(context) {
             try {
                 detectSpatialDragGesture(
                     context,
                     onDragStart = { _, _ -> dragging = true },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
+                    onDragEnd = {
+                        dragging = false
+                        StagePositionStore.save(context, position)
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        StagePositionStore.save(context, position)
+                    },
                 ) { event ->
                     val delta = event.dragAmount
                     position = position.move(delta.x / density, delta.y / density, delta.z / density,
@@ -72,7 +137,10 @@ internal fun Modifier.stageInteraction(
         .combinedClickable(
             onClickLabel = label,
             onClick = { if (canTap) onTap() },
-            onDoubleClick = { position = StageOffset() },
+            onDoubleClick = {
+                position = StageOffset()
+                StagePositionStore.save(context, position)
+            },
             onLongClickLabel = "抱抱",
             onLongClick = { if (ready && !dragging) react(PetMove.hug) },
         )

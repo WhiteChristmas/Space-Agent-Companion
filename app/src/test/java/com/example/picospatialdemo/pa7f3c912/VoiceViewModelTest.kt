@@ -957,6 +957,39 @@ class VoiceViewModelTest {
         assertEquals(1L, guard.acceptAudioChunk(nowNs = 3_000_000L))
         assertNull(guard.acceptAudioChunk(nowNs = 3_500_000L))
     }
+
+    @Test
+    fun toolActionHintCoversAllTaskStates() {
+        fun hint(status: String) = com.example.picospatialdemo.pa7f3c912.ui.voice.components.toolActionHint(
+            com.example.picospatialdemo.pa7f3c912.domain.model.ToolActivity(1L, "run_codex_task", status, ""),
+        )
+        assertTrue(hint("awaiting_approval").contains("审批卡"))
+        assertTrue(hint("running").contains("查看 CLI"))
+        assertTrue(hint("cancelling").contains("等待进程"))
+        assertTrue(hint("cancelled").contains("已确认停止"))
+        assertTrue(hint("denied").contains("未执行"))
+        assertTrue(hint("expired").contains("未执行"))
+        assertTrue(hint("error").contains("执行失败"))
+        assertTrue(hint("unknown").contains("不会自动复跑"))
+        assertTrue(hint("unverifiable").contains("不会自动复跑"))
+        assertEquals("已完成", hint("done"))
+    }
+
+    @Test
+    fun stageOffsetSerializeParseAndClampStaySafe() {
+        val original = StageOffset(24.5f, -18.25f, 12f)
+        val restored = StageOffset.parse(original.serialize())
+        assertEquals(original, restored)
+
+        assertEquals(StageOffset(), StageOffset.parse(null))
+        assertEquals(StageOffset(), StageOffset.parse("bad-data"))
+        assertEquals(StageOffset(), StageOffset.parse("NaN,0,0"))
+        assertEquals(StageOffset(), StageOffset.parse("0,Infinity,0"))
+
+        val clamped = StageOffset.parse("999,-999,999")
+        assertEquals(StageOffset(80f, -40f, 48f), clamped)
+        assertEquals(StageOffset(0f, 0f, 48f), clamped.clamp(300f, 300f))
+    }
 }
 
 private class FakeVoiceAgentRepository : VoiceAgentRepository {

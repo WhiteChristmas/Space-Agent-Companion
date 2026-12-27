@@ -165,18 +165,35 @@ private fun TranscriptBubble(message: TranscriptMessage, characterName: String) 
     }
 }
 
+internal fun toolActionHint(tool: ToolActivity): String = when (tool.status) {
+    "awaiting_approval" -> "等待你在 Windows 顶部审批卡确认或拒绝"
+    "running" -> "电脑正在执行，可点击「查看 CLI」跟进实时输出"
+    "cancelling" -> "已发出停止请求，等待进程确认终止"
+    "cancelled" -> "已确认停止，已完成修改保留"
+    "denied", "expired" -> "未执行（审批已拒绝或超时）"
+    "error" -> "执行失败，请展开详情或查看 CLI 诊断输出"
+    "unknown", "unverifiable" -> "连接中断或重启后无法核实，不会自动复跑；如需继续请重新发起并审批"
+    "done" -> "已完成"
+    else -> ""
+}
+
 @Composable
 private fun ToolCard(tool: ToolActivity, openConsole: (String) -> Unit) {
     val colors = PicoTheme.colorScheme
     val (label, tint) = when (tool.status) {
         "awaiting_approval" -> "等待确认" to colors.alert
         "running" -> "执行中" to colors.alert
+        "cancelling" -> "正在停止" to colors.alert
         "error" -> "执行失败" to colors.error
+        "denied" -> "已拒绝" to colors.labelSecondary
+        "expired" -> "审批超时" to colors.labelSecondary
         "cancelled" -> "已停止" to colors.labelSecondary
         "unknown" -> "结果未知" to colors.labelSecondary
+        "unverifiable" -> "无法核实" to colors.labelSecondary
         "done" -> "已完成" to colors.interaction
         else -> tool.status to colors.labelSecondary
     }
+    val actionHint = toolActionHint(tool)
     val title = when (tool.name) {
         "local_time" -> "查询本地时间"
         "run_codex_task" -> "Codex 编程"
@@ -197,6 +214,9 @@ private fun ToolCard(tool: ToolActivity, openConsole: (String) -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Button(onClick = { openConsole(tool.callId) }, size = ButtonDefaults.Small) { Text("查看 CLI") }
             }
+        }
+        if (actionHint.isNotBlank()) {
+            Text(actionHint, style = PicoTheme.typography.bodySmall, color = tint)
         }
         if (tool.summary.isNotBlank()) {
             var expanded by rememberSaveable(tool.id) { mutableStateOf(false) }
