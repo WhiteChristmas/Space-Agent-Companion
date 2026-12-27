@@ -148,12 +148,15 @@ async def seed_reference(role, recognizer=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("engines", choices=ENGINES, nargs="*")
+    parser.add_argument("engines", nargs="*", help=f"Voice engines ({', '.join(ENGINES)})")
     parser.add_argument("--source", choices=("huggingface", "modelscope"), default="huggingface")
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument("--seed-reference", choices=tuple(REFERENCE_LINES), nargs="+",
                         help="Generate local CosyVoice reference WAV/TXT via installed Qwen3-TTS")
     args = parser.parse_args()
+    invalid = [name for name in args.engines if name not in ENGINES]
+    if invalid:
+        parser.error(f"invalid engine choice(s): {', '.join(invalid)} (choose from {', '.join(ENGINES)})")
     if not args.engines and not args.seed_reference:
         parser.error("Specify one or more engines or --seed-reference")
     from runtime import load_recognizer
