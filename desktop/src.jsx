@@ -101,6 +101,9 @@ function App(){
     send("check_codex",{reqId})
   }
   const [proactive,setProactive]=useState({enabled:false,quietStart:"22:00",quietEnd:"08:00",dailyLimit:2,minIntervalSec:3600,snoozedUntil:0})
+  const [timingExport,setTimingExport]=useState({enabled:false,mode:"warm",nextSentence:1,armed:null,recordedCount:0,eventCount:0,counts:{cold:0,warm:0,barge_in:0},lastExportPath:null})
+  const [timingMode,setTimingMode]=useState("warm")
+  const [timingSentence,setTimingSentence]=useState(1)
   const [pending,setPending]=useState([])
   const [previewRole,choosePreview]=useState(()=>Object.hasOwn(characters,localStorage.getItem("role"))?localStorage.getItem("role"):"naiwa")
   const [headsetRole,setHeadsetRole]=useState(null)
@@ -132,6 +135,7 @@ function App(){
         case "paired_devices":setDevices(e.items||[]);break
         case "codex_info":setCodexState(old=>reduceCodexState(old,e));break
         case "proactive_config":if(e.config)setProactive(e.config);break
+        case "timing_export_state":if(e.state){setTimingExport(e.state);setTimingMode(e.state.mode||"warm");setTimingSentence(e.state.nextSentence||1)}break
         case "character":if(Object.hasOwn(characters,e.id))setHeadsetRole(e.id);break
         case "audition":update(e);break
         case "timing":measure(e);break
@@ -348,6 +352,23 @@ function App(){
         <button type="button" disabled={!service.memory} onClick={()=>send("proactive_snooze",{minutes:60})}>稍后 1 小时</button>
       </form>
       {proactive.snoozedUntil>Date.now()/1000&&<p>已暂停提醒至 {new Date(proactive.snoozedUntil*1000).toLocaleTimeString("zh-CN",{hour12:false})}。</p>}
+     </section>
+     <section><h3>08c 语音计时导出 <small>{timingExport.enabled?`已开启 · 已记 ${timingExport.recordedCount} 句`:"默认关闭"}</small></h3>
+      <p>仅导出场景、句子编号、临时代号（c1/c2）与数值计时字段，不含设备标识、地址、对话文本或音频。</p>
+      <label><input type="checkbox" disabled={!online} checked={!!timingExport.enabled} onChange={e=>send(e.target.checked?"timing_export_start":"timing_export_stop",{mode:timingMode,sentence:Number(timingSentence)||1})}/>启用本地计时导出（08c）</label>
+      <div className="prefs">
+        <label>场景<select disabled={!online||!timingExport.enabled} value={timingMode} onChange={e=>setTimingMode(e.target.value)}>
+          <option value="cold">冷启动 (cold)</option>
+          <option value="warm">热启动 (warm)</option>
+          <option value="barge_in">打断恢复 (barge_in)</option>
+        </select></label>
+        <label>句子编号<input type="number" min="1" max="20" disabled={!online||!timingExport.enabled} value={timingSentence} onChange={e=>setTimingSentence(Number(e.target.value)||1)}/></label>
+        <button type="button" disabled={!online||!timingExport.enabled} onClick={()=>send("timing_export_arm",{mode:timingMode,sentence:Number(timingSentence)||1})}>标记下一句</button>
+        <button type="button" disabled={!online||!timingExport.armed} onClick={()=>send("timing_export_cancel")}>取消本句</button>
+        <button type="button" className="primary" disabled={!online||!timingExport.eventCount} onClick={()=>send("timing_export_save")}>导出脱敏 JSONL</button>
+      </div>
+      {timingExport.armed&&<p>待采集：{timingExport.armed.mode} 第 {timingExport.armed.sentence} 句</p>}
+      {timingExport.lastExportPath&&<p>已导出至：<code dir="ltr">{timingExport.lastExportPath}</code></p>}
      </section>
      {service.memory&&<VoiceStudio key={[service.voice,service.preset,service.speed,service.qwenVoice].join()} service={service} preview={preview} update={update}/>}
      {service.configurable&&<section><h3>语言模型</h3>

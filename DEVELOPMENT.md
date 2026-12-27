@@ -144,6 +144,8 @@ CosyVoice 需 NVIDIA 环境及本地权重。先配置识别模型，再用 `uv 
 
 ### 生成延迟报告
 
+也可在 Windows 控制中心「设置 → 08c 语音计时导出（默认关闭）」开启采集，逐句选择场景（`cold`/`warm`/`barge_in`）与编号 1–20 并点击「标记下一句」，结束后点击「导出脱敏 JSONL」生成可直接导入的 `build/acceptance/voice-timing-<mode>.jsonl`（仅含临时代号 `c1`/`c2` 与数值字段）。
+
 先用 `cd bridge` 和 `uv run python -m unittest -v test_voice_bench` 验证统计。离线套件使用文本输入和模拟播放数据，来源标为 `synthetic`，跳过语音识别的样本会显示空的识别统计。设备报告单独生成，每份文件只放一组相同设备、网络、角色和引擎配置的测量。
 
 在本地准备 UTF-8 JSONL。每句先写一行 `sample` 标注，再放对应的桌面 `timing` 事件。连接断开时保留 `offline` 事件的类型和连接编号。仅摘取计时字段，去掉进程消息的 `@vr ` 前缀，用一致的代号替换连接编号。不要保存完整进程日志、对话、令牌或网络地址。以下数据只演示格式。

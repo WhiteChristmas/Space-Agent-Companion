@@ -4,6 +4,7 @@
 
 ## 6.0.0 · 开发版（2026-12-27）
 
+- **08c 计时采集简化**：新增默认关闭的 `bridge/timing_export.py` 及设置页「08c 语音计时导出」入口，以临时代号（`c1`/`c2`）导出脱敏 JSONL（严格排除设备标识、地址、文本与音频），直接兼容 `voice_bench.device_report()` 与 `acceptance.render()`，已覆盖断线、回退、取消与重复回执回归测试。
 - **README 与预览图刷新（6.0.0）**：使用平滑版动画奶蛙（`naiwa-animated.glb`，不含 `*-portrait.glb`）和 RFC-5737 示例地址重绘 `docs/images/overview-6.png` 与 `docs/images/mini.png`，并将 `README.md` 重写为精简英文版。
 - **体验 06–08（预览范围、静态反馈与连接指引）**：桌面角色页拆分「电脑本地预览」与「头显当前对话角色」，保留可选模型署名并常驻预览边界说明；静态龙娘补充无骨骼动作仍保留状态/字幕说明，新增切换不继承动作单测；概览接入 `connectionSummary` 统一各连接阶段的单一步骤指引并警示本机回环地址不可填入独立头显。
 - **体验 04–05（任务自检与状态提示）**：桌面任务空状态区分「连接自检（问时间，不创建 Codex 作业）」与「只读 Codex 示例（顶部卡片审批、Codex CLI 页查看输出）」，CLI 不可用时提供直达设置检测入口；`desktop/cli.mjs` 新增 `cancelling` 状态与 `taskActionHint` 明确操作方，点击停止先进入“正在停止”再等桥接确认终态。真实 Codex CLI 联调待授权后验收。

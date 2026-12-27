@@ -19,6 +19,7 @@ from server import BRIDGE_DIR, DEFAULT_WORKSPACE, serve
 from codex_detect import detect_codex
 from local_voice import ENGINES, PRESETS, PREVIEW, installed
 from speech import Speaker, prepare_pcm_for_playback, windows_speech, character_voice, voice_tone
+from timing_export import TimingExporter
 
 
 def audition(pcm):
@@ -42,8 +43,9 @@ def cli_line(key, stream, line):
 class ObservedSocket:
     cli = staticmethod(cli_line)
 
-    def __init__(self, socket):
+    def __init__(self, socket, on_timing=None):
         self.socket = socket
+        self.on_timing = on_timing
         self.character = "naiwa"
         self.peer = str(socket.remote_address[0])
         self.connection_id = uuid4().hex
@@ -63,14 +65,32 @@ class ObservedSocket:
             extra["firstSentence"] = first_sentence
         if send is not None:
             extra["send"] = send
+        audio_source = None
         if playback is not None:
             extra["playback"] = playback
+            audio_source = "legacy"
             extra["audioSource"] = "legacy"
             if receive_ms is not None and write_ms is not None:
                 # These are cumulative offsets within playback, not additional stages.
+                audio_source = "audio_track"
                 extra.update(audioSource="audio_track", receiveMs=receive_ms, writeMs=write_ms)
         if turn_id is not None:
             extra["turnId"] = turn_id
+        if self.on_timing is not None and turn_id is not None:
+            if playback is None:
+                self.on_timing("start", self.connection_id, turn_id, {})
+            else:
+                self.on_timing("timing", self.connection_id, turn_id, {
+                    "endpoint": endpoint,
+                    "asr": asr,
+                    "first_sentence": first_sentence,
+                    "synthesis": synthesis,
+                    "send": send,
+                    "playback": playback,
+                    "audio_source": audio_source,
+                    "receive_ms": receive_ms,
+                    "write_ms": write_ms,
+                })
         publish(type="timing", connectionId=self.connection_id, asr=asr, thinking=thinking, synthesis=synthesis,
                 total=total, **extra)
 
@@ -104,6 +124,7 @@ class Desktop:
         self.preview = None
         self.approvals = {}
         self.pairing = None
+        self.timing_exporter = TimingExporter()
         self._bg_tasks = set()
 
     def bind_pairing(self, pairing):
@@ -143,10 +164,20 @@ class Desktop:
             publish(type="approval_end", id=request)
             await asyncio.gather(closed, return_exceptions=True)
 
+    def _handle_timing_event(self, kind, connection_id, turn_id, payload):
+        if kind == "start":
+            changed = self.timing_exporter.on_turn_started(connection_id, turn_id)
+        else:
+            changed = self.timing_exporter.record_timing(connection_id, turn_id, **payload)
+        if changed:
+            publish(type="timing_export_state", state=self.timing_exporter.status())
+
     def observe(self, ws):
-        return ObservedSocket(ws)
+        return ObservedSocket(ws, on_timing=self._handle_timing_event)
 
     def disconnected(self, ws):
+        if self.timing_exporter.record_offline(ws.connection_id):
+            publish(type="timing_export_state", state=self.timing_exporter.status())
         publish(type="offline", peer=ws.peer, connectionId=ws.connection_id)
 
     def listening(self, runtime, *, tls=False, fingerprint=""):
@@ -177,6 +208,7 @@ class Desktop:
             publish(type="task_history", items=runtime.journal.list_recent())
         if runtime is not None and getattr(runtime, "proactive", None) is not None:
             publish(type="proactive_config", config=runtime.proactive.config())
+        publish(type="timing_export_state", state=self.timing_exporter.status())
 
     async def preview_voice(self, speaker):
         line = PREVIEW
@@ -233,6 +265,34 @@ class Desktop:
             task = asyncio.create_task(probe())
             self._bg_tasks.add(task)
             task.add_done_callback(self._bg_tasks.discard)
+            return
+        if kind in ("timing_export_start", "timing_export_arm", "timing_export_cancel",
+                    "timing_export_stop", "timing_export_reset", "timing_export_save"):
+            try:
+                if kind == "timing_export_start":
+                    state = self.timing_exporter.start(
+                        mode=str(data.get("mode") or "warm"),
+                        sentence=int(data.get("sentence") or 1),
+                    )
+                elif kind == "timing_export_arm":
+                    state = self.timing_exporter.arm_sentence(
+                        int(data.get("sentence") or self.timing_exporter.next_sentence),
+                        mode=data.get("mode") if data.get("mode") in ("cold", "warm", "barge_in") else None,
+                    )
+                elif kind == "timing_export_cancel":
+                    state = self.timing_exporter.cancel_armed()
+                elif kind == "timing_export_stop":
+                    state = self.timing_exporter.stop()
+                elif kind == "timing_export_reset":
+                    state = self.timing_exporter.reset()
+                else:
+                    workspace = getattr(self.runtime, "workspace", None) or DEFAULT_WORKSPACE
+                    out_file = Path(workspace) / "build" / "acceptance" / f"voice-timing-{self.timing_exporter.mode}.jsonl"
+                    self.timing_exporter.export_jsonl(out_file)
+                    state = self.timing_exporter.status()
+                publish(type="timing_export_state", state=state)
+            except (ValueError, TypeError) as exc:
+                publish(type="warning", message=str(exc))
             return
         if not self.runtime:
             return
