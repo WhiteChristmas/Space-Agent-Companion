@@ -11,9 +11,21 @@ enum class Feeling(val label: String, val response: PetMove?) {
 
     companion object {
         fun fromSpeech(text: String): Feeling {
-            val cue = text.trim().removePrefix(VoiceUiState.DEFAULT_CHARACTER).trim('，', '。', ' ', '！', '!', '~', '～', ',')
+            val trimmed = text.trim()
+            val stripped = trimmed
+                .removePrefix("DeepSeek 大肥鱼")
+                .removePrefix("蓝色大肥鱼")
+                .removePrefix("大肥鱼")
+                .removePrefix("鲸鱼娘")
+                .removePrefix("小鲸鱼")
+                .removePrefix("GPT 龙娘")
+                .removePrefix("龙娘")
+                .removePrefix(VoiceUiState.DEFAULT_CHARACTER)
+                .trim('，', '。', ' ', '！', '!', '~', '～', ',')
+            val cue = stripped.ifEmpty { trimmed.trim('，', '。', ' ', '！', '!', '~', '～', ',') }
             return when {
-                cue in listOf("真棒", "你真棒", "你好可爱", "你真可爱", "好可爱", "你太厉害了", "夸夸你") -> BASHFUL
+                cue in listOf("真棒", "你真棒", "你好可爱", "你真可爱", "好可爱", "你太厉害了", "夸夸你",
+                    "大肥鱼", "蓝色大肥鱼", "肥鱼", "你好胖", "胖鱼") -> BASHFUL
                 cue in listOf("我好累", "我今天好累", "我有点难过", "我好难过", "今天好累", "我不开心") -> CARING
                 cue in listOf("我成功了", "我做到了", "我好开心", "太好了", "终于搞定了") -> DELIGHTED
                 else -> CALM

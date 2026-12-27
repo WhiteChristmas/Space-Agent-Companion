@@ -4,6 +4,12 @@
 
 ## 6.0.0 · 开发版（2026-12-27）
 
+- **完善 DeepSeek 大肥鱼（鲸鱼娘）**：
+  - **人设与指令**：结合社区设定（蓝鲸图标乌龙、「我是鲸，是海洋哺乳动物，才不是大肥鱼」、「事已至此，先吃饭吧」、白米饭、硬核推理与爱摸鱼反差萌）升级 `CHARACTERS["whale"]`、`REACTIONS["whale"]`、舞蹈台词与休息提醒；新增 `WHALE_CUES` 彩蛋（触发「大肥鱼」「事已至此」「摸鱼」等专属嘴硬/干饭回复），并将 `commands.py` 的 `_PET_NAME` 扩展至三角色，使「大肥鱼，现在几点了」等前缀指令可直接命中。`reply_gesture` 新增 `哼/才不是/我是鲸 → shake`、`咕噜 → sway`、`咳咳 → shy`。
+  - **声线与参考音频工具**：微调大肥鱼本地 Praat 声线（`pitch: (276, 149)`, `formant: 0.895`，三角色仍保持独立参数），扩充 `voice_tone` 情绪语调；`bridge/setup_voice.py` 新增 `--seed-reference whale|dragon` 命令，可在托盘未占用 GPU 时使用已安装的本地 Qwen3-TTS（`serena`）生成 `reference-whale.wav` 与 `reference-whale.txt` 供 CosyVoice 3 缓存。
+  - **3D 骨骼与造型**：`tools/whale_rig.mjs` 新增独立 `Ahoge` 呆毛骨骼与 12 个动作（`clap/salute/shrug/wink/bow/jump/hello/shake/stretch/sleep/surprise/rub`），本地 `whale-portrait.glb` 升至 **33 段动作**（119,996 三角面），已用 Playwright 渲染待机/摇头/挥手/惊讶/欢呼确认无拉伸穿模；原版开源 `tools/companions.py` 补齐弯曲呆毛与分叉鲸尾，重建 `whale.glb`（42 段动作）。
+  - **头显与桌面交互**：头显 `Feeling.fromSpeech` 支持三角色前缀及调侃触发害羞反应；离线点击大肥鱼会交替气泡吐槽并播放 `shake`/`wave` 动作；头显角色页与桌面预览页同步补齐设定提示。
+  - **验证**：桥接 `182/182`（含新增 `test_whale_lore_cues_prefix_tone_and_gestures` 与 `test_setup_voice_seed_reference_writes_wav_and_txt`）、Android 单测与 Debug APK 构建、桌面 `16/16` 与前端构建、仓库与构建检查 `8/8` 均通过（真机已覆盖安装验证启动，语音听感与角色切换仍待佩戴复验）。
 - **真机覆盖升级与启动核验（2026-12-27）**：在 `B3110`（Android 16 / OS `6.3.3-202612171804-RELEASE-user-swan-b20068`，USB）上以 `--replace` 从 `5.3.0 (34)` 原地升级至 `6.0.0 (35)`（提交 `e1f5723` Debug 包），`firstInstallTime`（`2026-12-12 14:16:11`）与 `RECORD_AUDIO` 授权保持不变，`lastUpdateTime` 更新为 `2026-12-27 16:20:11`。冷启动后 PID `10110` 正常加载 21 个动作片段并切换 `idle → cheer → idle`，无崩溃报错；`dumpsys meminfo` 读回 `TOTAL PSS` `215,108 KB`（`TOTAL RSS` `471,866 KB`、`Native Heap` `72,088 KB`、`Java Heap` `14,920 KB`、`Graphics` `32,086 KB`）。头显静置桌面期间 15 秒 Spatial 建议采样中 `sysFps` 由初始 `90`（GPU `53%`）降至 `2`（GPU `0%`），`appFps` 未采得且工具提示缺少摘要模板，故结果记为 `SKIPPED`；透视截图为 `2560×1440` 非黑画面（朝向暗墙与桌面）。配对、语音听感、角色切换、任务审批与佩戴态 FPS 仍待交互复验。
 - **6.2 与 6.4 离线实现（待真机核对）**：头显任务卡新增 `cancelling`/`denied`/`expired`/`unverifiable` 标签与 `toolActionHint` 下一步/等待方提示（保留「查看 CLI」入口）；角色舞台偏移持久化保存（损坏或越界安全回退居中），并在「空间」页补齐「找回角色」一键复位按钮。
 - **08c 计时采集简化**：新增默认关闭的 `bridge/timing_export.py` 及设置页「08c 语音计时导出」入口，以临时代号（`c1`/`c2`）导出脱敏 JSONL（严格排除设备标识、地址、文本与音频），直接兼容 `voice_bench.device_report()` 与 `acceptance.render()`，已覆盖断线、回退、取消与重复回执回归测试。

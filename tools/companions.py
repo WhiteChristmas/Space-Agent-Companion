@@ -61,7 +61,15 @@ def shapes(character):
                 yield bead(body,s*(1.21-.08*k),2.9-.25*k,-.59,.22,.82-.09*k,.24,
                            light if k==1 else main,-.8*s)
             yield bead(head,.13*s,5.1,1.08,.053,.20,.055,gold,-.72*s)
-    if not whale:
+    if whale:
+        # Curved ahoge above the hood plus rear whale tail with a split fluke.
+        yield bead(head,.05,5.88,.08,.11,.24,.10,main,-.32)
+        yield bead(head,.24,6.10,.08,.24,.10,.10,light,.58)
+        yield bead(body,.68,1.52,-.72,.68,.24,.30,main,.28)
+        yield bead(body,1.34,1.88,-.74,.28,.34,.22,main,-.45)
+        yield bead(body,1.62,2.14,-.74,.32,.14,.18,main,-.72)
+        yield bead(body,1.42,2.24,-.74,.14,.30,.18,light,.42)
+    else:
         yield bead(head,0,4.96,1.143,.11,.16,.066,mint)
         yield bead(body,.97,1.39,-.69,.98,.23,.27,main,.21)
         yield bead(body,1.80,1.83,-.69,.21,.51,.23,main,-.3)

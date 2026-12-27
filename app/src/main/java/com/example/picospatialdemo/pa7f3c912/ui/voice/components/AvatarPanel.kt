@@ -103,7 +103,17 @@ fun MascotStage(
     }
     val online = state.phase == ConnectionPhase.CONNECTED && state.audioInput && !state.isMuted
     val clips = remember(files, state.role) { if (state.role.id != "naiwa") emptyList() else listOf("naiwa-gaga.wav", "nailong-laugh.mp3").filter { it in files } }
-    val canPerform = state.mood == PetMood.IDLE && (online || clips.isNotEmpty())
+    val whaleOfflineLines = remember { listOf("我是鲸，不是大肥鱼！" to PetMove.shake, "咕噜……事已至此，先吃碗白米饭？" to PetMove.wave) }
+    var whaleTapIndex by remember(state.role) { mutableStateOf(0) }
+    var whaleTapLine by remember(state.role, online) { mutableStateOf<String?>(null) }
+    LaunchedEffect(whaleTapLine) {
+        if (whaleTapLine != null) {
+            delay(2600)
+            whaleTapLine = null
+        }
+    }
+    val hasWhaleOfflineTap = state.role.id == "whale" && !online
+    val canPerform = state.mood == PetMood.IDLE && (online || clips.isNotEmpty() || hasWhaleOfflineTap)
     var nextClip by remember { mutableStateOf(0) }
     var playing by remember(canPerform, online, state.preview != null) { mutableStateOf<String?>(null) }
     // The bridge owns speech when its microphone is live. A second local
@@ -141,6 +151,7 @@ fun MascotStage(
         MascotSubtitleArea(
             state = state,
             clip = clip,
+            tapLine = whaleTapLine,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(108.dp),
@@ -162,6 +173,12 @@ fun MascotStage(
                 when {
                     state.preview != null -> onStopPreview()
                     online -> onSignature()
+                    hasWhaleOfflineTap -> {
+                        val (line, move) = whaleOfflineLines[whaleTapIndex % whaleOfflineLines.size]
+                        whaleTapIndex = (whaleTapIndex + 1) % whaleOfflineLines.size
+                        whaleTapLine = line
+                        onReact(move)
+                    }
                     playing != null -> playing = null
                     else -> {
                         playing = clips[nextClip]
@@ -187,11 +204,16 @@ fun MascotStage(
 private fun MascotSubtitleArea(
     state: VoiceUiState,
     clip: String?,
+    tapLine: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = PicoTheme.colorScheme
-    val subtitleText = if (clip == "naiwa-gaga.wav" || (state.role.id == "naiwa" && state.action == "gaga")) "嘎嘎滴辣虾！" else resolveMascotSubtitle(state, clip != null)
-    val badgeLabel = resolveMascotBadge(state, clip != null)
+    val subtitleText = when {
+        clip == "naiwa-gaga.wav" || (state.role.id == "naiwa" && state.action == "gaga") -> "嘎嘎滴辣虾！"
+        tapLine != null -> tapLine
+        else -> resolveMascotSubtitle(state, clip != null)
+    }
+    val badgeLabel = resolveMascotBadge(state, clip != null || tapLine != null)
     val dotColor = when {
         state.phase == ConnectionPhase.ERROR || state.mood == PetMood.ERROR -> colors.error
         state.phase == ConnectionPhase.CONNECTING || state.phase == ConnectionPhase.PAIRING ||

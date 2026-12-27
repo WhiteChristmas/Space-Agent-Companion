@@ -12,6 +12,12 @@ from urllib.request import urlopen
 import wave
 
 from local_voice import ENGINES, PREVIEW, PYTHON, ROOT, LocalVoice
+from speech import voice_profile
+
+REFERENCE_LINES = {
+    "whale": "我是鲸，是海洋哺乳动物，才不是什么大肥鱼！咕噜，今天也要认真干活，顺便吃一大碗热乎白米饭。",
+    "dragon": "哼，这点难题对本龙来说小菜一碟，先把关键步骤拆清楚再动手吧。",
+}
 
 HERE = Path(__file__).resolve().parent
 COSY_COMMIT = "06becc8476ae40d1cb9afe8143e7311e650a301c"
@@ -106,17 +112,55 @@ async def benchmark(engine, repeats, recognizer):
         await worker.close()
 
 
+async def seed_reference(role, recognizer=None):
+    if role not in REFERENCE_LINES:
+        raise ValueError(f"Unsupported reference role: {role}")
+    text = REFERENCE_LINES[role]
+    preset = voice_profile(role)["qwen"]
+    worker = LocalVoice()
+    try:
+        chunks = [chunk async for chunk in worker.chunks("qwen", text, preset)]
+    finally:
+        await worker.close()
+    pcm = b"".join(chunks)
+    if not any(pcm) or len(pcm) < 24000:
+        raise ValueError(f"No usable reference audio generated for {role}")
+    if recognizer is not None:
+        import numpy as np
+        signal = np.frombuffer(pcm, dtype="<i2") / 32768
+        samples = np.interp(np.arange(0, len(signal), 1.5), np.arange(len(signal)), signal)
+        heard = recognizer.recognize(samples.astype(np.float32))
+        clean = lambda s: "".join(c for c in s if c.isalnum())
+        score = SequenceMatcher(None, clean(text), clean(heard)).ratio()
+        print(f"{role} reference SenseVoice match: {score:.0%}", flush=True)
+        if score < .65:
+            raise ValueError(f"Reference speech check failed ({score:.0%} match)")
+    wav_path = ROOT / f"reference-{role}.wav"
+    txt_path = ROOT / f"reference-{role}.txt"
+    wav_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(wav_path), "wb") as file:
+        file.setparams((1, 2, 24000, 0, "NONE", ""))
+        file.writeframes(pcm)
+    txt_path.write_text(text, encoding="utf-8")
+    print(f"Wrote {wav_path.name} ({len(pcm)/48000:.2f}s) using qwen preset '{preset}'", flush=True)
+    return wav_path, txt_path
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("engines", choices=ENGINES, nargs="+")
+    parser.add_argument("engines", choices=ENGINES, nargs="*")
     parser.add_argument("--source", choices=("huggingface", "modelscope"), default="huggingface")
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--seed-reference", choices=tuple(REFERENCE_LINES), nargs="+",
+                        help="Generate local CosyVoice reference WAV/TXT via installed Qwen3-TTS")
     args = parser.parse_args()
+    if not args.engines and not args.seed_reference:
+        parser.error("Specify one or more engines or --seed-reference")
     from runtime import load_recognizer
     recognizer = load_recognizer()
-    if not recognizer:
+    if not recognizer and args.engines:
         raise SystemExit("Run bridge/setup_models.py first for local speech verification.")
-    if not args.check_only:
+    if args.engines and not args.check_only:
         install(args.engines, args.source)
     failed = []
     for name in args.engines:
@@ -125,5 +169,11 @@ if __name__ == "__main__":
         except Exception as exc:
             print(f"Check failed for {name}: {exc}", flush=True)
             failed.append(name)
+    for role in args.seed_reference or ():
+        try:
+            asyncio.run(seed_reference(role, recognizer))
+        except Exception as exc:
+            print(f"Reference seed failed for {role}: {exc}", flush=True)
+            failed.append(f"ref:{role}")
     if failed:
         raise SystemExit("Unavailable: " + ", ".join(failed))

@@ -17,6 +17,7 @@ export function rigWhale(doc, xyz, indices, add){
   const left=bone("LeftSleeve",chest,-.11,.715,.05)
   const right=bone("RightSleeve",chest,.056,.715,.05)
   const jaw=bone("Lip",head,-.027,.831,.09)
+  const ahoge=bone("Ahoge",head,-.035,.955,.085)
   const count=xyz.length/3,joints=new Uint16Array(count*4),weights=new Float32Array(count*4)
   const ramp=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3-2*t)}
   // Follow connected surfaces below the elbow. Spatial thresholds alone pull
@@ -52,8 +53,9 @@ export function rigWhale(doc, xyz, indices, add){
       joints.set([tail,chest,root,0],4*i)
       weights.set([fluke,(1-fluke)*torso,(1-fluke)*(1-torso),0],4*i)
     }else if(neck>0){
-      joints.set([head,chest,jaw,0],4*i)
-      weights.set([neck*(1-lip),1-neck,neck*lip,0],4*i)
+      const ahogeW=ramp(.952,.972,y)
+      joints.set([head,chest,jaw,ahoge],4*i)
+      weights.set([neck*(1-lip)*(1-ahogeW),1-neck,neck*lip*(1-ahogeW),neck*ahogeW],4*i)
     }else{
       joints.set([x<-.026?left:right,chest,root,0],4*i)
       weights.set([arm,(1-arm)*torso,(1-arm)*(1-torso),0],4*i)
@@ -88,21 +90,44 @@ export function rigWhale(doc, xyz, indices, add){
     return [sin(a)*cos(b)*cos(c)+cos(a)*sin(b)*sin(c),cos(a)*sin(b)*cos(c)-sin(a)*cos(b)*sin(c),
       cos(a)*cos(b)*sin(c)+sin(a)*sin(b)*cos(c),cos(a)*cos(b)*cos(c)-sin(a)*sin(b)*sin(c)]
   }
-  for(const [name,duration,pitch,turn,tilt,swing,lift] of [
-    ["idle",5.2,2,5,3,3,0],["listen",2.6,-4,6,10,4,0],["nod",1.2,13,0,1,3,0],
-    ["think",3.2,-7,-13,8,3,0],["work",1.8,8,10,2,4,9],["cheer",1.3,-6,5,5,12,18],
-    ["talk",1.6,5,5,3,4,4],["chat",1.9,-3,-9,6,4,6],["explain",2.2,4,8,4,5,16],
-    ["shrink",2.1,12,2,-5,2,0],["laugh",1.4,-10,-4,6,6,5],["gaga",1.32,-7,6,5,5,10],
-    ["dance",3.05,5,12,9,15,14],["wave",2.4,-4,7,-8,3,19],["shy",2.8,8,-14,8,2,0],
-    ["peek",3.4,-3,21,1,3,0],["sway",2.3,1,4,10,10,0],["hug",2.8,4,0,6,5,10],
-    ["puzzle",2.6,-4,9,-12,4,0],["proud",2.6,-9,-8,2,5,8]]){
+  for(const [name,duration,pitch,turn,tilt,swing,lift,tailMul=1,ahogeAmp=6,asymmetric=true] of [
+    ["idle",5.2,2,5,3,3,0,.75,5,true],["listen",2.6,-4,6,10,4,0,.85,9,true],["nod",1.2,13,0,1,3,0,1,8,true],
+    ["think",3.2,-7,-13,8,3,0,.6,11,true],["work",1.8,8,10,2,4,9,.9,6,true],["cheer",1.3,-6,5,5,12,18,1.65,12,true],
+    ["talk",1.6,5,5,3,4,4,1,6,true],["chat",1.9,-3,-9,6,4,6,1.1,7,true],["explain",2.2,4,8,4,5,16,1.15,8,true],
+    ["shrink",2.1,12,2,-5,2,0,.45,3,true],["laugh",1.4,-10,-4,6,6,5,1.45,10,true],["gaga",1.32,-7,6,5,5,10,1.5,11,true],
+    ["dance",3.05,5,12,9,15,14,1.75,13,true],["wave",2.4,-4,7,-8,3,19,1.35,9,true],["shy",2.8,8,-14,8,2,0,.45,4,true],
+    ["peek",3.4,-3,21,1,3,0,.95,10,true],["sway",2.3,1,4,10,10,0,1.2,7,true],["hug",2.8,4,0,6,5,10,1.1,6,false],
+    ["puzzle",2.6,-4,9,-12,4,0,.75,14,true],["proud",2.6,-9,-8,2,5,8,1.4,10,true],
+    ["clap",2.4,4,4,4,11,13,1.35,8,false],["salute",2.1,-5,-2,-3,3,20,1.05,7,true],
+    ["shrug",2.2,-4,0,10,9,11,.85,9,false],["wink",1.6,-3,-8,9,4,8,1.2,9,true],
+    ["bow",2.1,16,0,0,5,5,.7,5,false],["jump",1.5,-7,0,3,10,16,1.6,13,false],
+    ["hello",2.6,-5,5,4,7,20,1.45,10,false],["shake",1.6,2,18,4,4,0,1.15,12,true],
+    ["stretch",3.1,-9,0,6,8,17,.8,8,false],["sleep",4.4,11,3,-7,1,0,.3,3,true],
+    ["surprise",1.4,-11,0,3,9,14,1.45,16,false],["rub",2.0,6,4,5,8,12,1.05,6,false]]){
     const beat=t=>(1-cos(t))*.5
+    const perk=name==="think"||name==="puzzle"||name==="surprise"||name==="shake"
     clip(name,duration,[
-      [chest,"rotation",t=>rot(1.6*sin(t),2.3*sin(t),Math.min(swing*.45,4)*sin(t))],
-      [head,"rotation",t=>rot(pitch*beat(t),turn*sin(t),tilt*beat(t))],
-      [tail,"rotation",t=>rot(3*sin(2*t),12*sin(t),10*sin(t)-3*sin(2*t))],
-      [left,"rotation",t=>rot(-lift*beat(t),0,-swing*beat(t))],
-      [right,"rotation",t=>rot(-lift*.7*beat(t),0,swing*beat(t)+lift*beat(t)*(1+.25*sin(3*t)))],
+      [chest,"rotation",t=>rot(
+        name==="bow"?10*beat(t):1.8*sin(t),
+        name==="shake"?5*sin(2*t):2.3*sin(t),
+        Math.min(swing*.45,4.2)*sin(t))],
+      [head,"rotation",t=>rot(
+        pitch*beat(t),
+        name==="shake"?turn*sin(2*t):turn*sin(t),
+        tilt*beat(t))],
+      [tail,"rotation",t=>rot(3*tailMul*sin(2*t),12*tailMul*sin(t),10*tailMul*sin(t)-3*tailMul*sin(2*t))],
+      [left,"rotation",t=>rot(
+        -(asymmetric?lift:lift*.88)*beat(t),
+        0,
+        -swing*beat(t)-(asymmetric?0:lift*.18*beat(t)))],
+      [right,"rotation",t=>rot(
+        -(asymmetric?lift*.7:lift*.88)*beat(t),
+        0,
+        swing*beat(t)+lift*beat(t)*(asymmetric?1+.25*sin(3*t):.18))],
+      [ahoge,"rotation",t=>rot(
+        perk?ahogeAmp*sin(2*t):ahogeAmp*.7*sin(t),
+        ahogeAmp*.35*sin(t),
+        ahogeAmp*0.9*sin(perk?2*t:t))],
       [jaw,"scale",t=>[1,["talk","chat","explain","gaga"].includes(name)?.67+.33*cos(6*t):1,1]]
     ])
   }

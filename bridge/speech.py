@@ -34,8 +34,8 @@ CHARACTER_VOICES = {
     "whale": {
         "gemini": "Aoede",
         "qwen": "serena",
-        "pitch": (248.0, 132.0),
-        "formant": 0.92,
+        "pitch": (276.0, 149.0),
+        "formant": 0.895,
         "env_gemini": "NAIWA_VOICE_WHALE",
         "env_qwen": "NAIWA_QWEN_VOICE_WHALE",
     },
@@ -172,8 +172,12 @@ def local_character(samples, tone, *, character="naiwa"):
 def voice_tone(text):
     if text.startswith(("别担心", "抱抱", "辛苦", "没关系", "晚安", "别难过")):
         return .93
+    if text.startswith(("咕噜", "事已至此", "咳咳")):
+        return .96
     if text.startswith(("太棒", "恭喜", "好耶", "哈哈", "嘿嘿")):
         return 1.07
+    if text.startswith(("哼", "才不是", "我是鲸", "尾巴甩起来")):
+        return 1.06
     return 1.
 
 

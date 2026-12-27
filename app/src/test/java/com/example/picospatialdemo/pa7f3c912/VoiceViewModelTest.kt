@@ -469,6 +469,14 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun feelingFromSpeechRecognizesWhalePrefixesAndTeasing() {
+        assertEquals(Feeling.BASHFUL, Feeling.fromSpeech("大肥鱼，你真棒"))
+        assertEquals(Feeling.CARING, Feeling.fromSpeech("大肥鱼，今天好累"))
+        assertEquals(Feeling.BASHFUL, Feeling.fromSpeech("蓝色大肥鱼"))
+        assertEquals(Feeling.BASHFUL, Feeling.fromSpeech("鲸鱼娘，你好胖！"))
+    }
+
+    @Test
     fun onlyOfferRestDuringAnIdleConnectedAgentSession() = runTest {
         runCurrent()
         viewModel.onEvent(Event.RestOpportunity)

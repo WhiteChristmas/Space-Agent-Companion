@@ -53,7 +53,10 @@ GESTURES = {
 SHOW = ("wink", "wave", "clap", "salute", "march", "fly", "hug", "bow")
 
 
-_PET_NAME = re.compile(r"^小?奶[蛙哇娃]")
+_PET_NAME = re.compile(
+    r"^(?:小?奶[蛙哇娃]|(?:deepseek\s*)?(?:蓝色)?大?肥鱼|小?鲸鱼娘?|gpt\s*龙娘|小?龙娘)",
+    re.I,
+)
 
 
 def normalize_cue(text):
@@ -110,7 +113,9 @@ def reply_gesture(reply):
         (("抱抱", "别难过", "辛苦了", "别担心"), "hug"),
         (("恭喜", "太棒了", "好厉害"), "clap"),
         (("收到", "遵命"), "salute"),
-        (("嘿嘿", "谢谢夸奖"), "shy"),
+        (("嘿嘿", "谢谢夸奖", "咳咳"), "shy"),
+        (("哼", "才不是", "我是鲸"), "shake"),
+        (("咕噜",), "sway"),
         (("我不确定", "我也不知道"), "shrug"),
         (("咦", "没听清"), "puzzle"),
         (("好的", "没问题", "对的", "当然可以"), "nod"),
@@ -132,7 +137,7 @@ def pet_reply(text):
 
 
 async def local_reply(text, run_tool, task_count, last_task):
-    command = text.strip().rstrip("。！？.!?").removeprefix("奶蛙").lstrip("，,。 ")
+    command = _PET_NAME.sub("", text.strip().rstrip("。！？.!?")).lstrip("，,。 ")
     if command in ("本地帮助", "/help"):
         return HELP
     if command in ("任务进度", "任务怎么样了", "查看任务", "/tasks"):

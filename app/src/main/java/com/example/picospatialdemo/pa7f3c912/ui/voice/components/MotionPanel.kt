@@ -24,7 +24,7 @@ internal fun MotionPanel(state: VoiceUiState, send: (Event) -> Unit, modifier: M
         }
         Text(when (state.role) {
             CompanionRole.NAIWA -> "奶蛙 · 慢半拍的开心果，最擅长用圆肚皮接住你的烦恼。"
-            CompanionRole.WHALE -> "大肥鱼 · 爱刨根问底，也爱白米饭。累了就陪你漂一会儿。"
+            CompanionRole.WHALE -> "大肥鱼 · 蓝发鲸鱼娘，推理写代码很认真，私下爱干饭也爱摸鱼；千万别当面叫她大肥鱼。"
             CompanionRole.DRAGON -> "龙娘 · 嘴硬心软的小研究员。被夸时，尾巴总会先出卖她。"
         }, style = PicoTheme.typography.bodyLarge)
         val assets = androidx.compose.ui.platform.LocalContext.current.assets

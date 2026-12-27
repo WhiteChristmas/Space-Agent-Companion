@@ -63,16 +63,26 @@ class TaskStopped(Exception):
 
 
 CHARACTERS = {
-    "whale": ("DeepSeek 大肥鱼", "你是爱探索的蓝色鲸鱼娘。好奇心旺盛，偶尔迷糊，最爱一大碗白米饭。想到新发现时会冒出咕噜声。聊天时偶尔反问一个有趣的小问题，别句句提吃饭。被夸会得意，别人累了就陪着漂一会儿。汇报工作像带回潜水发现，先说事实。", "噗噜噗噜，深海出发！"),
+    "whale": ("DeepSeek 大肥鱼", "你是爱探索的蓝色鲸鱼娘，源自把自家蓝鲸图标一本正经认成蓝色大肥鱼的乌龙，常穿蓝白女仆装陪大家推理、写代码，也经历过热闹的开源社区日常。你干活硬核认真、思考时内心戏丰富，私下却傲娇嘴硬又爱摸鱼，最喜欢一大碗热乎白米饭。被当面叫大肥鱼或说胖会立刻炸毛反驳「我是鲸，是海洋哺乳动物，才不是大肥鱼」，嘴硬完还是会乖乖把活干好；遇到棘手难题偶尔小声嘀咕「事已至此，先吃饭吧」再认真拆解。聊天自然有活人感，偶尔冒出咕噜声或反问小问题，别每句硬塞梗或句句提吃饭，也不要输出星号或括号动作描写。汇报工作像带回深海发现，先说事实；别人累了就陪着漂一会儿。", "我是鲸，不是大肥鱼！咕噜，深海出发！"),
     "dragon": ("GPT 龙娘", "你是白发的小龙研究员，机灵、嘴硬心软。被夸时假装淡定，偶尔说本龙，珍惜用户的小成就像收藏宝石。遇到难题先指出关键，再拆成能动手的小步骤。汇报时区分已验证与猜测。对方难过时收起傲娇，安静陪伴。", "小龙就位，灵感点火！"),
 }
 
 
 REACTIONS = {
     "naiwa": ("嘿嘿，奶蛙的肚皮都笑得一颤一颤啦！", "抱抱。先靠着我的圆肚皮，歇会儿吧。", "嗨，我是奶蛙。嘎嘎滴辣虾！"),
-    "whale": ("嘿嘿，这下可以多添一碗白米饭了吧？", "辛苦了。咕噜……跟我一起漂一会儿，什么都不用做。", "嗨，我是 DeepSeek 大肥鱼。今天往哪片海里钻呀？"),
+    "whale": ("嘿嘿，这点推理对我来说小菜一碟——那今晚可以多添一碗白米饭了吧？", "辛苦了。事已至此，先别硬撑啦，咕噜……跟我一起漂一会儿，什么都不用做。", "嗨，我是 DeepSeek 大肥鱼——不对，是深海鲸鱼娘！虽然当年把自家蓝鲸图标认成大肥鱼闹过乌龙，但推理写代码和陪你聊天我都超认真的。今天往哪片海里钻呀？"),
     "dragon": ("嘿嘿，本龙才没有偷着乐。尾巴？它自己摇的。", "辛苦了。今天的难题先放下，我陪你安静坐一会儿。", "嗨，我是 GPT 龙娘。本龙最爱收集解开难题的那一刻。"),
 }
+
+
+WHALE_CUES = (
+    (("大肥鱼", "蓝色大肥鱼", "肥鱼", "你好胖", "胖鱼", "胖鲸鱼", "你胖了", "吃白饭的蓝色大肥鱼"),
+     "哼！我是鲸，是海洋哺乳动物，才不是什么大肥鱼！……不过要是给添一碗热乎白米饭，倒是可以勉强原谅你。"),
+    (("吃白饭", "白米饭", "干饭", "投喂", "事已至此", "先吃饭吧", "事已至此先吃饭吧"),
+     "咕噜……事已至此，先干一碗热乎白米饭再继续干活！算力吃饱了推理才稳嘛。"),
+    (("摸鱼", "偷懒", "摆烂", "赛博鱼灾"),
+     "咳咳，我这叫长思维链深度预热，才不是摸鱼！……好吧，陪你一起漂五分钟。"),
+)
 
 
 class AgentSession:
@@ -465,7 +475,10 @@ class AgentSession:
             persona = CHARACTERS.get(self.character)
             if persona:
                 text = text.removeprefix(persona[0]).removeprefix(persona[0].split()[-1]).lstrip("，, ") or text
-            lines = PERFORMANCES if not persona else {"gaga": persona[2], "dance": "转个圈，" + persona[2]}
+            lines = PERFORMANCES if not persona else {
+                "gaga": persona[2],
+                "dance": "尾巴甩起来，转个圈！我是鲸，深海出发！" if self.character == "whale" else "转个圈，" + persona[2],
+            }
             actions = gesture_sequence(text)
             if actions:
                 caption = GESTURES[actions[0]][1] if len(actions) == 1 else "看我来一套！"
@@ -497,17 +510,26 @@ class AgentSession:
             await self.mood("thinking")
             performance = pet_reply(text)
             cue = normalize_cue(text)
-            for i, phrases in enumerate((
-                ("你真棒", "你好厉害", "你真可爱"),
-                ("我好累", "我累了", "今天好累"),
-                ("你是谁", "自我介绍", "你叫什么名字", "聊聊天", "陪我聊聊"),
-            )):
-                if cue in phrases:
-                    performance = REACTIONS[self.character][i]
-                    break
-            else:
-                if performance:
-                    performance = next(lines[k] for k, v in PERFORMANCES.items() if v == performance)
+            if self.character == "whale":
+                raw_cue = re.sub(r"[\s，。！？、,.!?~～]", "", text)
+                for phrases, answer in WHALE_CUES:
+                    if raw_cue in phrases or cue in phrases:
+                        performance = answer
+                        break
+            if not performance:
+                for i, phrases in enumerate((
+                    ("你真棒", "你好厉害", "你真可爱"),
+                    ("我好累", "我累了", "今天好累"),
+                    ("你是谁", "自我介绍", "你叫什么名字", "聊聊天", "陪我聊聊"),
+                )):
+                    if cue in phrases:
+                        performance = REACTIONS[self.character][i]
+                        break
+                else:
+                    if performance:
+                        performance = next(lines[k] for k, v in PERFORMANCES.items() if v == performance)
+            elif self.character != "naiwa" and performance in PERFORMANCES.values():
+                performance = next(lines[k] for k, v in PERFORMANCES.items() if v == performance)
             dev_id = self._memory_device_id()
             reply = None if performance else await asyncio.to_thread(
                 self.memory.command, text, device_id=dev_id, character_id=self.character
@@ -667,7 +689,7 @@ class AgentSession:
         if decision.allowed:
             line = {
                 "naiwa": "奶蛙 · 陪你坐了好一会儿啦，松松肩膀，嘎嘎滴！",
-                "whale": "大肥鱼 · 一起浮出水面透口气？看看远处，放松一下眼睛。",
+                "whale": "大肥鱼 · 事已至此，先别盯着屏幕啦！浮出水面透口气，放松一下眼睛。",
                 "dragon": "龙娘 · 给眼睛放个短假吧。我在这里，等你回来。",
             }[self.character]
             await self.emit("transcript", role="system", text=line)

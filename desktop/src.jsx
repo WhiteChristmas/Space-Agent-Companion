@@ -304,6 +304,7 @@ function App(){
       </div><button onClick={()=>send("mini")}><PictureInPicture2/>迷你窗口</button></div>
       <p>电脑本地预览：{characters[previewRole]} · 头显当前对话角色：{connected?(characters[headsetRole]||"奶蛙（默认）"):"未连接头显"}。切换此处仅预览电脑模型，不会改变头显的对话角色、音色或记忆。</p>
       {avatar}
+      {previewRole==="whale" && <p>设定：蓝发鲸鱼娘 · 推理硬核、爱白米饭、嘴硬不认大肥鱼。试试对她说「大肥鱼」「事已至此」「摸鱼」。</p>}
       {portrait && previewRole==="dragon" && <p>当前本地龙娘为静态展示（无骨骼动作），对话中仍保留聆听、思考、回复状态与字幕。</p>}
       {!(portrait && previewRole==="dragon") && <p>拥有可用动作的角色随对话自动变化，无需手动选择动作。</p>}
       {portrait && previewRole!=="naiwa" && <p>{previewRole==="whale"?"鲸鱼娘原型 上善无形 · ":""}设计 ZipZipPipe · 3D 改编 AI Girls 3D{previewRole==="whale"?" · 自动动作":" · 静态展示"}</p>}

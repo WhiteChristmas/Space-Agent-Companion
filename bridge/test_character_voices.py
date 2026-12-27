@@ -159,3 +159,78 @@ class CharacterVoiceTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIn("大肥鱼", fail_line)
                     if role == "dragon":
                         self.assertIn("本龙", fail_line)
+
+    async def test_whale_lore_cues_prefix_tone_and_gestures(self):
+        from commands import reply_gesture
+        from speech import voice_tone
+
+        self.assertEqual("shake", reply_gesture("哼！我是鲸，不是大肥鱼！"))
+        self.assertEqual("sway", reply_gesture("咕噜……事已至此，先干一碗饭。"))
+        self.assertEqual("shy", reply_gesture("咳咳，这叫深度预热。"))
+        self.assertAlmostEqual(1.06, voice_tone("哼！我是鲸"))
+        self.assertAlmostEqual(0.96, voice_tone("咕噜……事已至此"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            memory = Memory(root / "whale.sqlite3", root)
+            sent = []
+            ws = AsyncMock()
+            ws.send.side_effect = lambda p: sent.append(p)
+            speaker = AsyncMock()
+            speaker.provider = "windows"
+            speaker.synthesize.return_value = b"\x00\x00" * 480
+            agent = AgentSession(ws, root, AsyncMock(), speaker, None, memory, AsyncMock())
+            agent.started = True
+            await agent.select_character("whale")
+
+            for text, expected in (
+                ("大肥鱼", "海洋哺乳动物"),
+                ("蓝色大肥鱼", "白米饭"),
+                ("事已至此", "先干一碗"),
+                ("摸鱼", "深度预热"),
+                ("大肥鱼，跳舞", "尾巴甩起来"),
+            ):
+                sent.clear()
+                await agent.respond(text)
+                events = [json.loads(x) for x in sent if isinstance(x, str)]
+                replies = [e["text"] for e in events if e.get("type") == "transcript" and e.get("role") == "agent"]
+                self.assertEqual(1, len(replies), text)
+                self.assertIn(expected, replies[0], text)
+                for forbidden in FORBIDDEN_NAMES["whale"]:
+                    self.assertNotIn(forbidden, replies[0])
+
+            from extensions import install_extensions
+            from workspace_tools import execute_tool
+            install_extensions()
+            agent.execute = execute_tool
+            sent.clear()
+            await agent.respond("大肥鱼，现在几点了？")
+            events = [json.loads(x) for x in sent if isinstance(x, str)]
+            self.assertTrue(any(e.get("name") == "local_time" and e.get("status") == "done" for e in events))
+
+    async def test_setup_voice_seed_reference_writes_wav_and_txt(self):
+        import setup_voice
+        import wave
+
+        fake_pcm = (1000).to_bytes(2, "little", signed=True) * 24000  # 1.0s
+
+        class FakeWorker:
+            async def chunks(self, engine, text, preset=None):
+                self.last = (engine, text, preset)
+                yield fake_pcm
+
+            async def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("setup_voice.ROOT", Path(tmp)), \
+                patch("voice_worker.ROOT", Path(tmp)), \
+                patch("setup_voice.LocalVoice", return_value=FakeWorker()):
+            wav_path, txt_path = await setup_voice.seed_reference("whale")
+            self.assertTrue(wav_path.is_file())
+            self.assertTrue(txt_path.is_file())
+            with wave.open(str(wav_path), "rb") as w:
+                self.assertEqual((1, 2, 24000), (w.getnchannels(), w.getsampwidth(), w.getframerate()))
+            ref_path, transcript = cosy_reference("whale")
+            self.assertEqual(wav_path, ref_path)
+            self.assertIn("我是鲸", transcript)
