@@ -37,3 +37,23 @@ export function matchesMemoryContext(current, event) {
   if (event.reqId != null && current.reqId != null && event.reqId < current.reqId) return false
   return true
 }
+
+export function reduceCodexState(state, event) {
+  const prev = state || {online:false, info:null, checking:false, reqId:0}
+  if (!event) return prev
+  switch (event.type) {
+    case "starting":
+    case "stopped":
+      return {online:false, info:null, checking:false, reqId:(prev.reqId || 0) + 1}
+    case "listening":
+      return {online:true, info:event.codexInfo || null, checking:false, reqId:(prev.reqId || 0) + 1}
+    case "check_codex_start":
+      return {...prev, checking:true, reqId:event.reqId ?? ((prev.reqId || 0) + 1)}
+    case "codex_info":
+      if (!prev.online) return prev
+      if (event.reqId != null && prev.reqId != null && event.reqId < prev.reqId) return prev
+      return {...prev, info:event.info || null, checking:false}
+    default:
+      return prev
+  }
+}

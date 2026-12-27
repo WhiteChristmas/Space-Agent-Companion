@@ -226,9 +226,10 @@ class Desktop:
             self.publish_devices()
             return
         if kind == "check_codex":
+            req_id = data.get("reqId")
             async def probe():
                 info = await asyncio.to_thread(detect_codex)
-                publish(type="codex_info", info=info.to_dict())
+                publish(type="codex_info", info=info.to_dict(), reqId=req_id)
             task = asyncio.create_task(probe())
             self._bg_tasks.add(task)
             task.add_done_callback(self._bg_tasks.discard)

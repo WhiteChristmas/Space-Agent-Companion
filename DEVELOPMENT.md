@@ -11,7 +11,7 @@
 <a id="pc-codex"></a>
 ## Windows 客户端找不到 Codex
 
-从桌面快捷方式启动，打开「设置 → Codex CLI → 重新检测」。若仍显示未检测到，另开普通 PowerShell，运行 `Get-Command codex -All` 和 `codex --version`。开发工具内置终端可能有独立的 PATH。请在启动客户端的同一环境中复查。
+从桌面快捷方式启动，打开「设置 → Codex CLI → 重新检测」。检测器现会只读查询当前用户的 `AppModel\Repository\Packages`（`OpenAI.Codex_*`）并仅探测可信 CLI 子路径（如 `app/resources/codex.exe`），不再依赖开发终端 PATH，也不会误选 `app/Codex.exe` 或递归扫描缓存目录。若仍显示不可用，另开普通 PowerShell，运行 `Get-Command codex -All` 和 `codex --version` 对照候选状态。
 
 如果已经安装独立 CLI，可在当前 PowerShell 会话把 `$env:CODEX_PATH` 指向受信任、可执行的 Codex 文件完整路径。等现有任务结束后从托盘退出，再从该会话运行 `./desktop/build/VRCompanion.exe`，核对概览是否显示版本。关闭窗口只会收起到托盘。不要把某台电脑上的安装路径提交到仓库。
 

@@ -390,9 +390,10 @@ async def execute_tool(
             prompt = str(args.get("prompt") or "").strip()
             if not prompt:
                 return {"error": "Empty prompt"}
-            codex = detect_codex(path_lookup=shutil.which).path
-            if not codex:
-                return {"error": "Codex CLI not found. Install it and add it to PATH on the bridge PC."}
+            info = detect_codex(path_lookup=shutil.which)
+            if not info.available or not info.path:
+                return {"error": info.error or "Codex CLI not found. Install it and add it to PATH on the bridge PC."}
+            codex = info.path
             return await run_streaming_subprocess(
                 [codex, "exec", "--json", "--sandbox", "workspace-write", "-"],
                 workspace,

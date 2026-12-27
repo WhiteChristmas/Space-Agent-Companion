@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {record,display,labels} from "./cli.mjs"
-import {updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext} from "./connections.mjs"
+import {updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState} from "./connections.mjs"
 
 test("late disconnect preserves the new socket and its tasks at the same IP",()=>{
   const old={peer:"192.0.2.5",connectionId:"old",type:"status"}
@@ -117,6 +117,34 @@ test("late memory responses from a previous device or character are ignored",()=
   assert.equal(matchesMemoryContext(current,{deviceId:"dev-B",character:"whale",reqId:5}),false)
   assert.equal(matchesMemoryContext(current,{deviceId:"dev-B",character:"dragon",reqId:4}),false)
   assert.equal(matchesMemoryContext(current,{deviceId:"dev-B",character:"dragon",reqId:5}),true)
+})
+
+test("codex status stays consistent across listening, failed recheck, stop, restart and late replies",()=>{
+  const ok={available:true,path:"C:\\codex.exe",version:"0.180.0",source:"store",candidates:[]}
+  const missing={available:false,path:null,version:null,source:"missing",candidates:[],error:"未检测到 Codex CLI"}
+  let s=reduceCodexState(undefined,{type:"listening",codexInfo:ok})
+  assert.equal(s.info?.available,true)
+  const req1=s.reqId+1
+  s=reduceCodexState(s,{type:"check_codex_start",reqId:req1})
+  assert.equal(s.checking,true)
+  s=reduceCodexState(s,{type:"codex_info",reqId:req1,info:missing})
+  assert.equal(s.checking,false)
+  assert.equal(s.info?.available,false)
+  s=reduceCodexState(s,{type:"stopped"})
+  assert.equal(s.online,false)
+  assert.equal(s.info,null)
+  // Late reply from before stop must be ignored.
+  s=reduceCodexState(s,{type:"codex_info",reqId:req1,info:ok})
+  assert.equal(s.info,null)
+  s=reduceCodexState(s,{type:"listening",codexInfo:missing})
+  const req2=s.reqId+1
+  s=reduceCodexState(s,{type:"check_codex_start",reqId:req2})
+  // Older reqId arriving late must not overwrite newer state.
+  s=reduceCodexState(s,{type:"codex_info",reqId:req2-1,info:missing})
+  assert.equal(s.checking,true)
+  s=reduceCodexState(s,{type:"codex_info",reqId:req2,info:ok})
+  assert.equal(s.checking,false)
+  assert.equal(s.info?.available,true)
 })
 
 test("one task ID transitions cleanly across awaiting_approval, running, unknown and final states",()=>{

@@ -4,6 +4,7 @@
 
 ## 6.0.0 · 开发版（2026-12-27）
 
+- **体验 01–03（Codex 检测与状态一致性）**：`bridge/codex_detect.py` 新增只读 `HKCU` MSIX 注册表发现 `OpenAI.Codex_*` 安装目录的可信 CLI 子路径（不再递归扫描缓存目录或误选 `app/Codex.exe`）；`--version` 探测严格校验退出码 `0` 与语义化版本号，超时/无权限/空输出/错误输出均标为无效；自动发现跳过无效首项并提示，显式 `CODEX_PATH` 无效时直接报错不静默回退；`desktop/connections.mjs` 与 `desktop/src.jsx` 以 `reduceCodexState` + `reqId` 统一概览与设置状态并丢弃停止后及乱序回包。本机无 PATH 条件下实测检出商店版 `0.180.0-alpha.5.1`（待关闭运行中托盘重建 EXE 后复验快捷方式启动）。
 - 新增[体验审查](docs/USABILITY.md)，区分已复现问题、代码风险和待验场景。此次只更新文档，未修改检测逻辑或客户端。
 
 - 统一头显（构建号 35）、Windows、本地服务和 Vibe Lab 提交配置。保留原安装标识。已提交的 5.3.0 不受影响。

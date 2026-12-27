@@ -82,7 +82,9 @@ class BridgeHelpersTest(unittest.TestCase):
         config = server.build_live_config()
         names = [fn.name for fn in config.tools[0].function_declarations]
         self.assertIn("run_codex_task", names)
-        with patch("workspace_tools.shutil.which", return_value="codex.exe"), patch("workspace_tools.run_streaming_subprocess") as run:
+        from codex_detect import CodexInfo
+        fake_info = CodexInfo(available=True, path="codex.exe", version="0.180.0", source="path", candidates=[])
+        with patch("workspace_tools.detect_codex", return_value=fake_info), patch("workspace_tools.run_streaming_subprocess") as run:
             asyncio.run(workspace_tools.execute_tool("run_codex_task", {"prompt": "修复测试"}, self.workspace))
             run.assert_awaited_once_with(
                 ["codex.exe", "exec", "--json", "--sandbox", "workspace-write", "-"],

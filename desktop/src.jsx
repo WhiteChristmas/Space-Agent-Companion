@@ -5,7 +5,7 @@ import {LayoutGrid,MessageCircle,Layers,Brain,Settings,Glasses,Box,ArrowUpRight,
 import {Avatar} from "./Avatar"
 import {Console} from "./Console"
 import {record,labels,isActiveStatus} from "./cli.mjs"
-import {connectionKey,updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext} from "./connections.mjs"
+import {connectionKey,updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState} from "./connections.mjs"
 import "./styles.css"
 
 // Keep the Windows process pipe independent of the user's console code page.
@@ -92,7 +92,14 @@ function Approval({request,count}){
 function App(){
   const [pairPending,setPairPending]=useState([])
   const [devices,setDevices]=useState([])
-  const [codexInfo,setCodexInfo]=useState(null)
+  const [codexState,setCodexState]=useState({online:false,info:null,checking:false,reqId:0})
+  const codexInfo=codexState.info
+  const codexReqRef=useRef(0)
+  function checkCodex(){
+    const reqId=++codexReqRef.current
+    setCodexState(old=>reduceCodexState(old,{type:"check_codex_start",reqId}))
+    send("check_codex",{reqId})
+  }
   const [proactive,setProactive]=useState({enabled:false,quietStart:"22:00",quietEnd:"08:00",dailyLimit:2,minIntervalSec:3600,snoozedUntil:0})
   const [pending,setPending]=useState([])
   const [role,choose]=useState(()=>Object.hasOwn(characters,localStorage.getItem("role"))?localStorage.getItem("role"):"naiwa")
@@ -117,14 +124,14 @@ function App(){
       if(["pair_request","pair_request_end","starting","stopped"].includes(e.type))setPairPending(old=>pairQueue(old,e))
       switch(e.type){
         case "paired_devices":setDevices(e.items||[]);break
-        case "codex_info":setCodexInfo(e.info||null);break
+        case "codex_info":setCodexState(old=>reduceCodexState(old,e));break
         case "proactive_config":if(e.config)setProactive(e.config);break
         case "character":if(Object.hasOwn(characters,e.id))choose(e.id);break
         case "audition":update(e);break
         case "timing":measure(e);break
-        case "starting": measure(null);update(null);W("");S(e);break
-        case "listening":S(e);setCodexInfo(e.codexInfo||null);log("已监听 "+e.address);break
-        case "stopped": S(e);C({});P({});M({items:[]});setDevices([]);log("服务已停止")
+        case "starting": measure(null);update(null);W("");setCodexState(old=>reduceCodexState(old,e));S(e);break
+        case "listening":S(e);setCodexState(old=>reduceCodexState(old,e));log("已监听 "+e.address);break
+        case "stopped": S(e);C({});P({});M({items:[]});setDevices([]);setCodexState(old=>reduceCodexState(old,e));log("服务已停止")
           T(old=>old.map(t=>isActiveStatus(t.status)?{...t,status:"unknown"}:t));break
         case "status":if(e.state==="connected"){C(old=>updateClients(old,e));log("头显已连接 "+e.peer)}break
         case "offline":
@@ -188,7 +195,7 @@ function App(){
   const button=<button className="primary" disabled={service.type==="starting"} onClick={()=>{
     if(!online||(!connected&&!running)||confirm("停止服务会断开头显并中断任务，确定继续吗？"))send(online?"stop":"start")
   }}><Power/>{online?"停止服务":"启动服务"}</button>
-  const systems=[["语音识别",Mic,service.asr],["语音合成",AudioLines,service.voice],["语言模型",Brain,service.model],["电脑工具",Terminal,online?(codexInfo?.available?(codexInfo.version?"Codex "+codexInfo.version:"Codex CLI"):(service.codex?"Codex CLI":"未找到 Codex")):""]]
+  const systems=[["语音识别",Mic,service.asr],["语音合成",AudioLines,service.voice],["语言模型",Brain,service.model],["电脑工具",Terminal,online?(codexState.checking?"正在检测 Codex…":codexInfo?.available?(codexInfo.version?"Codex "+codexInfo.version:"Codex CLI"):"未找到可用 Codex"):""]]
   function task(t,detail){
     const Icon=t.status==="done"?Check:t.status==="awaiting_approval"?Clock3:t.status==="running"?LoaderCircle:AlertCircle
     if(t.name==="run_codex_task"&&!t.archived){
@@ -292,16 +299,20 @@ function App(){
         <button onClick={()=>{if(confirm(`撤销「${d.deviceName}」的配对？该设备会立即断开，需要重新配对才能连接。`))send("revoke_device",{deviceId:d.deviceId})}}>撤销配对</button>
        </div>)}
      </section>
-     <section><h3>Codex CLI <button onClick={()=>send("check_codex")}>重新检测</button></h3>
-      {!codexInfo?<p>启动服务后检测本机 Codex CLI 路径与版本。</p>:
-       !codexInfo.available?<p>未检测到 Codex CLI。请安装并加入 PATH，或设置环境变量 CODEX_PATH。</p>:<>
+     <section><h3>Codex CLI <button disabled={!online||codexState.checking} onClick={checkCodex}>{codexState.checking?"检测中…":"重新检测"}</button></h3>
+      {!online?<p>启动服务后检测本机 Codex CLI 路径与版本。</p>:
+       codexState.checking?<p>正在只读探测 Codex CLI 版本号…</p>:
+       !codexInfo?<p>暂无检测结果，请点击「重新检测」。</p>:
+       !codexInfo.available?<><p>{codexInfo.error||"未检测到可用的 Codex CLI。请安装并加入 PATH，或设置环境变量 CODEX_PATH 后重新检测。"}</p>
+        {codexInfo.path&&<pre dir="ltr">{codexInfo.path}</pre>}
+        <p>缺失或不可用不影响普通语音与文字对话。</p></>:<>
         <p>状态：可用 · 版本：{codexInfo.version||"未知版本"} · 来源：{({env:"环境变量",path:"PATH",store:"应用商店",npm:"npm"})[codexInfo.source]||codexInfo.source}</p>
         <pre dir="ltr">{codexInfo.path}</pre>
         {codexInfo.warning&&<p>{codexInfo.warning}</p>}
-        {codexInfo.candidates?.length>1&&<details><summary>全部候选版本（{codexInfo.candidates.length}）</summary>
-         <pre dir="ltr">{codexInfo.candidates.map(c=>`${c.source}: ${c.path} (${c.version||"未知版本"})`).join("\n")}</pre></details>}
        </>}
-      <p>检测仅查询版本号，不会执行任何任务。</p>
+      {online&&codexInfo?.candidates?.length>0&&(codexInfo.candidates.length>1||!codexInfo.available)&&<details><summary>全部候选（{codexInfo.candidates.length}）</summary>
+       <pre dir="ltr">{codexInfo.candidates.map(c=>`${c.source}: ${c.path} (${c.valid===false?("无效：" + (c.error||"检测失败")):(c.version||"未知版本")})`).join("\n")}</pre></details>}
+      <p>检测仅查询版本号，不会执行任何任务，也不代表账号已登录或具备执行权限。</p>
      </section>
      <section><h3>主动陪伴边界</h3>
       <p>默认关闭。开启后在安静时段、专注、勿扰、通话或已拒绝时不会插话；跨午夜、重启和多设备同一事件只提醒一次。</p>
