@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
-import {record,display,labels} from "./cli.mjs"
+import {record,display,labels,taskActionHint} from "./cli.mjs"
 import {updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState} from "./connections.mjs"
 
 test("late disconnect preserves the new socket and its tasks at the same IP",()=>{
@@ -145,6 +145,25 @@ test("codex status stays consistent across listening, failed recheck, stop, rest
   s=reduceCodexState(s,{type:"codex_info",reqId:req2,info:ok})
   assert.equal(s.checking,false)
   assert.equal(s.info?.available,true)
+})
+
+test("taskActionHint clarifies who needs to act and distinguishes cancelling from cancelled",()=>{
+  assert.match(taskActionHint({status:"awaiting_approval"}),/审批卡/)
+  assert.match(taskActionHint({status:"running"}),/Codex CLI/)
+  assert.match(taskActionHint({status:"cancelling"}),/等待进程确认/)
+  assert.match(taskActionHint({status:"cancelled"}),/已确认停止/)
+  assert.match(taskActionHint({status:"denied"}),/未执行/)
+  assert.match(taskActionHint({status:"expired"}),/未执行/)
+  assert.match(taskActionHint({status:"unknown"}),/不会自动复跑/)
+  assert.match(taskActionHint({status:"unverifiable"}),/不会自动复跑/)
+  assert.match(taskActionHint({status:"error"}),/执行失败/)
+  assert.equal(taskActionHint({status:"done"}),"已完成")
+  assert.equal(labels.cancelling,"正在停止")
+  let tasks=record([],{type:"tool",id:"c1",name:"run_codex_task",status:"running",connectionId:"s1",peer:"192.0.2.9"},now)
+  tasks=tasks.map(t=>t.id==="c1"?{...t,status:"cancelling"}:t)
+  assert.equal(tasks[0].status,"cancelling")
+  tasks=record(tasks,{type:"tool",id:"c1",name:"run_codex_task",status:"cancelled",connectionId:"s1",peer:"192.0.2.9"},now)
+  assert.equal(tasks[0].status,"cancelled")
 })
 
 test("one task ID transitions cleanly across awaiting_approval, running, unknown and final states",()=>{

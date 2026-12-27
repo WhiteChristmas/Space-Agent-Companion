@@ -4,7 +4,7 @@ import {createRoot} from "react-dom/client"
 import {LayoutGrid,MessageCircle,Layers,Brain,Settings,Glasses,Box,ArrowUpRight,AudioLines,Terminal,Mic,Power,Check,Clock3,ChevronRight,PictureInPicture2,Minus,Plus,Trash2,Radio,Copy,Wifi,ChevronLeft,AlertCircle,LoaderCircle,Sparkles} from "lucide-react"
 import {Avatar} from "./Avatar"
 import {Console} from "./Console"
-import {record,labels,isActiveStatus} from "./cli.mjs"
+import {record,labels,isActiveStatus,taskActionHint} from "./cli.mjs"
 import {connectionKey,updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState} from "./connections.mjs"
 import "./styles.css"
 
@@ -110,7 +110,12 @@ function App(){
   const [preview,update]=useState(null)
   const [selected,select]=useState("")
   function openCli(id){select(id);go(6)}
-  function stop(id){if(confirm("停止本次 Codex 任务？已完成的修改会保留。"))send("cancel",{id})}
+  function stop(id){
+    if(confirm("停止本次 Codex 任务？已完成的修改会保留。")){
+      T(old=>old.map(t=>t.id===id?{...t,status:"cancelling",cancelRequested:true}:t))
+      send("cancel",{id})
+    }
+  }
   const [page,go]=useState(0),[service,S]=useState({type:"starting"}),[clients,C]=useState({}),[tasks,T]=useState([]),[chat,H]=useState([]),[pet,P]=useState({}),[memory,M]=useState({items:[]}),[note,N]=useState(""),[auto,A]=useState(false),[mini,B]=useState(false),[warning,W]=useState(""),[copied,copy]=useState(false),[logs,L]=useState([])
   const peers=[...new Set(Object.values(clients))],connected=peers.length>0,online=service.type==="listening"
   const running=tasks.filter(t=>isActiveStatus(t.status)).length
@@ -200,17 +205,23 @@ function App(){
     const Icon=t.status==="done"?Check:t.status==="awaiting_approval"?Clock3:t.status==="running"?LoaderCircle:AlertCircle
     if(t.name==="run_codex_task"&&!t.archived){
       const hint=isActiveStatus(t.status)?t.stage||t.summary:t.summary
+      const nextAction=taskActionHint(t)
       return <div key={t.id} className="line jump" onClick={()=>openCli(t.id)}>
         <i className={t.status}><Terminal/></i>
-        <div className="cliStage"><b>Codex · {labels[t.status]} {t.failures>0&&<strong>{t.failures} 条命令失败</strong>}</b>
-          <span title={hint}>{hint}</span></div>
+        <div className="cliStage"><b>Codex · {labels[t.status]||t.status} {t.failures>0&&<strong>{t.failures} 条命令失败</strong>}</b>
+          <span title={hint}>{hint}{nextAction?" · "+nextAction:""}</span></div>
         <time>{t.started}</time><button className="openCli">查看 CLI</button>
       </div>
     }
+    const nextAction=taskActionHint(t)
     const row=<div className="line"><i className={t.status}><Icon/></i><b>{names[t.name]||t.name}</b><small>{labels[t.status]||t.status}</small><time>{t.time}</time><ChevronRight/></div>
-    return detail?<details key={t.id}><summary>{row}</summary><pre>{t.summary}</pre>{t.requiresApproval&&<button onClick={()=>send("continue_task",{taskId:t.id,deviceId:t.deviceId||""})}>准备继续（需重新审批）</button>}</details>:<div className="jump" key={t.id} onClick={()=>go(2)}>{row}</div>
+    return detail?<details key={t.id}><summary>{row}</summary>{nextAction&&<p>{nextAction}</p>}<pre>{t.summary}</pre>{t.requiresApproval&&<button onClick={()=>send("continue_task",{taskId:t.id,deviceId:t.deviceId||""})}>准备继续（需重新审批）</button>}</details>:<div className="jump" key={t.id} onClick={()=>go(2)}>{row}</div>
   }
-  const empty=<div className="empty"><Layers size={30}/><b>还没有任务</b><span>连上头显后，试着问「现在几点了？」</span></div>
+  const empty=<div className="empty"><Layers size={30}/><b>还没有任务</b>
+    <span>连接自检（仅测试基础工具，不创建 Codex 作业）：问「现在几点了？」</span>
+    <span>{online&&codexInfo&&!codexInfo.available?"当前未检测到可用 Codex CLI，请先在设置中检测后再发起电脑任务。":"只读 Codex 示例：「只读 README，概括项目用途，不修改文件」· 在顶部卡片审批，在 Codex CLI 页看输出。"}</span>
+    {online&&codexInfo&&!codexInfo.available&&<button onClick={()=>go(5)}>前往设置检测 Codex CLI</button>}
+  </div>
   if(mini)return <div className="mini"><button onClick={()=>send("mini")}><ChevronLeft/>控制台</button>{avatar}
     {pairPending.length?<button className="caption" onClick={()=>send("mini")}>有新设备等待配对</button>:pending.length?<button className="caption" onClick={()=>send("mini")}>有电脑操作待确认</button>:live?<button className="caption" onClick={()=>{openCli(live.id);send("mini")}}>Codex · {live.stage||"执行中"}</button>:<b>{title} · {connected?"已连接":status[service.type]}</b>}</div>
   return <><aside><div className="brand"><img src="companion.png" alt=""/><div>Space Agent<small>Companion</small></div></div>

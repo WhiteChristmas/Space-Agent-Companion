@@ -1,6 +1,22 @@
 // Keep bounded, per-process scrollback.
-export const labels={awaiting_approval:"等待确认",running:"执行中",done:"已完成",cancelled:"已停止",denied:"已拒绝",expired:"审批超时",error:"执行失败",unknown:"结果待确认",unverifiable:"无法核实"}
-export const isActiveStatus=status=>status==="running"||status==="awaiting_approval"
+export const labels={awaiting_approval:"等待确认",running:"执行中",cancelling:"正在停止",done:"已完成",cancelled:"已停止",denied:"已拒绝",expired:"审批超时",error:"执行失败",unknown:"结果待确认",unverifiable:"无法核实"}
+export const isActiveStatus=status=>status==="running"||status==="awaiting_approval"||status==="cancelling"
+
+export function taskActionHint(task){
+  switch(task?.status){
+    case "awaiting_approval":return "需要你在 Windows 顶部审批卡确认或拒绝"
+    case "running":return "电脑正在执行，可在 Codex CLI 页查看实时输出"
+    case "cancelling":return "已发出停止请求，等待进程确认终止"
+    case "unknown":
+    case "unverifiable":return "连接中断或重启后无法核实，不会自动复跑；如需继续请重新发起并审批"
+    case "denied":
+    case "expired":return "未执行（审批已拒绝或超时）"
+    case "error":return "执行失败，请展开详情或查看诊断输出"
+    case "cancelled":return "已确认停止，已完成修改保留"
+    case "done":return "已完成"
+    default:return ""
+  }
+}
 const MAX_CHARS=32*1024*1024, MAX_LINES=20000
 
 export function record(tasks,event,time) {
