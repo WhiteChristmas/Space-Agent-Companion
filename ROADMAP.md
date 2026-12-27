@@ -4,9 +4,9 @@
 
 ## 当前进度 · 2026-12-26
 
-产品和仓库统一更名为 [Space Agent Companion](https://github.com/WhiteChristmas/Space-Agent-Companion)，保留原安装标识。Vibe Lab 提交与审核状态单独记录。
+产品和仓库统一更名为 [Space Agent Companion](https://github.com/WhiteChristmas/Space-Agent-Companion)，保留原安装标识。已向 PICO Vibe Lab 国际区提交 5.3.0（源码 `4cc5fc6`，构建任务 `1455`），提交时尚未上线。后续状态以创作者后台为准。
 
-**[08c 和 Q1](TASKS.md) 已有[本地验收表](DEVELOPMENT.md#生成设备验收记录)，待真机测量。** G1 模拟联调和 Q1 干净构建检查已通过。等待设备期间先简化计时事件的本地采集，减少手工摘录。语音延迟、升级和真实使用体验通过验收前暂缓发布。
+**[08c 和 Q1](TASKS.md) 已有[本地验收表](DEVELOPMENT.md#生成设备验收记录)，待真机测量。** G1 模拟联调和 Q1 干净构建检查已通过。等待设备期间先简化计时事件的本地采集，减少手工摘录。语音延迟、升级和实际体验仍需真机验收。
 
 我们的目标是让用户戴上头显就能接着昨天的话题，在对话中随时打断角色，交给电脑的任务也能看到进度、决定是否继续。
 
