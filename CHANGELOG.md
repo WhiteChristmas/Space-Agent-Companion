@@ -4,6 +4,7 @@
 
 ## 6.0.0 · 开发版（2026-12-27）
 
+- **真机覆盖升级与启动核验（2026-12-27）**：在 `B3110`（Android 16 / OS `6.3.3-202612171804-RELEASE-user-swan-b20068`，USB）上以 `--replace` 从 `5.3.0 (34)` 原地升级至 `6.0.0 (35)`（提交 `e1f5723` Debug 包），`firstInstallTime`（`2026-12-12 14:16:11`）与 `RECORD_AUDIO` 授权保持不变，`lastUpdateTime` 更新为 `2026-12-27 16:20:11`。冷启动后 PID `10110` 正常加载 21 个动作片段并切换 `idle → cheer → idle`，无崩溃报错；`dumpsys meminfo` 读回 `TOTAL PSS` `215,108 KB`（`TOTAL RSS` `471,866 KB`、`Native Heap` `72,088 KB`、`Java Heap` `14,920 KB`、`Graphics` `32,086 KB`）。头显静置桌面期间 15 秒 Spatial 建议采样中 `sysFps` 由初始 `90`（GPU `53%`）降至 `2`（GPU `0%`），`appFps` 未采得且工具提示缺少摘要模板，故结果记为 `SKIPPED`；透视截图为 `2560×1440` 非黑画面（朝向暗墙与桌面）。配对、语音听感、角色切换、任务审批与佩戴态 FPS 仍待交互复验。
 - **6.2 与 6.4 离线实现（待真机核对）**：头显任务卡新增 `cancelling`/`denied`/`expired`/`unverifiable` 标签与 `toolActionHint` 下一步/等待方提示（保留「查看 CLI」入口）；角色舞台偏移持久化保存（损坏或越界安全回退居中），并在「空间」页补齐「找回角色」一键复位按钮。
 - **08c 计时采集简化**：新增默认关闭的 `bridge/timing_export.py` 及设置页「08c 语音计时导出」入口，以临时代号（`c1`/`c2`）导出脱敏 JSONL（严格排除设备标识、地址、文本与音频），直接兼容 `voice_bench.device_report()` 与 `acceptance.render()`，已覆盖断线、回退、取消与重复回执回归测试。
 - **README 与预览图刷新（6.0.0）**：使用平滑版动画奶蛙（`naiwa-animated.glb`，不含 `*-portrait.glb`）和 RFC-5737 示例地址重绘 `docs/images/overview-6.png` 与 `docs/images/mini.png`，并将 `README.md` 重写为精简英文版。
