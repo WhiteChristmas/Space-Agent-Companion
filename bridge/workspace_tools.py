@@ -20,7 +20,9 @@ from codex_detect import detect_codex
 
 PORTABLE_JDK = Path.home() / ".pico" / "primer-cli" / "jdk" / "jdk-21.0.13.1+2"
 
+TOOL_POLICIES = ("strict", "workspace", "full")
 READ_ONLY_WORKSPACE_TOOLS = frozenset({"list_workspace_files", "read_workspace_file"})
+WORKSPACE_TOOLS = frozenset({"list_workspace_files", "read_workspace_file", "run_dev_command", "run_codex_task"})
 _SENSITIVE_SUFFIXES = frozenset({
     ".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".crt",
     ".sqlite", ".sqlite3", ".db", ".db-wal", ".db-shm",
@@ -64,6 +66,23 @@ def is_auto_allowed_read(name: str, args: dict[str, Any], workspace: Path) -> bo
     if name == "read_workspace_file":
         rel = str(args.get("relative_path") or "")
         return bool(rel.strip()) and not is_sensitive_workspace_path(workspace, rel)
+    return False
+
+
+def is_allowed_by_policy(mode: str, name: str, args: dict[str, Any], workspace: Path) -> bool:
+    """Evaluate whether a declared tool call may run without a per-call PC popup."""
+    if mode not in TOOL_POLICIES or mode == "strict":
+        return False
+    if mode == "full":
+        return True
+    # workspace mode
+    if name in READ_ONLY_WORKSPACE_TOOLS:
+        return is_auto_allowed_read(name, args, workspace)
+    if name == "run_codex_task":
+        return True
+    if name == "run_dev_command":
+        command = str(args.get("command") or "").strip()
+        return bool(command) and not is_destructive_command(command)
     return False
 
 

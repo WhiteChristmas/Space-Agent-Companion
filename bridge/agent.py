@@ -231,7 +231,7 @@ class AgentSession:
                 self.journal.record_started(
                     key,
                     name,
-                    "工作区只读免确认",
+                    "按权限策略自动放行" if name != "local_time" else "本地查询",
                     device_id=self._memory_device_id(),
                     character_id=self.character,
                 )
@@ -295,14 +295,17 @@ class AgentSession:
                     extra["on_pid"] = on_pid
             if job:
                 # The desktop guard sends the task ID with its approval prompt.
-                if getattr(self.execute, "requires_approval", False) is not True:
+                if not requires_approval:
                     await self.jobs.publish(job, "正在准备…", "running", starting=True)
                 extra["on_cli"] = lambda stream, line: self.jobs.record(job, stream, line)
             else:
                 if requires_approval:
                     await self.emit("tool", id=key, name=name, status="awaiting_approval", summary="等待确认…")
                 else:
-                    await self.emit("tool", id=key, name=name, status="running", summary="正在查询…" if name == "local_time" else "正在读取…")
+                    summary = "正在查询…" if name == "local_time" else (
+                        "正在读取…" if name in ("list_workspace_files", "read_workspace_file") else "正在执行…"
+                    )
+                    await self.emit("tool", id=key, name=name, status="running", summary=summary)
                 await self.mood("working")
             result = await self.execute(name, args, self.workspace, on_progress=update, **extra)
         except asyncio.CancelledError:

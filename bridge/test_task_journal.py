@@ -115,7 +115,7 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
             closed = asyncio.Event()
             ws = AsyncMock(peer="192.0.2.1", close_code=None,
                            remote_address=("192.0.2.1", 123), wait_closed=closed.wait, device_id="dev_a")
-            ui = Desktop("127.0.0.1")
+            ui = Desktop("127.0.0.1", default_policy="strict")
             execute = AsyncMock(return_value={"directory": ".", "entries": ["secret.txt"]})
             with patch("desktop_host.publish"):
                 guarded = guarded_executor(ws, ui, execute)
@@ -146,7 +146,7 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
             closed1 = asyncio.Event()
             ws1 = AsyncMock(peer="192.0.2.1", close_code=None,
                             remote_address=("192.0.2.1", 123), wait_closed=closed1.wait, device_id="dev_a")
-            ui1 = Desktop("127.0.0.1")
+            ui1 = Desktop("127.0.0.1", default_policy="strict")
             orig_approve = ui1.approve
             ui1.approve = lambda *a, **kw: orig_approve(*a, timeout=0, **kw)
             with patch("desktop_host.publish"):
@@ -162,7 +162,7 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
             closed2 = asyncio.Event()
             ws2 = AsyncMock(peer="192.0.2.1", close_code=None,
                             remote_address=("192.0.2.1", 123), wait_closed=closed2.wait, device_id="dev_a")
-            ui2 = Desktop("127.0.0.1")
+            ui2 = Desktop("127.0.0.1", default_policy="strict")
             with patch("desktop_host.publish"):
                 s2 = AgentSession(ws2, root, None, None, None, None, guarded_executor(ws2, ui2, execute), journal=journal)
                 t_cancel = asyncio.create_task(s2._tool("run_dev_command", {"command": "hostname"}))
@@ -179,7 +179,7 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
             closed3 = asyncio.Event()
             ws3 = AsyncMock(peer="192.0.2.1", close_code=None,
                             remote_address=("192.0.2.1", 123), wait_closed=closed3.wait, device_id="dev_a")
-            ui3 = Desktop("127.0.0.1")
+            ui3 = Desktop("127.0.0.1", default_policy="strict")
             with patch("desktop_host.publish"):
                 s3 = AgentSession(ws3, root, None, None, None, None, guarded_executor(ws3, ui3, execute), journal=journal)
                 t_disc = asyncio.create_task(s3._tool("run_dev_command", {"command": "ver"}))
@@ -197,7 +197,7 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
             closed = asyncio.Event()
             ws = AsyncMock(peer="192.0.2.1", close_code=None,
                            remote_address=("192.0.2.1", 123), wait_closed=closed.wait, device_id="dev_a")
-            ui = Desktop("127.0.0.1")
+            ui = Desktop("127.0.0.1", default_policy="strict")
             observed_pids = []
 
             async def real_pid_exec(name, args, workspace, on_progress=None, on_pid=None):
@@ -250,7 +250,7 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
         closed = asyncio.Event()
         ws = SimpleNamespace(peer="192.0.2.1", close_code=None,
                              remote_address=("192.0.2.1", 123), wait_closed=closed.wait)
-        ui = Desktop("127.0.0.1")
+        ui = Desktop("127.0.0.1", default_policy="strict")
         execute = AsyncMock(return_value={"stdout": "continued"})
         with patch("desktop_host.publish"):
             guarded = guarded_executor(ws, ui, execute)

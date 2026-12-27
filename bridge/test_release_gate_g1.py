@@ -83,7 +83,7 @@ class ReleaseGateG1Tests(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def _workspace_server(self, workspace, pairing, tls_store):
-        desktop = Desktop("127.0.0.1")
+        desktop = Desktop("127.0.0.1", default_policy="strict")
         port = _free_port()
         first_event = len(self.published)
         server_task = asyncio.create_task(

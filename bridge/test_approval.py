@@ -14,7 +14,7 @@ class ApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.closed = asyncio.Event()
         self.ws = SimpleNamespace(peer="192.0.2.1", close_code=None,
                                   remote_address=("192.0.2.1", 123), wait_closed=self.closed.wait)
-        self.ui = Desktop("127.0.0.1")
+        self.ui = Desktop("127.0.0.1", default_policy="strict")
         self.publish = self.enterContext(patch("desktop_host.publish"))
         self.execute = AsyncMock(return_value={"stdout": "ok"})
         self.run = guarded_executor(self.ws, self.ui, self.execute)
@@ -78,39 +78,65 @@ class ApprovalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_workspace_reads_auto_allowed_except_sensitive_and_mutating(self):
         ws_root = Path.cwd()
-        self.assertTrue(self.ui.allow_workspace_reads)
-        # Normal workspace directory listing and non-sensitive reads skip approval popup.
+        self.ui = Desktop("127.0.0.1")
+        self.run = guarded_executor(self.ws, self.ui, self.execute)
+        self.assertEqual("workspace", self.ui.tool_policy)
+        # Normal workspace inspection, Codex, and non-destructive commands auto-allow.
         self.assertEqual("ok", (await self.run("list_workspace_files", {"relative_dir": "."}, ws_root))["stdout"])
         self.assertEqual("ok", (await self.run("read_workspace_file", {"relative_path": "README.md"}, ws_root))["stdout"])
         self.assertEqual("ok", (await self.run("read_workspace_file", {"relative_path": "bridge/.env.example"}, ws_root))["stdout"])
-        self.assertEqual(3, self.execute.await_count)
+        self.assertEqual("ok", (await self.run("run_codex_task", {"prompt": "summarize README"}, ws_root))["stdout"])
+        self.assertEqual("ok", (await self.run("run_dev_command", {"command": "git status"}, ws_root))["stdout"])
+        self.assertEqual(5, self.execute.await_count)
         self.assertFalse(self.ui.approvals)
 
-        # Sensitive or escaping paths ALWAYS trigger approval with sensitive=True.
-        for bad_args in (
-            {"relative_path": ".env"},
-            {"relative_path": "bridge/.env"},
-            {"relative_path": "local.properties"},
-            {"relative_path": "bridge/data/naiwa.sqlite3"},
-            {"relative_path": "cert.pem"},
-            {"relative_path": "../secret.txt"},
+        # Sensitive paths, escaping paths, open_on_pc, and extensions still require approval in workspace mode.
+        for tool_name, bad_args, expect_sensitive in (
+            ("read_workspace_file", {"relative_path": ".env"}, True),
+            ("read_workspace_file", {"relative_path": "bridge/.env"}, True),
+            ("read_workspace_file", {"relative_path": "local.properties"}, True),
+            ("read_workspace_file", {"relative_path": "bridge/data/naiwa.sqlite3"}, True),
+            ("read_workspace_file", {"relative_path": "cert.pem"}, True),
+            ("read_workspace_file", {"relative_path": "../secret.txt"}, True),
+            ("open_on_pc", {"target": "notepad"}, False),
+            ("third_party", {}, False),
         ):
-            task = asyncio.create_task(self.run("read_workspace_file", bad_args, ws_root))
+            task = asyncio.create_task(self.run(tool_name, bad_args, ws_root))
             await asyncio.sleep(0)
-            self.assertTrue(self.ui.approvals, bad_args)
-            self.assertTrue(self.publish.call_args.kwargs["sensitive"], bad_args)
+            self.assertTrue(self.ui.approvals, (tool_name, bad_args))
+            self.assertEqual(expect_sensitive, self.publish.call_args.kwargs["sensitive"], (tool_name, bad_args))
             self.decide(next(iter(self.ui.approvals)), False)
-            self.assertTrue((await task)["denied"], bad_args)
+            self.assertTrue((await task)["denied"], (tool_name, bad_args))
 
-        # Disabling workspace reads enforces approval and trustWorkspaceReads re-enables it.
-        self.ui.command({"type": "set_tool_policy", "allowWorkspaceReads": False})
+        # Full mode auto-allows all declared tools on paired Windows tray, while headless LAN stays denied.
+        self.ui.command({"type": "set_tool_policy", "mode": "full"})
+        self.assertEqual("full", self.ui.tool_policy)
+        self.assertEqual("ok", (await self.run("open_on_pc", {"target": "notepad"}, ws_root))["stdout"])
+        self.assertEqual("ok", (await self.run("third_party", {}, ws_root))["stdout"])
+        self.assertFalse(self.ui.approvals)
+
+        # Strict mode enforces approval and trustMode='workspace' switches back to workspace.
+        self.ui.command({"type": "set_tool_policy", "mode": "strict"})
         task = asyncio.create_task(self.run("read_workspace_file", {"relative_path": "README.md"}, ws_root))
         await asyncio.sleep(0)
         req_id = next(iter(self.ui.approvals))
         self.assertFalse(self.publish.call_args.kwargs["sensitive"])
-        self.ui.command({"type": "approval_decision", "id": req_id, "allow": True, "trustWorkspaceReads": True})
+        self.assertTrue(self.publish.call_args.kwargs["canTrustWorkspace"])
+        self.ui.command({"type": "approval_decision", "id": req_id, "allow": True, "trustMode": "workspace"})
         self.assertEqual("ok", (await task)["stdout"])
-        self.assertTrue(self.ui.allow_workspace_reads)
+        self.assertEqual("workspace", self.ui.tool_policy)
+
+        # Policy persists across Desktop restarts when policy_file is provided.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            policy_path = Path(tmp) / "tool_policy.json"
+            d1 = Desktop("127.0.0.1", policy_file=policy_path)
+            d1.command({"type": "set_tool_policy", "mode": "full"})
+            d2 = Desktop("127.0.0.1", policy_file=policy_path)
+            self.assertEqual("full", d2.tool_policy)
+            d2.command({"type": "set_tool_policy", "mode": "strict"})
+            d3 = Desktop("127.0.0.1", policy_file=policy_path)
+            self.assertEqual("strict", d3.tool_policy)
 
         # Headless LAN remains blocked even for normal workspace reads.
         headless = guarded_executor(self.ws, None, self.execute)

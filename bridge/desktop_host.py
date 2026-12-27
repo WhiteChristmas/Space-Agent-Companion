@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 
 from server import BRIDGE_DIR, DEFAULT_WORKSPACE, serve
 from codex_detect import detect_codex
-from workspace_tools import is_auto_allowed_read, is_sensitive_workspace_path
+from workspace_tools import TOOL_POLICIES, WORKSPACE_TOOLS, is_allowed_by_policy, is_sensitive_workspace_path
 from local_voice import ENGINES, PRESETS, PREVIEW, installed
 from speech import Speaker, prepare_pcm_for_playback, windows_speech, character_voice, voice_tone
 from timing_export import TimingExporter
@@ -119,18 +119,61 @@ class ObservedSocket:
 
 
 class Desktop:
-    def __init__(self, host):
+    def __init__(self, host, *, policy_file: Path | None = None, default_policy: str | None = None):
         self.host = host
         self.runtime = None
         self.preview = None
         self.approvals = {}
         self.pairing = None
-        self.allow_workspace_reads = os.getenv("VR_REQUIRE_READ_APPROVAL", "0") != "1"
+        self.policy_file = Path(policy_file) if policy_file is not None else None
+        self.tool_policy = self._initial_tool_policy(default_policy)
         self.timing_exporter = TimingExporter()
         self._bg_tasks = set()
 
+    def _initial_tool_policy(self, default_policy: str | None) -> str:
+        if default_policy in TOOL_POLICIES:
+            return default_policy
+        env_policy = os.getenv("VR_TOOL_POLICY", "").strip().lower()
+        if env_policy in TOOL_POLICIES:
+            return env_policy
+        if os.getenv("VR_REQUIRE_READ_APPROVAL", "0") == "1":
+            return "strict"
+        if self.policy_file is not None and self.policy_file.is_file():
+            try:
+                saved = json.loads(self.policy_file.read_text(encoding="utf-8"))
+                if isinstance(saved, dict) and saved.get("mode") in TOOL_POLICIES:
+                    return saved["mode"]
+            except (OSError, ValueError):
+                pass
+        return "workspace"
+
+    def _save_tool_policy(self) -> None:
+        if self.policy_file is None:
+            return
+        with contextlib.suppress(OSError):
+            self.policy_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.policy_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"mode": self.tool_policy}, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self.policy_file)
+
+    @property
+    def allow_workspace_reads(self) -> bool:
+        return self.tool_policy != "strict"
+
+    @allow_workspace_reads.setter
+    def allow_workspace_reads(self, value: bool) -> None:
+        self.tool_policy = "workspace" if value else "strict"
+
+    def set_tool_policy(self, mode: str) -> bool:
+        if mode not in TOOL_POLICIES:
+            return False
+        self.tool_policy = mode
+        self._save_tool_policy()
+        publish(type="tool_policy", mode=self.tool_policy, allowWorkspaceReads=self.allow_workspace_reads)
+        return True
+
     def allows_without_approval(self, name, args, workspace):
-        return bool(self.allow_workspace_reads and is_auto_allowed_read(name, args, workspace))
+        return is_allowed_by_policy(self.tool_policy, name, args, workspace)
 
     def bind_pairing(self, pairing):
         self.pairing = pairing
@@ -158,9 +201,14 @@ class Desktop:
                 (name == "read_workspace_file" and is_sensitive_workspace_path(workspace, str(args.get("relative_path") or "")))
                 or (name == "list_workspace_files" and is_sensitive_workspace_path(workspace, str(args.get("relative_dir") or ".")))
             )
+            can_trust_workspace = (
+                name in WORKSPACE_TOOLS
+                and not sensitive
+                and (name != "run_dev_command" or is_allowed_by_policy("workspace", name, args, workspace))
+            )
             publish(type="approval", id=request, peer=ws.peer, name=name, workspace=str(workspace),
                     arguments=json.dumps(args, ensure_ascii=False, indent=2, allow_nan=False),
-                    sensitive=sensitive, **extra)
+                    sensitive=sensitive, canTrustWorkspace=can_trust_workspace, **extra)
             done, _ = await asyncio.wait((closed, decision), timeout=timeout,
                                          return_when=asyncio.FIRST_COMPLETED)
             if closed.done() or ws.close_code is not None:
@@ -213,6 +261,7 @@ class Desktop:
                 qwenVoice=getattr(runtime.speaker, "preset", "vivian") if runtime else None,
                 speed=getattr(runtime.speaker, "speed", 1.0) if runtime else 1.0,
                 preset=os.getenv("NAIWA_VOICE", "").strip() or "Puck",
+                toolPolicy=self.tool_policy,
                 allowWorkspaceReads=self.allow_workspace_reads)
         self.publish_devices()
         if runtime is not None and getattr(runtime, "journal", None) is not None:
@@ -253,15 +302,20 @@ class Desktop:
             decision = self.approvals.get(data.get("id"))
             if decision is not None and not decision.done():
                 allow = data.get("allow") is True
-                if allow and data.get("trustWorkspaceReads") is True:
-                    self.allow_workspace_reads = True
-                    publish(type="tool_policy", allowWorkspaceReads=True)
+                if allow:
+                    trust_mode = data.get("trustMode")
+                    if trust_mode in ("workspace", "full"):
+                        self.set_tool_policy(trust_mode)
+                    elif data.get("trustWorkspaceReads") is True:
+                        self.set_tool_policy("workspace")
                 decision.set_result(allow)
             return
         if kind == "set_tool_policy":
-            if isinstance(data.get("allowWorkspaceReads"), bool):
-                self.allow_workspace_reads = data["allowWorkspaceReads"]
-                publish(type="tool_policy", allowWorkspaceReads=self.allow_workspace_reads)
+            mode = data.get("mode")
+            if isinstance(mode, str) and mode in TOOL_POLICIES:
+                self.set_tool_policy(mode)
+            elif isinstance(data.get("allowWorkspaceReads"), bool):
+                self.set_tool_policy("workspace" if data["allowWorkspaceReads"] else "strict")
             return
         if kind == "pair_decision":
             if self.pairing is not None:
@@ -467,7 +521,7 @@ class Desktop:
 
 async def main():
     load_dotenv(BRIDGE_DIR / ".env")
-    desktop = Desktop(sys.argv[1])
+    desktop = Desktop(sys.argv[1], policy_file=BRIDGE_DIR / "data" / "tool_policy.json")
     workspace = Path(os.getenv("PICO_WORKSPACE_ROOT", str(DEFAULT_WORKSPACE))).resolve()
     service = asyncio.create_task(serve(desktop.host, 8765, workspace, desktop))
 

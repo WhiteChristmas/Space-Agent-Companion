@@ -8,7 +8,13 @@
 
 新记忆按工作区、设备和角色分区。有配对设备时，先在 Windows 选择对应设备和角色。暂停记忆会屏蔽该角色的私有记忆和收到的共享摘要，已发出的分享需要另行撤销。旧版任务日志可能含工具结果片段及不准确的批准时间。升级保留旧记录，请勿公开数据库或把旧批准时间作为执行证据。
 
-已配对的 Windows 控制中心会话默认允许免确认执行工作区内的普通只读操作（`list_workspace_files` 与普通源码/文档的 `read_workspace_file`），可在控制中心「设置 → 电脑操作权限」关闭或通过环境变量 `VR_REQUIRE_READ_APPROVAL=1` 恢复逐次确认。`.env`（不含 `.env.example`）、`local.properties`、密钥/证书、数据库、`bridge/data/`、`bridge/models/`、`.git/`、`.ssh/` 及越界路径，以及所有命令、启动程序、Codex 和扩展调用，始终在 Windows 逐次审批。核对来源、工作区和全部参数，拒绝非本人发起的操作。一次 Codex 授权可能产生多个子步骤。关闭窗口仅收起到托盘。要停止服务请在控制中心停止或从托盘退出。
+已配对的 Windows 控制中心会话可在「设置 → 电脑操作权限」选择三档策略（本地保存在 `bridge/data/tool_policy.json`，也可用环境变量 `VR_TOOL_POLICY=strict|workspace|full` 覆盖）：
+
+- **逐次确认（`strict`）**：除 `local_time` 外的所有工具均在 Windows 逐次审批。
+- **工作区放开（`workspace`，默认）**：自动放行工作区内非敏感的 `list_workspace_files`、`read_workspace_file`、Codex `workspace-write` 任务及非高危 `run_dev_command`；`.env`（不含 `.env.example`）、`local.properties`、密钥/证书、数据库、`bridge/data/`、`bridge/models/`、`.git/`、`.ssh/`、越界路径、`open_on_pc` 与第三方扩展仍逐次审批。
+- **完全放开（`full`）**：已配对头显可直接执行全部已声明工具（控制中心顶栏显示「权限：完全放开」警示）；高危系统破坏命令与路径越界仍由 `execute_tool` 硬性拦截。
+
+无桌面守护的局域网连接与未配对设备始终拒绝。核对来源、工作区和全部参数，拒绝非本人发起的操作。一次 Codex 授权可能产生多个子步骤。关闭窗口仅收起到托盘。要停止服务请在控制中心停止或从托盘退出。
 
 聊天、记忆、照片分析、已批准任务恢复等路径不受逐次电脑工具审批保护。独立控制台模式拒绝局域网工具调用，回环地址上的本地非浏览器程序仍可能调用工具。云端模型可能接收对话、选中的图像、记忆和工具结果。调试时优先使用合成数据和本地模式。
 

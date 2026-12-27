@@ -73,11 +73,11 @@ function PairApproval({request,count}){
 function Approval({request,count}){
   const [reviewed,review]=useState(false)
   const [sent,lock]=useState(false)
-  const canTrustReads=(request.name==="list_workspace_files"||request.name==="read_workspace_file")&&!request.sensitive
-  function decide(allow,trustWorkspaceReads=false){
+  const canTrustWorkspace=Boolean(request.canTrustWorkspace) || ((request.name==="list_workspace_files"||request.name==="read_workspace_file")&&!request.sensitive)
+  function decide(allow,trustMode=null){
     if(sent || (allow && !reviewed))return
     lock(true)
-    send("approval_decision",trustWorkspaceReads?{id:request.id,allow,trustWorkspaceReads:true}:{id:request.id,allow})
+    send("approval_decision",trustMode?{id:request.id,allow,trustMode}:{id:request.id,allow})
   }
   return <section className="approval" aria-label="电脑操作确认">
     <h3>允许{names[request.name]||request.name}？ <small>{request.deviceName?request.deviceName+" · "+request.peer:request.peer} · 待确认 {count} 项</small></h3>
@@ -85,10 +85,16 @@ function Approval({request,count}){
     <pre dir="ltr">{request.workspace}{"\n"}{request.name}{"\n"}{request.arguments}</pre>
     <div><label><input type="checkbox" checked={reviewed} onChange={e=>review(e.target.checked)}/> 我已核对本次操作</label>
       <button disabled={sent} onClick={()=>decide(false)}>拒绝</button>
-      {canTrustReads&&<button disabled={sent||!reviewed} onClick={()=>decide(true,true)}>允许并免确认工作区只读</button>}
+      {canTrustWorkspace&&<button disabled={sent||!reviewed} onClick={()=>decide(true,"workspace")}>允许并切换工作区放开</button>}
       <button className="primary" disabled={sent||!reviewed} onClick={()=>decide(true)}>允许一次</button>
     </div>
   </section>
+}
+const policyLabels={strict:"逐次确认",workspace:"工作区放开",full:"完全放开"}
+const policyDescriptions={
+  strict:"所有文件读取、目录、命令、打开应用与 Codex 任务均需在电脑端逐次确认。",
+  workspace:"自动放行工作区普通文件读写、目录查看、Codex 任务（workspace-write）与非高危命令；.env、密钥、数据库、越界路径、打开应用与扩展工具仍需确认。",
+  full:"已配对头显可直接执行全部已声明工具（含打开应用、电脑命令与 Codex）；高危系统破坏命令与越界路径仍会硬性拦截，仅限可信专用网络使用。"
 }
 
 function App(){
@@ -104,7 +110,12 @@ function App(){
   }
   const [proactive,setProactive]=useState({enabled:false,quietStart:"22:00",quietEnd:"08:00",dailyLimit:2,minIntervalSec:3600,snoozedUntil:0})
   const [timingExport,setTimingExport]=useState({enabled:false,mode:"warm",nextSentence:1,armed:null,recordedCount:0,eventCount:0,counts:{cold:0,warm:0,barge_in:0},lastExportPath:null})
-  const [allowWorkspaceReads,setAllowWorkspaceReads]=useState(true)
+  const [toolPolicy,setToolPolicy]=useState("workspace")
+  function changeToolPolicy(mode){
+    if(!online||mode===toolPolicy)return
+    if(mode==="full"&&!confirm("完全放开后，已配对头显可直接执行电脑命令、打开应用、读取文件及运行 Codex 任务（仍拦截高危系统破坏命令与越界路径）。仅在可信专用网络使用，确定切换？"))return
+    send("set_tool_policy",{mode})
+  }
   const [timingMode,setTimingMode]=useState("warm")
   const [timingSentence,setTimingSentence]=useState(1)
   const [pending,setPending]=useState([])
@@ -144,10 +155,10 @@ function App(){
         case "timing":measure(e);break
         case "starting": measure(null);update(null);W("");setCodexState(old=>reduceCodexState(old,e));S(e);break
         case "listening":
-          if(typeof e.allowWorkspaceReads==="boolean")setAllowWorkspaceReads(e.allowWorkspaceReads)
+          if(["strict","workspace","full"].includes(e.toolPolicy))setToolPolicy(e.toolPolicy)
           S(e);setCodexState(old=>reduceCodexState(old,e));log("已监听 "+e.address);break
         case "tool_policy":
-          if(typeof e.allowWorkspaceReads==="boolean")setAllowWorkspaceReads(e.allowWorkspaceReads)
+          if(["strict","workspace","full"].includes(e.mode))setToolPolicy(e.mode)
           break
         case "stopped": S(e);C({});P({});M({items:[]});setDevices([]);setHeadsetRole(null);setCodexState(old=>reduceCodexState(old,e));log("服务已停止")
           T(old=>old.map(t=>isActiveStatus(t.status)?{...t,status:"unknown"}:t));break
@@ -242,6 +253,7 @@ function App(){
    {[0,1,2,6,3,4,5].map(i=>{const [name,Icon]=pages[i];return <button key={i} className={page===i?"selected":""} onClick={()=>i===6?openCli(live?.id||jobs[0]?.id):go(i)}><Icon/>{name}{i===2&&running>0&&<small>{running}</small>}{i===6&&live&&<Radio/>}</button>})}
    <div className="bottom"><button onClick={()=>send("mini")}><PictureInPicture2/>迷你窗口</button><small>Windows · v{version}</small></div></aside>
    <main><header><h1>{pages[page][0]}</h1><span className={"pill "+(online?"online":"")}><span/>{status[service.type]}</span>
+    {online&&toolPolicy==="full"&&<span className="pill warn"><span/>权限：完全放开</span>}
     <button onClick={()=>send("hide")} title="隐藏到系统托盘"><Minus/>收起到托盘</button></header>
     {pairPending.length>0&&<PairApproval key={pairPending[0].id} request={pairPending[0]} count={pairPending.length}/>}
     {pending.length>0&&<Approval key={pending[0].id} request={pending[0]} count={pending.length}/>}
@@ -330,9 +342,11 @@ function App(){
         <button onClick={()=>{if(confirm(`撤销「${d.deviceName}」的配对？该设备会立即断开，需要重新配对才能连接。`))send("revoke_device",{deviceId:d.deviceId})}}>撤销配对</button>
        </div>)}
      </section>
-     <section><h3>电脑操作权限</h3>
-      <label><input type="checkbox" disabled={!online} checked={allowWorkspaceReads} onChange={e=>send("set_tool_policy",{allowWorkspaceReads:e.target.checked})}/>允许已配对头显免确认查看目录和读取工作区普通文件</label>
-      <p>仅限当前工作区内的普通源码与文档；.env、密钥、数据库、电脑命令、打开应用与 Codex 任务仍需在电脑端逐次确认。</p>
+     <section><h3>电脑操作权限 <small>当前：{policyLabels[toolPolicy]||toolPolicy}</small></h3>
+      <div className="roster"><div role="group" aria-label="电脑操作权限">
+        {["strict","workspace","full"].map(mode=><button key={mode} disabled={!online} aria-pressed={toolPolicy===mode} onClick={()=>changeToolPolicy(mode)}>{policyLabels[mode]}</button>)}
+      </div></div>
+      <p>{policyDescriptions[toolPolicy]} 设置会保存在本机，重启后生效。</p>
      </section>
      <section><h3>Codex CLI <button disabled={!online||codexState.checking} onClick={checkCodex}>{codexState.checking?"检测中…":"重新检测"}</button></h3>
       {!online?<p>启动服务后检测本机 Codex CLI 路径与版本。</p>:

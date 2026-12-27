@@ -124,7 +124,12 @@ def guarded_executor(ws, desktop, execute):
             args = json.loads(encoded)
             if desktop:
                 if allows_without_approval(name, args, workspace):
-                    await _emit_progress(on_progress, "工作区只读免确认，正在读取…", "running")
+                    msg = (
+                        "工作区只读免确认，正在读取…"
+                        if name in ("list_workspace_files", "read_workspace_file")
+                        else "已按当前权限自动放行，正在执行…"
+                    )
+                    await _emit_progress(on_progress, msg, "running")
                 else:
                     await _emit_audit(on_audit, "requested", "等待电脑确认")
                     await _emit_progress(on_progress, "等待电脑确认，请在 Windows 客户端查看请求（60 秒）。", "awaiting_approval")
