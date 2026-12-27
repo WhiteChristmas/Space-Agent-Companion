@@ -43,7 +43,7 @@ Respond concisely in the user's language (usually Chinese or English) because yo
 You can control the user's Windows PC and workspace using your tools:
 - `run_dev_command`: Run PowerShell commands for PC info, system control, files, git, pico-cli, gradlew, processes, clipboard, or media/volume.
 - `open_on_pc`: Open an application, file, folder, or webpage URL on the PC without blocking.
-- `list_workspace_files` / `read_workspace_file`: Inspect project files.
+- `list_workspace_files` / `read_workspace_file`: Inspect project files. Prefer these when inspecting project files (no PC popup for normal workspace files); only use `run_dev_command` when shell execution is actually needed.
 - `run_codex_task`: Delegate multi-step coding, debugging, or research tasks to Codex CLI.
 Always verify from actual tool results and never fabricate output."""
 
@@ -104,6 +104,17 @@ async def _emit_audit(on_audit, stage: str, detail: str = "") -> None:
 
 def guarded_executor(ws, desktop, execute):
     """Bind each approval to this socket and one immutable snapshot of the arguments."""
+    def allows_without_approval(name, args, workspace):
+        checker = getattr(desktop, "allows_without_approval", None)
+        return bool(callable(checker) and checker(name, args, workspace))
+
+    def needs_approval(name, args, workspace):
+        if name == "local_time":
+            return False
+        if desktop is not None:
+            return not allows_without_approval(name, args, workspace)
+        return True
+
     async def guarded(name, args, workspace, on_progress=None, on_audit=None, on_pid=None, **kwargs):
         if name != "local_time":
             encoded = json.dumps(args, ensure_ascii=False, allow_nan=False)
@@ -112,17 +123,20 @@ def guarded_executor(ws, desktop, execute):
                 return {"error": "工具参数过长，无法完整确认，未执行。", "denied": True}
             args = json.loads(encoded)
             if desktop:
-                await _emit_audit(on_audit, "requested", "等待电脑确认")
-                await _emit_progress(on_progress, "等待电脑确认，请在 Windows 客户端查看请求（60 秒）。", "awaiting_approval")
-                error = await desktop.approve(ws, name, args, workspace)
-                if ws.close_code is not None:
-                    error = "连接已断开，未执行。"
-                if error:
-                    stage = "expired" if "超时" in error else "denied"
-                    await _emit_audit(on_audit, stage, error)
-                    return {"error": error, "denied": True}
-                await _emit_audit(on_audit, "approved", "已获电脑确认")
-                await _emit_progress(on_progress, "已获电脑确认，正在执行…", "running")
+                if allows_without_approval(name, args, workspace):
+                    await _emit_progress(on_progress, "工作区只读免确认，正在读取…", "running")
+                else:
+                    await _emit_audit(on_audit, "requested", "等待电脑确认")
+                    await _emit_progress(on_progress, "等待电脑确认，请在 Windows 客户端查看请求（60 秒）。", "awaiting_approval")
+                    error = await desktop.approve(ws, name, args, workspace)
+                    if ws.close_code is not None:
+                        error = "连接已断开，未执行。"
+                    if error:
+                        stage = "expired" if "超时" in error else "denied"
+                        await _emit_audit(on_audit, stage, error)
+                        return {"error": error, "denied": True}
+                    await _emit_audit(on_audit, "approved", "已获电脑确认")
+                    await _emit_progress(on_progress, "已获电脑确认，正在执行…", "running")
             elif (not ws.remote_address or not ip_address(ws.remote_address[0]).is_loopback
                   or getattr(ws, "request", None) and "Origin" in ws.request.headers):
                 await _emit_audit(on_audit, "denied", "请使用 Windows 客户端确认电脑操作，未执行。")
@@ -131,6 +145,7 @@ def guarded_executor(ws, desktop, execute):
             kwargs["on_pid"] = on_pid
         return await execute(name, args, workspace, on_progress=on_progress, **kwargs)
     guarded.requires_approval = desktop is not None
+    guarded.requires_approval_for = needs_approval
     return guarded
 
 

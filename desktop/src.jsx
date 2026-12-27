@@ -73,17 +73,19 @@ function PairApproval({request,count}){
 function Approval({request,count}){
   const [reviewed,review]=useState(false)
   const [sent,lock]=useState(false)
-  function decide(allow){
+  const canTrustReads=(request.name==="list_workspace_files"||request.name==="read_workspace_file")&&!request.sensitive
+  function decide(allow,trustWorkspaceReads=false){
     if(sent || (allow && !reviewed))return
     lock(true)
-    send("approval_decision",{id:request.id,allow})
+    send("approval_decision",trustWorkspaceReads?{id:request.id,allow,trustWorkspaceReads:true}:{id:request.id,allow})
   }
   return <section className="approval" aria-label="电脑操作确认">
     <h3>允许{names[request.name]||request.name}？ <small>{request.deviceName?request.deviceName+" · "+request.peer:request.peer} · 待确认 {count} 项</small></h3>
-    <p>核对来源和全部参数。60 秒内未确认将自动拒绝。</p>
+    <p>{request.sensitive?"涉及敏感路径或越界路径，需逐次确认。":"核对来源和全部参数。"}60 秒内未确认将自动拒绝。</p>
     <pre dir="ltr">{request.workspace}{"\n"}{request.name}{"\n"}{request.arguments}</pre>
     <div><label><input type="checkbox" checked={reviewed} onChange={e=>review(e.target.checked)}/> 我已核对本次操作</label>
       <button disabled={sent} onClick={()=>decide(false)}>拒绝</button>
+      {canTrustReads&&<button disabled={sent||!reviewed} onClick={()=>decide(true,true)}>允许并免确认工作区只读</button>}
       <button className="primary" disabled={sent||!reviewed} onClick={()=>decide(true)}>允许一次</button>
     </div>
   </section>
@@ -102,6 +104,7 @@ function App(){
   }
   const [proactive,setProactive]=useState({enabled:false,quietStart:"22:00",quietEnd:"08:00",dailyLimit:2,minIntervalSec:3600,snoozedUntil:0})
   const [timingExport,setTimingExport]=useState({enabled:false,mode:"warm",nextSentence:1,armed:null,recordedCount:0,eventCount:0,counts:{cold:0,warm:0,barge_in:0},lastExportPath:null})
+  const [allowWorkspaceReads,setAllowWorkspaceReads]=useState(true)
   const [timingMode,setTimingMode]=useState("warm")
   const [timingSentence,setTimingSentence]=useState(1)
   const [pending,setPending]=useState([])
@@ -140,7 +143,12 @@ function App(){
         case "audition":update(e);break
         case "timing":measure(e);break
         case "starting": measure(null);update(null);W("");setCodexState(old=>reduceCodexState(old,e));S(e);break
-        case "listening":S(e);setCodexState(old=>reduceCodexState(old,e));log("已监听 "+e.address);break
+        case "listening":
+          if(typeof e.allowWorkspaceReads==="boolean")setAllowWorkspaceReads(e.allowWorkspaceReads)
+          S(e);setCodexState(old=>reduceCodexState(old,e));log("已监听 "+e.address);break
+        case "tool_policy":
+          if(typeof e.allowWorkspaceReads==="boolean")setAllowWorkspaceReads(e.allowWorkspaceReads)
+          break
         case "stopped": S(e);C({});P({});M({items:[]});setDevices([]);setHeadsetRole(null);setCodexState(old=>reduceCodexState(old,e));log("服务已停止")
           T(old=>old.map(t=>isActiveStatus(t.status)?{...t,status:"unknown"}:t));break
         case "status":if(e.state==="connected"){C(old=>updateClients(old,e));log("头显已连接 "+e.peer)}break
@@ -321,6 +329,10 @@ function App(){
          <span>{d.lastPeer||"—"} · {d.online?"在线":"离线"}</span></div>
         <button onClick={()=>{if(confirm(`撤销「${d.deviceName}」的配对？该设备会立即断开，需要重新配对才能连接。`))send("revoke_device",{deviceId:d.deviceId})}}>撤销配对</button>
        </div>)}
+     </section>
+     <section><h3>电脑操作权限</h3>
+      <label><input type="checkbox" disabled={!online} checked={allowWorkspaceReads} onChange={e=>send("set_tool_policy",{allowWorkspaceReads:e.target.checked})}/>允许已配对头显免确认查看目录和读取工作区普通文件</label>
+      <p>仅限当前工作区内的普通源码与文档；.env、密钥、数据库、电脑命令、打开应用与 Codex 任务仍需在电脑端逐次确认。</p>
      </section>
      <section><h3>Codex CLI <button disabled={!online||codexState.checking} onClick={checkCodex}>{codexState.checking?"检测中…":"重新检测"}</button></h3>
       {!online?<p>启动服务后检测本机 Codex CLI 路径与版本。</p>:

@@ -211,15 +211,30 @@ class AgentSession:
         track_journal = self.journal is not None and name != "local_time"
         approved = False
         spawned_pid = None
+        approval_check = getattr(self.execute, "requires_approval_for", None)
+        requires_approval = (
+            approval_check(name, args, self.workspace)
+            if inspect.isfunction(approval_check)
+            else (getattr(self.execute, "requires_approval", False) is True and name != "local_time")
+        )
 
         if track_journal:
-            self.journal.record_requested(
-                key,
-                name,
-                "等待电脑确认",
-                device_id=self._memory_device_id(),
-                character_id=self.character,
-            )
+            if requires_approval:
+                self.journal.record_requested(
+                    key,
+                    name,
+                    "等待电脑确认",
+                    device_id=self._memory_device_id(),
+                    character_id=self.character,
+                )
+            else:
+                self.journal.record_started(
+                    key,
+                    name,
+                    "工作区只读免确认",
+                    device_id=self._memory_device_id(),
+                    character_id=self.character,
+                )
 
         def on_audit(stage, detail=""):
             nonlocal approved
@@ -284,7 +299,10 @@ class AgentSession:
                     await self.jobs.publish(job, "正在准备…", "running", starting=True)
                 extra["on_cli"] = lambda stream, line: self.jobs.record(job, stream, line)
             else:
-                await self.emit("tool", id=key, name=name, status="awaiting_approval", summary="等待确认…")
+                if requires_approval:
+                    await self.emit("tool", id=key, name=name, status="awaiting_approval", summary="等待确认…")
+                else:
+                    await self.emit("tool", id=key, name=name, status="running", summary="正在查询…" if name == "local_time" else "正在读取…")
                 await self.mood("working")
             result = await self.execute(name, args, self.workspace, on_progress=update, **extra)
         except asyncio.CancelledError:

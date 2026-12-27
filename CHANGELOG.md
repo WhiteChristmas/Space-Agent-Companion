@@ -4,6 +4,7 @@
 
 ## 6.0.0 · 开发版（2026-12-27）
 
+- **减少重复文件权限确认弹窗**：已配对 Windows 控制中心会话默认对工作区内的普通只读操作（`list_workspace_files` 与普通文本 `read_workspace_file`）免弹窗直接放行，避免频繁打断；`.env`（除 `.env.example`）、`local.properties`、密钥/证书、SQLite 数据库、`bridge/data/`、`bridge/models/`、`.git/`、`.ssh/`、越界路径，以及命令/打开应用/Codex/扩展工具与无桌面守护的局域网连接仍严格逐次审批或拒绝。控制中心新增「设置 → 电脑操作权限」开关（可用环境变量 `VR_REQUIRE_READ_APPROVAL=1` 默认恢复严格模式），审批卡对普通只读请求提供「允许并免确认工作区只读」。
 - **完善 DeepSeek 大肥鱼（鲸鱼娘）**：
   - **人设与指令**：结合社区设定（蓝鲸图标乌龙、「我是鲸，是海洋哺乳动物，才不是大肥鱼」、「事已至此，先吃饭吧」、白米饭、硬核推理与爱摸鱼反差萌）升级 `CHARACTERS["whale"]`、`REACTIONS["whale"]`、舞蹈台词与休息提醒；新增 `WHALE_CUES` 彩蛋（触发「大肥鱼」「事已至此」「摸鱼」等专属嘴硬/干饭回复），并将 `commands.py` 的 `_PET_NAME` 扩展至三角色，使「大肥鱼，现在几点了」等前缀指令可直接命中。`reply_gesture` 新增 `哼/才不是/我是鲸 → shake`、`咕噜 → sway`、`咳咳 → shy`。
   - **声线与参考音频工具**：微调大肥鱼本地 Praat 声线（`pitch: (276, 149)`, `formant: 0.895`，三角色仍保持独立参数），扩充 `voice_tone` 情绪语调；`bridge/setup_voice.py` 新增 `--seed-reference whale|dragon` 命令，可在托盘未占用 GPU 时使用已安装的本地 Qwen3-TTS（`serena`）生成 `reference-whale.wav` 与 `reference-whale.txt` 供 CosyVoice 3 缓存。

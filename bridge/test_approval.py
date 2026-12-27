@@ -65,6 +65,7 @@ class ApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.execute.assert_not_called()
 
     async def test_all_pc_operations_require_approval_even_without_agent_runtime(self):
+        self.ui.command({"type": "set_tool_policy", "allowWorkspaceReads": False})
         for name in ("open_on_pc", "read_workspace_file", "list_workspace_files",
                      "run_dev_command", "run_codex_task", "third_party"):
             task = asyncio.create_task(self.run(name, {}, Path.cwd()))
@@ -74,6 +75,47 @@ class ApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.execute.assert_not_called()
         await self.run("local_time", {}, Path.cwd())
         self.execute.assert_awaited_once()
+
+    async def test_workspace_reads_auto_allowed_except_sensitive_and_mutating(self):
+        ws_root = Path.cwd()
+        self.assertTrue(self.ui.allow_workspace_reads)
+        # Normal workspace directory listing and non-sensitive reads skip approval popup.
+        self.assertEqual("ok", (await self.run("list_workspace_files", {"relative_dir": "."}, ws_root))["stdout"])
+        self.assertEqual("ok", (await self.run("read_workspace_file", {"relative_path": "README.md"}, ws_root))["stdout"])
+        self.assertEqual("ok", (await self.run("read_workspace_file", {"relative_path": "bridge/.env.example"}, ws_root))["stdout"])
+        self.assertEqual(3, self.execute.await_count)
+        self.assertFalse(self.ui.approvals)
+
+        # Sensitive or escaping paths ALWAYS trigger approval with sensitive=True.
+        for bad_args in (
+            {"relative_path": ".env"},
+            {"relative_path": "bridge/.env"},
+            {"relative_path": "local.properties"},
+            {"relative_path": "bridge/data/naiwa.sqlite3"},
+            {"relative_path": "cert.pem"},
+            {"relative_path": "../secret.txt"},
+        ):
+            task = asyncio.create_task(self.run("read_workspace_file", bad_args, ws_root))
+            await asyncio.sleep(0)
+            self.assertTrue(self.ui.approvals, bad_args)
+            self.assertTrue(self.publish.call_args.kwargs["sensitive"], bad_args)
+            self.decide(next(iter(self.ui.approvals)), False)
+            self.assertTrue((await task)["denied"], bad_args)
+
+        # Disabling workspace reads enforces approval and trustWorkspaceReads re-enables it.
+        self.ui.command({"type": "set_tool_policy", "allowWorkspaceReads": False})
+        task = asyncio.create_task(self.run("read_workspace_file", {"relative_path": "README.md"}, ws_root))
+        await asyncio.sleep(0)
+        req_id = next(iter(self.ui.approvals))
+        self.assertFalse(self.publish.call_args.kwargs["sensitive"])
+        self.ui.command({"type": "approval_decision", "id": req_id, "allow": True, "trustWorkspaceReads": True})
+        self.assertEqual("ok", (await task)["stdout"])
+        self.assertTrue(self.ui.allow_workspace_reads)
+
+        # Headless LAN remains blocked even for normal workspace reads.
+        headless = guarded_executor(self.ws, None, self.execute)
+        self.assertTrue((await headless("list_workspace_files", {"relative_dir": "."}, ws_root))["denied"])
+        self.assertTrue((await headless("read_workspace_file", {"relative_path": "README.md"}, ws_root))["denied"])
 
     async def test_live_denial_returns_error_without_launch(self):
         self.ws.send = AsyncMock()

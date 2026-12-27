@@ -120,7 +120,7 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
             with patch("desktop_host.publish"):
                 guarded = guarded_executor(ws, ui, execute)
                 session = AgentSession(ws, root, None, None, None, None, guarded, journal=journal)
-                task = asyncio.create_task(session._tool("list_workspace_files", {}))
+                task = asyncio.create_task(session._tool("run_dev_command", {"command": "echo secret.txt"}))
                 await asyncio.sleep(0)
                 req_id = next(iter(ui.approvals))
                 ui.command({"type": "approval_decision", "id": req_id, "allow": False})

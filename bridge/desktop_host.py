@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from server import BRIDGE_DIR, DEFAULT_WORKSPACE, serve
 from codex_detect import detect_codex
+from workspace_tools import is_auto_allowed_read, is_sensitive_workspace_path
 from local_voice import ENGINES, PRESETS, PREVIEW, installed
 from speech import Speaker, prepare_pcm_for_playback, windows_speech, character_voice, voice_tone
 from timing_export import TimingExporter
@@ -124,8 +125,12 @@ class Desktop:
         self.preview = None
         self.approvals = {}
         self.pairing = None
+        self.allow_workspace_reads = os.getenv("VR_REQUIRE_READ_APPROVAL", "0") != "1"
         self.timing_exporter = TimingExporter()
         self._bg_tasks = set()
+
+    def allows_without_approval(self, name, args, workspace):
+        return bool(self.allow_workspace_reads and is_auto_allowed_read(name, args, workspace))
 
     def bind_pairing(self, pairing):
         self.pairing = pairing
@@ -149,8 +154,13 @@ class Desktop:
         try:
             dev_id = getattr(ws, "device_id", None)
             extra = {"deviceId": dev_id, "deviceName": getattr(ws, "device_name", None)} if dev_id else {}
+            sensitive = (
+                (name == "read_workspace_file" and is_sensitive_workspace_path(workspace, str(args.get("relative_path") or "")))
+                or (name == "list_workspace_files" and is_sensitive_workspace_path(workspace, str(args.get("relative_dir") or ".")))
+            )
             publish(type="approval", id=request, peer=ws.peer, name=name, workspace=str(workspace),
-                    arguments=json.dumps(args, ensure_ascii=False, indent=2, allow_nan=False), **extra)
+                    arguments=json.dumps(args, ensure_ascii=False, indent=2, allow_nan=False),
+                    sensitive=sensitive, **extra)
             done, _ = await asyncio.wait((closed, decision), timeout=timeout,
                                          return_when=asyncio.FIRST_COMPLETED)
             if closed.done() or ws.close_code is not None:
@@ -202,7 +212,8 @@ class Desktop:
                 qwenPresets=PRESETS,
                 qwenVoice=getattr(runtime.speaker, "preset", "vivian") if runtime else None,
                 speed=getattr(runtime.speaker, "speed", 1.0) if runtime else 1.0,
-                preset=os.getenv("NAIWA_VOICE", "").strip() or "Puck")
+                preset=os.getenv("NAIWA_VOICE", "").strip() or "Puck",
+                allowWorkspaceReads=self.allow_workspace_reads)
         self.publish_devices()
         if runtime is not None and getattr(runtime, "journal", None) is not None:
             publish(type="task_history", items=runtime.journal.list_recent())
@@ -241,7 +252,16 @@ class Desktop:
         if kind == "approval_decision":
             decision = self.approvals.get(data.get("id"))
             if decision is not None and not decision.done():
-                decision.set_result(data.get("allow") is True)
+                allow = data.get("allow") is True
+                if allow and data.get("trustWorkspaceReads") is True:
+                    self.allow_workspace_reads = True
+                    publish(type="tool_policy", allowWorkspaceReads=True)
+                decision.set_result(allow)
+            return
+        if kind == "set_tool_policy":
+            if isinstance(data.get("allowWorkspaceReads"), bool):
+                self.allow_workspace_reads = data["allowWorkspaceReads"]
+                publish(type="tool_policy", allowWorkspaceReads=self.allow_workspace_reads)
             return
         if kind == "pair_decision":
             if self.pairing is not None:

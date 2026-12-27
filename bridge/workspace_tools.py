@@ -20,6 +20,13 @@ from codex_detect import detect_codex
 
 PORTABLE_JDK = Path.home() / ".pico" / "primer-cli" / "jdk" / "jdk-21.0.13.1+2"
 
+READ_ONLY_WORKSPACE_TOOLS = frozenset({"list_workspace_files", "read_workspace_file"})
+_SENSITIVE_SUFFIXES = frozenset({
+    ".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".crt",
+    ".sqlite", ".sqlite3", ".db", ".db-wal", ".db-shm",
+})
+_SENSITIVE_KEY_PREFIXES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
+
 
 def resolve_workspace_path(workspace: Path, relative_path: str) -> Path:
     """Resolve a path relative to workspace and reject directory traversal outside it."""
@@ -27,6 +34,37 @@ def resolve_workspace_path(workspace: Path, relative_path: str) -> Path:
     if candidate != workspace and workspace not in candidate.parents:
         raise ValueError(f"Path escapes workspace root: {relative_path}")
     return candidate
+
+
+def is_sensitive_workspace_path(workspace: Path, relative_path: str) -> bool:
+    """Return True for escapes, secret files, databases, keys, or internal runtime dirs."""
+    root = workspace.resolve()
+    try:
+        target = resolve_workspace_path(root, relative_path)
+    except ValueError:
+        return True
+    rel_parts = [part.lower() for part in target.relative_to(root).parts]
+    if any(part in {".git", ".ssh"} for part in rel_parts):
+        return True
+    if rel_parts[:2] in (["bridge", "data"], ["bridge", "models"]):
+        return True
+    name = target.name.lower()
+    if name == "local.properties" or name == ".env" or (name.startswith(".env.") and name != ".env.example"):
+        return True
+    if name.startswith(_SENSITIVE_KEY_PREFIXES):
+        return True
+    return target.suffix.lower() in _SENSITIVE_SUFFIXES
+
+
+def is_auto_allowed_read(name: str, args: dict[str, Any], workspace: Path) -> bool:
+    """Allow non-sensitive read-only workspace tools without repetitive PC popups."""
+    if name == "list_workspace_files":
+        rel = str(args.get("relative_dir") or ".")
+        return not is_sensitive_workspace_path(workspace, rel)
+    if name == "read_workspace_file":
+        rel = str(args.get("relative_path") or "")
+        return bool(rel.strip()) and not is_sensitive_workspace_path(workspace, rel)
+    return False
 
 
 def is_destructive_command(command: str) -> bool:
