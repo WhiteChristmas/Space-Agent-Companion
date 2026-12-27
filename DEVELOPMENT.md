@@ -8,6 +8,81 @@
 
 先按[资源说明](ASSETS.md)检查干净构建，再用 `desktop/build/VRCompanion.exe --preview` 生成概览和迷你窗口截图。预览会向构建目录写入 `preview.png` 和 `mini.png`，再次核对打包清单前请将截图移出。请勿将本机回环地址填入独立头显。详见[试用记录](TASKS.md#trial-600)。
 
+<a id="pc-codex"></a>
+## Windows 客户端找不到 Codex
+
+从桌面快捷方式启动，打开「设置 → Codex CLI → 重新检测」。若仍显示未检测到，另开普通 PowerShell，运行 `Get-Command codex -All` 和 `codex --version`。开发工具内置终端可能有独立的 PATH。请在启动客户端的同一环境中复查。
+
+如果已经安装独立 CLI，可在当前 PowerShell 会话把 `$env:CODEX_PATH` 指向受信任、可执行的 Codex 文件完整路径。等现有任务结束后从托盘退出，再从该会话运行 `./desktop/build/VRCompanion.exe`，核对概览是否显示版本。关闭窗口只会收起到托盘。不要把某台电脑上的安装路径提交到仓库。
+
+<a id="pico-emulator-trial"></a>
+## PICO 模拟器复测
+
+先运行 `pico-cli emulator doctor`。本次 Windows 虚拟化、SDK 和模拟器包均通过检查，但启动时仍出现过 `vsync_normalization_failed`。未确认它与离线的因果关系。以下命令复用本次测试实例，其他电脑请先用 `pico-cli emulator list` 核对名称。首次隔离测试可使用 `pico-cli emulator start --version 6.3.1 --new-instance`，保留旧版升级样本。
+
+```powershell
+.\gradlew.bat assembleDebug assembleDebugAndroidTest
+pico-cli emulator start --version 6.3.1 --avd Pico_Emulator_6_3-2
+```
+
+### Windows 双显卡启动后掉线
+
+本机 PICO 6.3.1 默认选择 NVIDIA GeForce RTX 5070 Laptop GPU，出现过尚未进入测试就离线的情况。一次转储指向 `nvoglv64.dll` 访问异常，另一次启动报告 `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR`。强制软件渲染时又因 GuestAngle 缺少可用 Vulkan 支持而退出。这些是不同尝试，不能据此判定所有机器的根因。
+
+本次有效的办法是仅为模拟器进程指定 AMD Radeon 610M 的 Vulkan 驱动。若默认启动失败，确认旧实例已经退出，在装有 AMD 驱动的双显卡电脑上用下面的命令替代上面的启动行。脚本恢复当前终端的环境变量，不改全局显卡设置。若检出多份清单，请先确认当前驱动对应的文件。
+
+```powershell
+$drivers = @(Get-ChildItem "$env:windir/System32/DriverStore/FileRepository" -Recurse -Filter amd-vulkan64.json -File -ErrorAction SilentlyContinue)
+if ($drivers.Count -ne 1) { throw "Expected one AMD Vulkan manifest, found $($drivers.Count)" }
+$oldIcd = $env:VK_ICD_FILENAMES
+$oldDrivers = $env:VK_DRIVER_FILES
+try {
+    $env:VK_ICD_FILENAMES = $drivers[0].FullName
+    $env:VK_DRIVER_FILES = $drivers[0].FullName
+    pico-cli emulator start --version 6.3.1 --avd Pico_Emulator_6_3-2
+} finally {
+    $env:VK_ICD_FILENAMES = $oldIcd
+    $env:VK_DRIVER_FILES = $oldDrivers
+}
+```
+
+在启动日志中找 `Selecting Vulkan device` 确认实际显卡。本次换用 AMD 后完成两次冷启动与三项仪器测试。其他硬件组合待验证。
+
+### 安装和验证
+
+```powershell
+adb devices
+$serial = 'emulator-5554'  # 替换为本次模拟器序列号
+$pkg = 'com.example.picospatialdemo.pa7f3c912'
+adb -s $serial emu avd name
+adb -s $serial shell getprop sys.boot_completed
+```
+
+确认实例名称正确且启动值为 `1` 后继续。仅出现 `device` 时包管理器可能仍会报 `device is still booting`。
+
+```powershell
+adb -s $serial install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s $serial install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s $serial shell dumpsys package $pkg | Select-String 'versionName|versionCode'
+adb -s $serial shell am start -W -n "$pkg/.platform.LaunchActivity"
+adb -s $serial shell pidof $pkg
+```
+
+用 `pico-cli capture screenshot -d $serial --spatial --size 960x540 -o build/stage.png` 核对空间画面。普通截图可能遗漏空间图层。检查角色窗口和面板是否可见、是否响应。若离线，保留启动日志与 `adb -s $serial logcat -b crash -d` 的本地结果，区分模拟器退出和应用异常。启动请求返回成功不足以确认窗口已经显示。
+
+设备稳定后，在另一个终端进入 `bridge` 运行 `uv run python console_fixture.py`，再从项目根目录执行以下检查。使用独立测试实例，测试会切换连接地址。模拟任务只走回环，不调用真实模型或电脑命令。
+
+```powershell
+adb -s $serial reverse tcp:18766 tcp:18766
+try {
+    adb -s $serial shell am instrument -w -e class "$pkg.MotionSmokeTest#playOffline" -e console yes "$pkg.test/androidx.test.runner.AndroidJUnitRunner"
+} finally {
+    adb -s $serial reverse --remove tcp:18766
+}
+```
+
+预期输出 `OK (1 test)`。用例检查动作状态、格式化中文输出、原始输出、诊断流和取消状态。真机配对、实际语音和旧版升级仍需单独验收。
+
 ## 从干净检出开始
 
 使用 Windows 11、Git、uv、Python 3.11、Node.js 22、JDK 21、Android SDK Platform 35、.NET Framework 4.8 和 WebView2 Runtime。用 Android Studio 设置 SDK，或设置环境变量 `ANDROID_HOME` 和 `JAVA_HOME`。仓库提供 Gradle Wrapper。首次构建需访问 PyPI、npm、NuGet、Google Maven、Maven Central 和 PICO 的 Volcengine Maven 仓库。

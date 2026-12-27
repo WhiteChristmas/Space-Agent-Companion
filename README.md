@@ -74,7 +74,13 @@ All three bridge modes check file reads, directory listings, launches, commands,
 
 <img align="right" src="docs/images/mini.png" width="168" alt="迷你窗口中的奶蛙和头显连接状态">
 
-Choose **迷你窗口** to keep Naiwa above other windows. During a Codex task, click the progress caption to open the CLI. Select **控制台** to return to the full window.
+**模拟器启动后掉线？** 本机在 PICO 6.3.1 上改用 AMD 核显后成功启动。参见[双显卡复测步骤](DEVELOPMENT.md#pico-emulator-trial)。
+
+**首次连接**　概览显示“服务运行中”时，电脑已开始监听。若同时显示“等待头显连接”，请让头显与电脑接入同一可信局域网，在头显选择这台电脑或输入概览里的完整地址。核对指纹和六位配对码后在电脑确认。先用文字问“现在几点了？”验证对话，任务列表单独显示电脑任务。
+
+**电脑工具**　看到“未找到 Codex”时，打开「设置 → Codex CLI → 重新检测」。若终端能运行 Codex 而客户端仍找不到，请检查启动客户端的 Windows 环境能否访问该程序，详见[排障步骤](DEVELOPMENT.md#pc-codex)。这项检测只查询版本。
+
+Choose **迷你窗口** to keep the selected character above other windows. During a Codex task, click the progress caption to open the CLI. Select **控制台** to return to the full window.
 
 Once the bridge environment and local avatar are set up, run `powershell -ExecutionPolicy Bypass -File desktop\build.ps1` from the repository root (Windows x64, Node/npm, .NET Framework 4.8 and WebView2 Runtime). Double-click `desktop\build\VRCompanion.exe` in place. Rebuild after replacing the character asset. The first build downloads a checksum-pinned WebView2 SDK and the dependencies in the npm lockfile.
 
