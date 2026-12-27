@@ -5,7 +5,7 @@ import {LayoutGrid,MessageCircle,Layers,Brain,Settings,Glasses,Box,ArrowUpRight,
 import {Avatar} from "./Avatar"
 import {Console} from "./Console"
 import {record,labels,isActiveStatus,taskActionHint} from "./cli.mjs"
-import {connectionKey,updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState} from "./connections.mjs"
+import {connectionKey,updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState,connectionSummary} from "./connections.mjs"
 import "./styles.css"
 
 // Keep the Windows process pipe independent of the user's console code page.
@@ -102,10 +102,11 @@ function App(){
   }
   const [proactive,setProactive]=useState({enabled:false,quietStart:"22:00",quietEnd:"08:00",dailyLimit:2,minIntervalSec:3600,snoozedUntil:0})
   const [pending,setPending]=useState([])
-  const [role,choose]=useState(()=>Object.hasOwn(characters,localStorage.getItem("role"))?localStorage.getItem("role"):"naiwa")
+  const [previewRole,choosePreview]=useState(()=>Object.hasOwn(characters,localStorage.getItem("role"))?localStorage.getItem("role"):"naiwa")
+  const [headsetRole,setHeadsetRole]=useState(null)
   const [portrait,setPortrait]=useState(false)
-  const title=characters[role]
-  function selectRole(id){choose(id);localStorage.setItem("role",id)}
+  const title=characters[previewRole]
+  function selectRole(id){choosePreview(id);localStorage.setItem("role",id)}
   const [latency,measure]=useState(null)
   const [preview,update]=useState(null)
   const [selected,select]=useState("")
@@ -131,12 +132,12 @@ function App(){
         case "paired_devices":setDevices(e.items||[]);break
         case "codex_info":setCodexState(old=>reduceCodexState(old,e));break
         case "proactive_config":if(e.config)setProactive(e.config);break
-        case "character":if(Object.hasOwn(characters,e.id))choose(e.id);break
+        case "character":if(Object.hasOwn(characters,e.id))setHeadsetRole(e.id);break
         case "audition":update(e);break
         case "timing":measure(e);break
         case "starting": measure(null);update(null);W("");setCodexState(old=>reduceCodexState(old,e));S(e);break
         case "listening":S(e);setCodexState(old=>reduceCodexState(old,e));log("已监听 "+e.address);break
-        case "stopped": S(e);C({});P({});M({items:[]});setDevices([]);setCodexState(old=>reduceCodexState(old,e));log("服务已停止")
+        case "stopped": S(e);C({});P({});M({items:[]});setDevices([]);setHeadsetRole(null);setCodexState(old=>reduceCodexState(old,e));log("服务已停止")
           T(old=>old.map(t=>isActiveStatus(t.status)?{...t,status:"unknown"}:t));break
         case "status":if(e.state==="connected"){C(old=>updateClients(old,e));log("头显已连接 "+e.peer)}break
         case "offline":
@@ -196,7 +197,8 @@ function App(){
       sendMemory("facts")
     }
   },[page,service,chat,memoryRole,memoryDevice])
-  const avatar=<Avatar key={role} onPortrait={setPortrait} modelFile={role==="naiwa"?"avatar.glb":role+".glb"} pet={pet}/>
+  const avatar=<Avatar key={previewRole} onPortrait={setPortrait} modelFile={previewRole==="naiwa"?"avatar.glb":previewRole+".glb"} pet={pet}/>
+  const conn=connectionSummary({service,connected,peers,pairPendingCount:pairPending.length,pendingCount:pending.length})
   const button=<button className="primary" disabled={service.type==="starting"} onClick={()=>{
     if(!online||(!connected&&!running)||confirm("停止服务会断开头显并中断任务，确定继续吗？"))send(online?"stop":"start")
   }}><Power/>{online?"停止服务":"启动服务"}</button>
@@ -236,9 +238,11 @@ function App(){
     {page===0&&<>
       <section className="hero"><div className="orbit"/><Sparkles className="stars"/>{avatar}
         <div className="intro"><div className="tag"><Glasses/> PICO SPACE PRO</div>
-        <h2>{connected?"已连接头显":online?"等待头显连接":status[service.type]}</h2>
-        <p>{connected?peers.join(" · "):online?"在同一局域网的头显中输入下方地址":service.type==="starting"?"正在检查网络并载入本地模型…":"启动后即可在头显中连接这台电脑"}</p>
+        <h2>{conn.headline}</h2>
+        <p>{conn.detail}</p>
+        <p>下一步：{conn.nextStep}</p>
         {online&&<button className="ip" onClick={async()=>{try{await navigator.clipboard.writeText(service.address);copy(true);setTimeout(()=>copy(false),1800)}catch{W("请手动复制地址")}}}><Wifi/>{service.address}{copied?<Check/>:<Copy/>}</button>}{!online&&button}
+        {online&&conn.isLoopbackPreview&&<p>提示：本机回环地址仅限当前电脑预览，请勿填入独立头显。</p>}
         {online&&service.tls&&service.fingerprint&&<p>TLS 加密 · 指纹 {service.fingerprint}</p>}</div>
         <button className="name" onClick={()=>go(4)}>{title} <ArrowUpRight/></button>
       </section>
@@ -290,12 +294,15 @@ function App(){
       <button onClick={()=>sendMemory("share_revoke",{shareId:s.id})}>撤销</button>
      </div>)}
     </>}</section>}
-    {page===4&&<section className={"character "+role}>
-      <div className="roster"><div role="group" aria-label="预览角色">
-        {Object.entries(characters).map(([id,label])=><button key={id} aria-pressed={role===id} onClick={()=>selectRole(id)}>{label}</button>)}
+    {page===4&&<section className={"character "+previewRole}>
+      <div className="roster"><div role="group" aria-label="电脑本地预览角色">
+        {Object.entries(characters).map(([id,label])=><button key={id} aria-pressed={previewRole===id} onClick={()=>selectRole(id)}>{label}</button>)}
       </div><button onClick={()=>send("mini")}><PictureInPicture2/>迷你窗口</button></div>
+      <p>电脑本地预览：{characters[previewRole]} · 头显当前对话角色：{connected?(characters[headsetRole]||"奶蛙（默认）"):"未连接头显"}。切换此处仅预览电脑模型，不会改变头显的对话角色、音色或记忆。</p>
       {avatar}
-      <p>{portrait && role!=="naiwa"?(role==="whale"?"鲸鱼娘原型 上善无形 · ":"")+"设计 ZipZipPipe · 3D 改编 AI Girls 3D"+(role==="whale"?" · 自动动作":" · 静态展示"):"在头显「角色」页切换对话角色，动作随对话自动变化。"}</p>
+      {portrait && previewRole==="dragon" && <p>当前本地龙娘为静态展示（无骨骼动作），对话中仍保留聆听、思考、回复状态与字幕。</p>}
+      {!(portrait && previewRole==="dragon") && <p>拥有可用动作的角色随对话自动变化，无需手动选择动作。</p>}
+      {portrait && previewRole!=="naiwa" && <p>{previewRole==="whale"?"鲸鱼娘原型 上善无形 · ":""}设计 ZipZipPipe · 3D 改编 AI Girls 3D{previewRole==="whale"?" · 自动动作":" · 静态展示"}</p>}
     </section>}
     {page===5&&<><section><h3>电脑服务{button}</h3><p>{service.address||status[service.type]} · 仅在可信专用网络中使用，连接方可操作电脑。</p>
      <label><input type="checkbox" checked={auto} onChange={e=>send("autorun",{enabled:e.target.checked})}/>登录 Windows 后自动在托盘启动</label>

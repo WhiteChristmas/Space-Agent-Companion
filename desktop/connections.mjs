@@ -57,3 +57,53 @@ export function reduceCodexState(state, event) {
       return prev
   }
 }
+
+export function connectionSummary({service, connected, peers = [], pairPendingCount = 0, pendingCount = 0}) {
+  const type = service?.type || "stopped"
+  const address = String(service?.address || "")
+  const isLoopbackPreview = /^wss?:\/\/(?:127\.0\.0\.1|localhost|\[?::1\]?)(?::|\/|$)/i.test(address)
+  if (type === "starting") {
+    return {headline:"正在启动", detail:"正在检查网络并载入本地模型…", nextStep:"等待服务启动完成。", isLoopbackPreview:false}
+  }
+  if (type !== "listening") {
+    return {headline:"服务已停止", detail:"启动后即可在头显中连接这台电脑。", nextStep:"点击「启动服务」。", isLoopbackPreview:false}
+  }
+  if (isLoopbackPreview) {
+    return {
+      headline:"本机回环预览",
+      detail:"当前为本机回环预览地址，不可填入独立头显。",
+      nextStep:"正式连接请在局域网环境启动服务。",
+      isLoopbackPreview:true,
+    }
+  }
+  if (pairPendingCount > 0) {
+    return {
+      headline:"待核对配对码",
+      detail:`有 ${pairPendingCount} 台新设备请求配对。`,
+      nextStep:"在上方核对 6 位配对码并同意配对。",
+      isLoopbackPreview:false,
+    }
+  }
+  if (!connected) {
+    return {
+      headline:"等待头显连接",
+      detail:"服务已在局域网监听。",
+      nextStep:"在同一局域网的头显连接栏输入下方地址。",
+      isLoopbackPreview:false,
+    }
+  }
+  if (pendingCount > 0) {
+    return {
+      headline:"已连接 · 待审批操作",
+      detail:peers.join(" · "),
+      nextStep:`在上方核对并审批 ${pendingCount} 项待确认的电脑操作。`,
+      isLoopbackPreview:false,
+    }
+  }
+  return {
+    headline:"已连接头显",
+    detail:peers.join(" · "),
+    nextStep:"头显已连接，可直接语音对话或发起任务。",
+    isLoopbackPreview:false,
+  }
+}

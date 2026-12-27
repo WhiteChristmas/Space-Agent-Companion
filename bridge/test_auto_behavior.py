@@ -73,6 +73,27 @@ class AutoBehaviorTests(unittest.TestCase):
         dragon.set_character("whale", has_motion=False)
         self.assertIsNone(dragon.select(tone="cheer", preferred="cheer").gesture)
 
+    def test_switching_from_animated_whale_to_static_dragon_never_inherits_actions(self):
+        selector = AutoBehaviorSelector("whale", has_motion=True)
+        w = selector.select(tone="cheer", preferred="cheer")
+        self.assertEqual("cheer", w.gesture)
+        self.assertTrue(selector.recent)
+
+        # Switch to static dragon (clips=[]): history cleared, zero gestures, moods/hints preserved.
+        selector.set_character("dragon")
+        selector.set_clips(frozenset())
+        self.assertFalse(selector.has_motion)
+        self.assertEqual(0, len(selector.recent))
+        thinking = selector.select(activity="thinking")
+        speaking = selector.select(tone="warm", activity="speaking", preferred="hug")
+        interrupted = selector.on_interrupt()
+        self.assertIsNone(thinking.gesture)
+        self.assertEqual("thinking", thinking.mood)
+        self.assertIsNone(speaking.gesture)
+        self.assertEqual("speaking", speaking.mood)
+        self.assertIsNone(interrupted.gesture)
+        self.assertEqual("listening", interrupted.mood)
+
 
 if __name__ == "__main__":
     unittest.main()

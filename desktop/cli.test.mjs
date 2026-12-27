@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {record,display,labels,taskActionHint} from "./cli.mjs"
-import {updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState} from "./connections.mjs"
+import {updateClients,offlineTasks,approvalQueue,pairQueue,matchesMemoryContext,reduceCodexState,connectionSummary} from "./connections.mjs"
 
 test("late disconnect preserves the new socket and its tasks at the same IP",()=>{
   const old={peer:"192.0.2.5",connectionId:"old",type:"status"}
@@ -164,6 +164,18 @@ test("taskActionHint clarifies who needs to act and distinguishes cancelling fro
   assert.equal(tasks[0].status,"cancelling")
   tasks=record(tasks,{type:"tool",id:"c1",name:"run_codex_task",status:"cancelled",connectionId:"s1",peer:"192.0.2.9"},now)
   assert.equal(tasks[0].status,"cancelled")
+})
+
+test("connectionSummary gives one clear next step for every lifecycle and preview state",()=>{
+  assert.match(connectionSummary({service:{type:"stopped"},connected:false}).nextStep,/启动服务/)
+  assert.match(connectionSummary({service:{type:"starting"},connected:false}).headline,/正在启动/)
+  const loop=connectionSummary({service:{type:"listening",address:"wss://127.0.0.1:8765"},connected:false})
+  assert.equal(loop.isLoopbackPreview,true)
+  assert.match(loop.detail,/不可填入独立头显/)
+  assert.match(connectionSummary({service:{type:"listening",address:"wss://192.168.1.10:8765"},connected:false,pairPendingCount:1}).nextStep,/配对码/)
+  assert.match(connectionSummary({service:{type:"listening",address:"wss://192.168.1.10:8765"},connected:false}).nextStep,/输入下方地址/)
+  assert.match(connectionSummary({service:{type:"listening",address:"wss://192.168.1.10:8765"},connected:true,peers:["192.168.1.20"],pendingCount:2}).nextStep,/审批 2 项/)
+  assert.match(connectionSummary({service:{type:"listening",address:"wss://192.168.1.10:8765"},connected:true,peers:["192.168.1.20"]}).nextStep,/可直接语音对话/)
 })
 
 test("one task ID transitions cleanly across awaiting_approval, running, unknown and final states",()=>{
