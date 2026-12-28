@@ -90,7 +90,7 @@ try {
 在仓库根目录打开 PowerShell。未装头显、显卡或云密钥时也可以执行以下检查。
 
 ```powershell
-node --test tools/project.test.mjs
+node --test tools/project.test.mjs tools/portrait_shading.test.mjs
 uv run --project bridge --frozen --python 3.11 python -m unittest discover -s bridge -v
 npm.cmd ci --prefix desktop --no-audit --no-fund
 node --test desktop/cli.test.mjs

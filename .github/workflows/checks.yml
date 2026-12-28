@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Check metadata and tracked files
-        run: node --test tools/project.test.mjs
+        run: node --test tools/project.test.mjs tools/portrait_shading.test.mjs
       - name: Test voice bridge
         working-directory: bridge
         run: uv run --frozen python -m unittest -v

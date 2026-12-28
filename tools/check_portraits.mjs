@@ -49,6 +49,22 @@ for(const role of ["whale","dragon"]){
       const m=doc.materials[prim.material],p=m.pbrMetallicRoughness
       assert.equal(m.emissiveTexture.index,p.baseColorTexture.index)
       assert.ok(m.emissiveFactor.every((v,i)=>Math.abs(v+p.baseColorFactor[i]-1)<1e-6))
+      if(role==="dragon"){
+        const color=doc.accessors[attr.COLOR_0]
+        assert.equal(color.count,pos.count)
+        assert.equal(color.type,"VEC4")
+        assert.equal(color.componentType,5121)
+        assert.equal(color.normalized,true)
+        const rgba=bytes(color.bufferView)
+        assert.equal(rgba.length,pos.count*4)
+        let shaded=0,lit=0
+        for(let i=0;i<rgba.length;i+=4){
+          assert.ok(rgba[i]===rgba[i+1]&&rgba[i]===rgba[i+2]&&rgba[i+3]===255)
+          if(rgba[i]<180)shaded++
+          if(rgba[i]>240)lit++
+        }
+        assert.ok(shaded>1000&&lit>1000,"missing light or shade")
+      }
     }
     console.log(role,target,{triangles:idx.count/3,faceVertices:face,clips:names.length})
   }

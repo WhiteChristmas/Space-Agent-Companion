@@ -1,5 +1,6 @@
 // Prepare locally supplied AI Girls 3D v1.0.0 GLBs. Never download or publish assets.
 import {rigWhale} from "./whale_rig.mjs"
+import {portraitShading} from "./portrait_shading.mjs"
 import {readFileSync,writeFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {MeshoptSimplifier as opt} from "../build/portraits/node_modules/meshoptimizer/index.js"
@@ -46,7 +47,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     buffers.push(bytes)
     offset+=bytes.length
   }
-  let positions
+  let positions, rotatedNormals
   for(const [idx,src,size] of [[1,pos,3],[2,normals,3],[3,uv,2]]){
     const out=new Float32Array(count*size)
     const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x)
@@ -62,6 +63,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     }
     Object.assign(doc.accessors[idx-1],{count,min:lo.slice(0,size),max:hi.slice(0,size)})
     if(idx===1)positions=out
+    if(idx===2)rotatedNormals=out
     store(idx,out)
   }
   store(4,indices)
@@ -76,6 +78,17 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     pbr.baseColorFactor=[.42,.42,.42,1]
     mat.emissiveTexture={index:pbr.baseColorTexture.index}
     mat.emissiveFactor=[.58,.58,.58]
+    if(role==="dragon"){
+      const colors=portraitShading(positions,rotatedNormals,indices)
+      const bufferView=views.length
+      views.push({buffer:0,target:34962})
+      store(bufferView,colors)
+      doc.meshes[0].primitives[0].attributes.COLOR_0=doc.accessors.push({
+        bufferView,componentType:5121,normalized:true,count,type:"VEC4"
+      })-1
+      pbr.baseColorFactor=[.60,.60,.60,1]
+      mat.emissiveFactor=[.40,.40,.40]
+    }
   }
   if(role==="whale")rigWhale(doc,positions,indices,(data,type,width)=>{
     const bufferView=views.length
