@@ -128,6 +128,14 @@ CosyVoice 需 NVIDIA 环境及本地权重。先配置识别模型，再用 `uv 
 
 原版角色可用 `uv run --project bridge python tools/animate_naiwa.py whale` 和同命令的 `dragon` 参数重建。非公开人物资源见[资源说明](ASSETS.md)。本地验收使用头显同名角色，在桌面逐个切换，放大检查脸部、衣摆和袜子有无错色，观察待机与挥手时袖口、手指和头发是否拉伸。对静态模型只检查画面、字幕和角色回应。检查完记录是否在真机验证过。
 
+### 区分动作播放和画面验收
+
+[角色预览测试](TASKS.md#portrait-qa)默认核对模型加载和播放器接受动作。要检查应用侧是否持续收到界面刷新回调，在预览命令的测试运行器参数前加 `-e requireFrames yes`，单独运行，不与 `-e fixture yes` 合用。查看 `adb -s emulator-5554 logcat -d -s PortraitPreview:I` 中当前进程的记录。
+
+采样约 12 秒，每 250 毫秒检查一次屏幕交互状态。若检测到休眠、回调间隔少于 60 个或覆盖时间不足 10 秒，`uiCallbackP95Ms` 标为 `unavailable`，严格模式下测试失败。有效时报告 Android 主线程刷新回调间隔的第 95 百分位。这个回调不保证每帧都已渲染和显示，不能填入设备验收表的帧耗时栏。
+
+在休眠头显上，系统可能同时报告 `Total frames rendered: 0` 和一个看似有效的百分位数。此时保留验收表中的空值。实际空间画面仍需佩戴头显，用空间渲染性能工具复核。
+
 ### 模拟器口型与打断
 
 在独立模拟器安装包含本地动画模型的 Debug APK 和测试 APK。确认本机端口 18765 空闲，在仓库根目录第一个终端执行 `uv run --project bridge python tools/motion_fixture.py`。它发送合成音频、停顿和打断事件，声明关闭音频输入，不调用模型服务。另一个终端执行以下命令，设备序列号按实际模拟器修改。

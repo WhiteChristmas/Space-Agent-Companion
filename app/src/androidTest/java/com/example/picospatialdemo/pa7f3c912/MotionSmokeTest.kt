@@ -1,6 +1,8 @@
 package com.example.picospatialdemo.pa7f3c912
 
 import android.content.Intent
+import android.os.PowerManager
+import android.view.Choreographer
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.util.Base64
@@ -24,6 +26,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MotionSmokeTest {
+    private fun callbackP95Ns(interactive: Boolean, intervals: List<Long>): Long? {
+        if (!interactive || intervals.size < 60 || intervals.sum() < 10_000_000_000L) return null
+        return intervals.sorted()[(intervals.size * 95 - 1) / 100]
+    }
+
+    @Test fun callbackTimingNeedsActiveDisplayAndEnoughSamples() {
+        val full = (1L..200L).map { it * 1_000_000L }
+        assertNull(callbackP95Ns(false, full))
+        assertNull(callbackP95Ns(true, emptyList()))
+        assertNull(callbackP95Ns(true, List(59) { 200_000_000L }))
+        assertNull(callbackP95Ns(true, List(600) { 10_000_000L }))
+        assertEquals(190_000_000L, callbackP95Ns(true, full.reversed()))
+    }
+
+    /** UI callback spacing is diagnostic only. It is not the XR compositor frame time. */
+    private fun samplePreview(id: String, move: PetMove) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val power = requireNotNull(instrumentation.targetContext.getSystemService(PowerManager::class.java))
+        val intervals = ArrayList<Long>()
+        var last = 0L
+        var interactive = power.isInteractive
+        val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (last != 0L && frameTimeNanos > last) intervals.add(frameTimeNanos - last)
+                last = frameTimeNanos
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(callback) }
+        try {
+            repeat(48) {
+                Thread.sleep(250)
+                if (!power.isInteractive) interactive = false
+            }
+        } finally {
+            instrumentation.runOnMainSync { Choreographer.getInstance().removeFrameCallback(callback) }
+        }
+        val p95 = callbackP95Ns(interactive, intervals)
+        val result = "interactive=$interactive intervals=${intervals.size} spanMs=${intervals.sum() / 1_000_000}"
+        val millis = p95?.let { it / 1_000_000.0 } ?: "unavailable"
+        android.util.Log.i("PortraitPreview", "$id ${move.name} $result uiCallbackP95Ms=$millis")
+        if (InstrumentationRegistry.getArguments().getString("requireFrames") == "yes") {
+            assertNotNull("Preview timing unavailable: $result", p95)
+        }
+    }
+
     /** Offline scene for spatial screenshots. Role changes here bypass preference writes. */
     @Test fun portraitPreview() {
         val id = InstrumentationRegistry.getArguments().getString("portrait")
@@ -96,7 +144,7 @@ class MotionSmokeTest {
                 return
             }
             android.util.Log.i("PortraitPreview", "Capture $id")
-            Thread.sleep(12000)
+            samplePreview(requireNotNull(id), move)
         } finally {
             send(Event.StopMoves)
             send(Event.ChangeRole(original.role))
