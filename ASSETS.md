@@ -31,7 +31,11 @@
 ```powershell
 npm.cmd install --prefix build/portraits --no-save --ignore-scripts --no-audit --no-fund meshoptimizer@1.3.0
 node tools/prepare_portraits.mjs
+node tools/prepare_portraits.mjs --desktop
+node tools/check_portraits.mjs
 git check-ignore app/src/main/assets/whale-portrait.glb app/src/main/assets/dragon-portrait.glb
 ```
 
-随后按[开发手册](DEVELOPMENT.md)重建两端。桌面打包脚本选取本地文件，VR 在加载失败时回退到原版。准备公共构建时使用干净检出并核对资源，不要从个人工作区直接发布。
+头显版每个模型上限 12 万三角形。仅构建头显版时可跳过第二次生成和双端检查。桌面版上限 32 万三角形，输出到 `build/portraits/`。双端检查核对文件摘要、贴图、索引、法线、动画和头显版面部采样区顶点数。采样区仅适用于上述固定版本，无法代替目视验收。
+
+随后按[开发手册](DEVELOPMENT.md)重建两端。桌面打包按角色核对两份文件的 SHA-256，配对失败则使用头显版，缺少本地形象时使用原版。VR 在加载失败时回退到原版。准备公共构建时使用干净检出并核对资源，不要从个人工作区直接发布。

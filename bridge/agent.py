@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 import inspect
 import sqlite3
+import sys
 import json
 import os
 import re
@@ -18,7 +19,7 @@ from commands import (
     GESTURES, HELP, PERFORMANCES, gesture_sequence, local_reply, normalize_cue, pet_reply, reply_gesture,
 )
 from auto_behavior import AutoBehaviorSelector
-from brain import Brain
+from brain import Brain, EmptyReply, model_failure
 from jobs import CodexJobs, STOPPED
 from speech import Endpoint, play_reply, voice_tone
 from voice_turns import WakeGate, synthesize_ahead
@@ -392,6 +393,7 @@ class AgentSession:
         speaking = False
         recognized = start
         synthesis = start
+        stage = "local"
 
         async def stop_lead():
             nonlocal lead, prefix
@@ -590,6 +592,7 @@ class AgentSession:
                     return result
 
                 try:
+                    stage = "model"
                     brain = self.brain
                     if persona:
                         brain = copy.copy(brain)
@@ -615,7 +618,8 @@ class AgentSession:
                 if not local:
                     reply = final_reply(reply, outcomes, character=self.character)
                 if not reply:
-                    raise ValueError("Empty model response")
+                    raise EmptyReply()
+                stage = "local"
                 self.history.extend([("user", text), ("assistant", reply)])
             if prefix and not reply.startswith(prefix):
                 await stop_lead()
@@ -639,9 +643,13 @@ class AgentSession:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            print(f"Agent turn failed: {type(exc).__name__}", flush=True)
+            if stage == "model":
+                reason, message = model_failure(exc)
+            else:
+                reason, message = "local", "电脑端处理本次对话时出错，请查看服务日志。"
+            print(f"Agent turn failed: {reason} ({type(exc).__name__})", file=sys.stderr, flush=True)
             await self.mood("error")
-            await self.emit("transcript", role="system", text="这次处理失败了，请检查模型服务。已执行的任务不会自动重跑。")
+            await self.emit("transcript", role="system", text=message + "已执行的任务不会自动重跑。")
             await asyncio.sleep(1)
         finally:
             await stop_lead()

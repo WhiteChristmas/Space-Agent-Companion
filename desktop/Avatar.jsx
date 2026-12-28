@@ -4,6 +4,38 @@ import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js"
 
 const moods={speaking:"talk",listening:"listen",recognizing:"listen",thinking:"think",happy:"cheer",working:"work",error:"puzzle"}
 
+// Both local portraits already contain painted light. Preserve the painted values
+// in linear space, with a soft shadow band and a cool contour on grazing surfaces.
+// Lambert supplies the skinned, double-sided normal and the GLTF texture transform.
+function portraitMaterial(source,renderer,modelFile){
+  const {map}=source
+  if(map)map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+  const material=new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide})
+  material.onBeforeCompile=shader=>{
+    // Ease the shadows across the painted eyes and nose. Measure the two
+    // supplied portraits in bind space so the mask follows head movement.
+    shader.uniforms.faceCenter={value:new THREE.Vector2(modelFile==="whale.glb"?-0.026:0,0.85)}
+    shader.vertexShader="uniform vec2 faceCenter; varying float faceMask;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      vec2 offset=(position.xy-faceCenter)/vec2(0.064,0.055);
+      faceMask=(1.0-smoothstep(0.5,1.0,length(offset)))*smoothstep(0.06,0.09,position.z);
+    `)
+    shader.fragmentShader="varying float faceMask;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+      float keyDot=dot(normal,normalize(vec3(-0.46,0.54,0.78)));
+      float lit=smoothstep(-0.12,0.55,keyDot);
+      float edge=1.0-smoothstep(0.06,0.45,abs(normal.z));
+      vec3 paint=diffuseColor.rgb;
+      float luma=dot(paint,vec3(0.2126,0.7152,0.0722));
+      paint=mix(vec3(luma),paint,1.105);
+      vec3 light=mix(vec3(0.61,0.65,0.79),vec3(0.995,0.98,1.0),lit);
+      vec3 shade=mix(light*(1.0-0.26*edge),vec3(0.98),0.8*faceMask);
+      outgoingLight=max(paint,vec3(0.0))*shade;
+      #include <opaque_fragment>
+    `)
+  }
+  return material
+}
+
 export function Avatar({pet,modelFile,onPortrait}) {
   const ref=useRef(), act=useRef(), latest=useRef(pet), [error,setError]=useState(false)
   const [still,setStill]=useState(false)
@@ -22,9 +54,12 @@ export function Avatar({pet,modelFile,onPortrait}) {
     rim.position.set(-4,3,-3);scene.add(rim)
     let mixer,model,active,frame,last=0,closed=false
     function fit(){
-      if(!el.clientHeight)return
       const width=el.clientWidth,height=el.clientHeight
-      renderer.setPixelRatio(Math.min(devicePixelRatio,2))
+      if(!width||!height)return
+      // Resolve thin hair and embroidery even on a 1x display. Bound the
+      // physical pixel count for maximized WebView windows.
+      const ratio=model?.userData.painted?Math.max(1,Math.sqrt(2400000/(width*height))):devicePixelRatio
+      renderer.setPixelRatio(Math.min(2,ratio))
       renderer.setSize(width,height)
       const aspect=width/height
       const extent=Math.max(1,(model?.userData.fitWidth||0)/aspect)
@@ -55,11 +90,11 @@ export function Avatar({pet,modelFile,onPortrait}) {
       model.scale.setScalar(scale)
       model.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-scale)
       scene.add(model)
-      if(portrait){
+      if(portrait&&modelFile!=="avatar.glb"){
+        model.userData.painted=true
         model.traverse(o=>{if(o.isMesh){
-          if(modelFile==="avatar.glb")return
           const source=o.material
-          o.material=new THREE.MeshBasicMaterial({map:source.map,side:THREE.DoubleSide})
+          o.material=portraitMaterial(source,renderer,modelFile)
           source.dispose()
         }})
       }

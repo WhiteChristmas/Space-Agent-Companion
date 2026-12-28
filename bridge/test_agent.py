@@ -440,6 +440,33 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
             await speaker.synthesize("今天很开心。")
         self.assertEqual("今天很开心。", client.aio.models.generate_content.await_args.kwargs["contents"])
 
+    async def test_model_failures_are_actionable_private_and_never_replayed(self):
+        from io import StringIO
+        from brain import EmptyReply
+        for exc, hint in [(TimeoutError("SECRET"), "超时"), (ConnectionError("SECRET"), "网络"),
+                          (EmptyReply("SECRET"), "可用的答复"), (RuntimeError("SECRET"), "服务日志")]:
+            self.brain.answer.reset_mock()
+            self.brain.answer.side_effect = exc
+            with patch("agent.sys.stderr", new_callable=StringIO) as log, patch("agent.asyncio.sleep", AsyncMock()):
+                await self.agent.respond("今天天气如何")
+            self.brain.answer.assert_awaited_once()
+            message = [m["text"] for m in self.messages() if m.get("role") == "system"][-1]
+            self.assertIn(hint, message)
+            self.assertIn("不会自动重跑", message)
+            self.assertNotIn("SECRET", message + log.getvalue())
+            self.assertNotIn("今天天气", log.getvalue())
+
+    def test_provider_status_is_redacted(self):
+        from brain import model_failure
+        for code, reason in [(400,"request"), (403,"access"), (404,"missing"), (429,"quota"), (503,"server")]:
+            exc = RuntimeError("SECRET")
+            exc.code = code
+            self.assertEqual(model_failure(exc)[0], reason)
+            http = httpx.HTTPStatusError("SECRET", request=httpx.Request("GET", "https://example.invalid"),
+                                         response=httpx.Response(code))
+            self.assertEqual(model_failure(http), model_failure(exc))
+            self.assertNotIn("SECRET", model_failure(exc)[1])
+
     async def test_empty_promise(self):
         self.brain.answer.return_value = "<think>内部推理</think>台词：好的，我这就去做！"
         await self.agent.respond("帮我检查项目")

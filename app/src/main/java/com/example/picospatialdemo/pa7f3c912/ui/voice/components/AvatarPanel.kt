@@ -188,7 +188,9 @@ fun MascotStage(
             },
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                // Perspective puts the front hem closer to the viewer than the dock.
+                .padding(bottom = if (avatar == portrait) 56.dp else 0.dp),
         )
 
         MascotFootDock(
@@ -326,8 +328,10 @@ private fun MascotModelViewport(
                         avatar == "naiwa-refined.glb" -> 73f
                         else -> 50f
                     }) + pose.yaw, RotationAxis3D(0f, 1f, 0f))
-                    .size(320.dp)
-                    .depth(240.dp)
+                    // Tall portraits need more angular size than the compact mascot.
+                    // Keep breathing room for the animated fringe and the foot dock.
+                    .size(if (isPortrait) 412.dp else 320.dp)
+                    .depth(if (isPortrait) 300.dp else 240.dp)
                     .graphicsLayer {
                         translationX = pose.side.dp.toPx()
                         translationY = -pose.lift.dp.toPx()
@@ -356,6 +360,7 @@ private fun MascotModelViewport(
                     is ModelLoadingState.Success -> {
                         Model(model = modelState.model)
                         LaunchedEffect(modelState.model) {
+                            if (isPortrait) android.util.Log.i("PortraitPreview", "Loaded $avatar")
                             val clips = if (isRig) runCatching {
                                 modelState.model.animationPlayer?.getAnimationResources()
                                     ?.map { it.getName() }?.toSet().orEmpty()

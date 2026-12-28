@@ -2,6 +2,19 @@
 
 [路线图](ROADMAP.md) · [开发手册](DEVELOPMENT.md) · [版本记录](CHANGELOG.md) · [安全边界](SECURITY.md)
 
+<a id="portrait-qa"></a>
+## 6.0.0 本地形象验收
+
+- [x] 按[资源说明](ASSETS.md)生成并检查双端文件。PICO 6.3.1 模拟器分别加载两个角色，1280×720 正视截图中字幕、头顶和底栏分离。大肥鱼日志确认播放 wave。白龙娘仅验证加载和布局，测试字幕不代表播放了骨骼动画。
+- [ ] 真机在浅色和深色背景下近看眼睛、发丝和白色裙褶，侧看边缘。检查长字幕、转身和大肥鱼挥手时是否遮挡，记录设备、刷新率、帧时间 P95 与旧版差异。
+
+复测时在独立模拟器安装本地 Debug APK 和测试 APK。将下方 `whale` 换为 `dragon` 可检查另一角色。观察日志 `PortraitPreview: Capture`，在随后的 12 秒内从另一个终端截取空间画面。不要上传本地截图。
+
+```powershell
+$pkg = "com.example.picospatialdemo.pa7f3c912"
+adb -s emulator-5554 shell am instrument -w -e class "$pkg.MotionSmokeTest#portraitPreview" -e portrait whale "$pkg.test/androidx.test.runner.AndroidJUnitRunner"
+```
+
 ## 6.0.0 体验改进队列
 
 依据[体验审查](docs/USABILITY.md)逐项验收，完成后附测试证据。保留原 01–08c 发布检查的独立编号。

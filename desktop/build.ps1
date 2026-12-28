@@ -20,6 +20,15 @@ Copy-Item index.html build/ui
 foreach ($role in "whale","dragon") {
     $portrait = "../app/src/main/assets/$role-portrait.glb"
     $model = if (Test-Path $portrait) { $portrait } else { "../app/src/main/assets/$role.glb" }
+    $detail = "../build/portraits/$role-desktop.glb"
+    if ((Test-Path $portrait) -and (Test-Path $detail) -and (Test-Path "$detail.sha256")) {
+        $pair = (Get-Content "$detail.sha256" -Raw).Trim()
+        if ($pair -eq "$((Get-FileHash $portrait).Hash) $((Get-FileHash $detail).Hash)") {
+            $model = $detail
+        } else {
+            Write-Warning "Ignoring mismatched desktop portrait for $role"
+        }
+    }
     Copy-Item $model "build/ui/$role.glb"
 }
 & "$PSScriptRoot/build-icon.ps1"

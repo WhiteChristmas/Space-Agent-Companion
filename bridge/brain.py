@@ -9,6 +9,41 @@ import httpx
 from google.genai import types
 
 
+class EmptyReply(ValueError):
+    """No usable response content. Never include the original payload."""
+
+
+def model_failure(exc):
+    """Only expose fixed labels, never provider error bodies or request URLs."""
+    code = getattr(exc, "code", None)
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+    if isinstance(exc, EmptyReply):
+        return "empty", "模型没有返回可用的答复，请换一种问法。"
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504):
+        return "timeout", "等待模型回复超时，请稍后再试。"
+    if isinstance(exc, (httpx.NetworkError, httpx.ProxyError, httpx.RemoteProtocolError, ConnectionError)):
+        return "network", "电脑无法连接模型服务，请检查电脑网络。"
+    details = getattr(exc, "details", None)
+    error = details.get("error") if isinstance(details, dict) else None
+    reasons = error.get("details") if isinstance(error, dict) else None
+    bad_key = isinstance(reasons, list) and any(
+        isinstance(item, dict) and item.get("reason") in ("API_KEY_INVALID", "API_KEY_EXPIRED")
+        for item in reasons
+    )
+    if code in (401, 403) or (code == 400 and bad_key):
+        return "access", "模型服务拒绝访问，请检查电脑端密钥和模型权限。"
+    if code == 429:
+        return "quota", "模型服务限流或额度不足，请稍后再试或检查用量。"
+    if code == 404:
+        return "missing", "模型或接口不存在，请检查电脑端模型名称和服务地址。"
+    if isinstance(code, int) and 500 <= code < 600:
+        return "server", "模型服务暂时不可用，请稍后再试。"
+    if isinstance(code, int) and 400 <= code < 500:
+        return "request", "模型未接受本次请求，请检查模型设置和工具支持。"
+    return "response", "处理模型回复时出错，请查看电脑端服务日志。"
+
+
 class Brain:
     def __init__(self, client, system: str, declarations):
         self.client = client
@@ -78,7 +113,9 @@ class Brain:
                     content = types.Content(role="model", parts=parts)
                 else:
                     response = await models.generate_content(model=self.model, contents=messages, config=config)
-                    content = response.candidates[0].content
+                    content = response.candidates[0].content if response.candidates else None
+            if not content or not content.parts:
+                raise EmptyReply()
             calls = [p.function_call for p in content.parts if p.function_call]
             if not calls:
                 return "".join(p.text or "" for p in content.parts if not p.thought).strip()
@@ -111,7 +148,10 @@ class Brain:
             for _ in range(5):
                 res = await http.post(self.endpoint, json={"model": self.model, "messages": messages, "tools": tools})
                 res.raise_for_status()
-                message = res.json()["choices"][0]["message"]
+                choices = res.json().get("choices")
+                if not choices or not choices[0].get("message"):
+                    raise EmptyReply()
+                message = choices[0]["message"]
                 if not message.get("tool_calls"):
                     return (message.get("content") or "").strip()
                 messages.append(message)

@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.picospatialdemo.pa7f3c912.platform.LaunchActivity
 import com.example.picospatialdemo.pa7f3c912.platform.SpatialApplication
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Event
+import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Headwear
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Outfit
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
@@ -23,6 +24,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MotionSmokeTest {
+    /** Offline scene for spatial screenshots. Role changes here bypass preference writes. */
+    @Test fun portraitPreview() {
+        val id = InstrumentationRegistry.getArguments().getString("portrait")
+        org.junit.Assume.assumeTrue(id == "whale" || id == "dragon")
+        val role = CompanionRole.entries.single { it.id == id }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as SpatialApplication
+        val vm = app.voiceViewModel
+        val original = vm.uiState.value
+        fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }
+        try {
+            send(Event.ChangeRole(role))
+            app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Wait for this process's actual model load, not just the selected role.
+            val marker = "Loaded $id-portrait.glb"
+            val deadline = android.os.SystemClock.elapsedRealtime() + 90000
+            while (true) {
+                val log = ProcessBuilder("logcat", "-d", "--pid=${android.os.Process.myPid()}",
+                    "-s", "PortraitPreview:I").start()
+                val loaded = log.inputStream.bufferedReader().use { marker in it.readText() }
+                log.waitFor()
+                if (loaded) break
+                assertTrue("No portrait load for $id", android.os.SystemClock.elapsedRealtime() < deadline)
+                Thread.sleep(1000)
+            }
+            send(Event.PlayMoves(listOf(PetMove.wave), loop = true))
+            Thread.sleep(1000)
+            assertEquals(role, vm.uiState.value.role)
+            assertEquals(PetMove.wave, vm.uiState.value.preview?.move)
+            android.util.Log.i("PortraitPreview", "Capture $id")
+            Thread.sleep(12000)
+        } finally {
+            send(Event.StopMoves)
+            send(Event.ChangeRole(original.role))
+            send(Event.ChangeIdleStyle(original.idleStyle))
+        }
+    }
+
     @Test fun pictureIsResizedAndEncodedLocally() {
         val bitmap = Bitmap.createBitmap(2048, 1024, Bitmap.Config.ARGB_8888)
         val buffer = ByteArrayOutputStream()
