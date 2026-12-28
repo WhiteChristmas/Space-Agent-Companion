@@ -81,6 +81,7 @@ class MotionSmokeTest {
         val move = if (originalDragon || InstrumentationRegistry.getArguments().getString("move") == "fly") PetMove.fly else PetMove.wave
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
+        assertTrue("Wake the display before checking playback", app.getSystemService(PowerManager::class.java)?.isInteractive == true)
         val vm = app.voiceViewModel
         val original = vm.uiState.value
         fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }

@@ -128,6 +128,25 @@ CosyVoice 需 NVIDIA 环境及本地权重。先配置识别模型，再用 `uv 
 
 原版角色可用 `uv run --project bridge python tools/animate_naiwa.py whale` 和同命令的 `dragon` 参数重建。非公开人物资源见[资源说明](ASSETS.md)。本地验收使用头显同名角色，在桌面逐个切换，放大检查脸部、衣摆和袜子有无错色，观察待机与挥手时袖口、手指和头发是否拉伸。对静态模型只检查画面、字幕和角色回应。检查完记录是否在真机验证过。
 
+### 休眠和唤醒
+
+在独立 PICO 模拟器上启动 Debug 应用，确认有待机动作后执行以下检查。请勿对正在使用的真机执行休眠命令。
+
+```powershell
+$device = "emulator-5554"
+$appPid = adb -s $device shell pidof com.example.picospatialdemo.pa7f3c912
+try {
+    adb -s $device shell input keyevent KEYCODE_SLEEP
+    Start-Sleep -Seconds 20
+} finally {
+    adb -s $device shell cmd power wakeup 0
+}
+Start-Sleep -Seconds 4
+adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
+```
+
+同一进程在 `Display interactive=false` 与 `Display interactive=true` 之间不应发出新的动作指令。唤醒后应恢复当前状态的动作。预览测试需在屏幕唤醒时运行。日志不能证明实际节能幅度或首帧显示时间。
+
 ### 区分动作播放和画面验收
 
 [角色预览测试](TASKS.md#portrait-qa)默认核对模型加载和播放器接受动作。要检查应用侧是否持续收到界面刷新回调，在预览命令的测试运行器参数前加 `-e requireFrames yes`，单独运行，不与 `-e fixture yes` 合用。查看 `adb -s emulator-5554 logcat -d -s PortraitPreview:I` 中当前进程的记录。

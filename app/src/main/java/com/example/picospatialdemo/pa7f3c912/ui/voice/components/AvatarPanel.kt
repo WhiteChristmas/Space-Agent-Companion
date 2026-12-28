@@ -292,10 +292,11 @@ private fun MascotModelViewport(
     var portraitAnimated by remember(avatar) { mutableStateOf(false) }
     val isRig = portraitAnimated || avatar.startsWith("naiwa-animated") || avatar in setOf("whale.glb", "dragon.glb")
     val act = petAct(state.mood, state.liveSubtitle, clip)
+    val display = rememberMotionDisplay()
     var pose by remember(avatar) { mutableStateOf(Pose()) }
-    LaunchedEffect(act, avatar) {
+    MotionEffect(display, act, avatar) {
         // The rig owns its motion. Keep the old stage transforms for unrigged assets.
-        if (isRig || isPortrait) return@LaunchedEffect
+        if (isRig || isPortrait) return@MotionEffect
         val initial = pose
         val start = withFrameNanos { it }
         var previous = -32L
@@ -370,7 +371,7 @@ private fun MascotModelViewport(
                             onMotion(availableGestures(clips))
                         }
                         if (isRig) {
-                            PlayPet(modelState.model, act, state.preview?.move?.name ?: state.action,
+                            PlayPet(display, modelState.model, act, state.preview?.move?.name ?: state.action,
                                 state.preview?.serial ?: state.actionSerial, state.idleStyle,
                                 state.feeling, state.reactionId, speechLevel, onRigError)
                         }

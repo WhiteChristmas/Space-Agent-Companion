@@ -10,7 +10,7 @@ import com.example.picospatialdemo.pa7f3c912.ui.voice.reaction
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.withFrameNanos
 import com.pico.spatial.core.ecs.animation.AnimationPlayConfig
 import com.pico.spatial.core.ecs.animation.AnimationTransitionMode
@@ -22,13 +22,13 @@ import kotlinx.coroutines.delay
 internal const val RIG = "naiwa-animated.glb"
 
 @Composable
-internal fun PlayPet(model: LoadedModel, act: Act, action: String?, step: Long, style: IdleStyle,
+internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, action: String?, step: Long, style: IdleStyle,
                      feeling: Feeling, reactionId: Long, speechLevel: () -> Float, fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
     val currentFeeling = rememberUpdatedState(feeling)
     val lastReaction = remember(model) { longArrayOf(-1L) }
     val pending = reactionId.takeIf { idle != null }
-    LaunchedEffect(model, act, action, step, idle, pending) {
+    MotionEffect(display, model, act, action, step, idle, pending) {
         try {
             val player = checkNotNull(model.animationPlayer)
             val clips = player.getAnimationResources().associateBy { it.getName() }
@@ -84,14 +84,14 @@ internal fun PlayPet(model: LoadedModel, act: Act, action: String?, step: Long, 
     }
 
     // Keep authored speech on older rigs and players without layered animation.
-    if (act == Act.TALK) LaunchedEffect(model) {
+    if (act == Act.TALK) MotionEffect(display, model) {
         try {
-            val player = model.animationPlayer ?: return@LaunchedEffect
+            val player = model.animationPlayer ?: return@MotionEffect
             val jaw = player.getAnimationResources().firstOrNull { it.getName() == "jawLevel" }
-                ?: return@LaunchedEffect
+                ?: return@MotionEffect
             val layer = player.playAnimation(jaw, AnimationPlayConfig(
                 transitionDuration = 0f, blendLayer = 1, blendWeight = 1f,
-            )) ?: return@LaunchedEffect
+            )) ?: return@MotionEffect
             try {
                 layer.pause()
                 val motion = JawMotion()
