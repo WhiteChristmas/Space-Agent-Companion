@@ -86,7 +86,7 @@ for(const role of ["whale","dragon"]){
       assert.ok(doc.images[0].mimeType.startsWith("image/"))
       assert.ok(doc.accessors[prim.indices].count<=360000)
       assert.ok(read("desktop/index.html").includes("connect-src 'self' blob:"))
-      if(role==="dragon")return
+      if(role==="dragon"&&!doc.animations?.length)return // older local static export
     }
     const animations=new Set(doc.animations.map(a=>a.name))
     for(const name of ["idle","talk","listen","think","wave","jawLevel"])assert.ok(animations.has(name),name)

@@ -42,7 +42,48 @@ for(const role of ["whale","dragon"]){
       if(Math.abs(x+(role==="whale" ? .026 : 0))<.06&&y>.806&&y<.899&&z>.055)face++
       assert.ok(Math.abs(Math.hypot(normals.readFloatLE(p),normals.readFloatLE(p+4),normals.readFloatLE(p+8))-1)<.005)
     }
-    assert.equal(names.length,role==="whale" ? 33 : 0)
+    assert.equal(names.length,role==="whale" ? 33 : 34)
+    if(role==="dragon"){
+      const skin=doc.skins[doc.nodes[0].skin]
+      const bones=skin.joints.map(i=>doc.nodes[i].name)
+      assert.equal(bones.length,15)
+      const joints=bytes(doc.accessors[attr.JOINTS_0].bufferView)
+      const weights=bytes(doc.accessors[attr.WEIGHTS_0].bufferView)
+      const mass=new Float64Array(bones.length)
+      const seams=new Map()
+      for(let i=0;i<pos.count;i++){
+        let sum=0
+        for(let j=4*i;j<4*i+4;j++){
+          const id=joints.readUInt16LE(j*2),w=weights.readFloatLE(j*4)
+          assert.ok(id<bones.length&&w>=0&&w<=1)
+          mass[id]+=w
+          sum+=w
+        }
+        assert.ok(Math.abs(sum-1)<1e-5)
+        const key=xyz.toString("hex",12*i,12*i+12)
+        const prev=seams.get(key)
+        if(prev!==undefined){
+          assert.ok(joints.subarray(8*prev,8*prev+8).equals(joints.subarray(8*i,8*i+8)))
+          assert.ok(weights.subarray(16*prev,16*prev+16).equals(weights.subarray(16*i,16*i+16)))
+        }
+        seams.set(key,i)
+      }
+      bones.forEach((name,i)=>assert.ok(mass[i]>1,"unbound "+name))
+      for(const anim of doc.animations){
+        const jaw=anim.name==="jawLevel"
+        assert.equal(anim.channels.length,jaw?1:bones.length)
+        for(const {target,sampler} of anim.channels){
+          if(jaw)assert.equal(doc.nodes[target.node].name,"Lip")
+          const out=doc.accessors[anim.samplers[sampler].output]
+          const values=bytes(out.bufferView),width=target.path==="rotation"?4:3
+          for(let j=0;j<width;j++){
+            const first=values.readFloatLE(4*j),last=values.readFloatLE(4*((out.count-1)*width+j))
+            if(!jaw)assert.ok(Math.abs(first-last)<1e-5,anim.name+" discontinuity")
+            else if(j===1)assert.ok(last>first)
+          }
+        }
+      }
+    }
     if(target==="headset"){
       // Fixed sampling boxes for the two pinned source models.
       assert.ok(face>=(role==="whale" ? 4400 : 3600),role+" facial detail regression")

@@ -1,5 +1,6 @@
 // Prepare locally supplied AI Girls 3D v1.0.0 GLBs. Never download or publish assets.
 import {rigWhale} from "./whale_rig.mjs"
+import {rigDragon} from "./dragon_rig.mjs"
 import {portraitShading} from "./portrait_shading.mjs"
 import {readFileSync,writeFileSync} from "node:fs"
 import {createHash} from "node:crypto"
@@ -90,7 +91,8 @@ for(const [name,[role,hash]] of Object.entries(sources)){
       mat.emissiveFactor=[.40,.40,.40]
     }
   }
-  if(role==="whale")rigWhale(doc,positions,indices,(data,type,width)=>{
+  const rig=role==="whale"?rigWhale:rigDragon
+  rig(doc,positions,indices,(data,type,width)=>{
     const bufferView=views.length
     views.push({buffer:0})
     store(bufferView,data)
@@ -98,7 +100,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
   })
   doc.buffers[0].byteLength=offset
   doc.asset.copyright="AI Girls 3D / ZipZipPipe"+(role==="whale"?" / 上善无形 / CC BY-NC-SA 4.0":" / noncommercial local display")
-  doc.asset.extras={source:"https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md",change:role==="whale"?"mesh simplification, front alignment, skin and animations":"mesh simplification and front alignment"}
+  doc.asset.extras={source:"https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md",change:"mesh simplification, front alignment, skin and animations"}
   const json=Buffer.from(JSON.stringify(doc))
   const padded=Buffer.concat([json,Buffer.alloc((-json.length)&3,32)])
   const header=Buffer.from(new Uint32Array([0x46546c67,2,28+padded.length+offset,padded.length,0x4e4f534a]).buffer)

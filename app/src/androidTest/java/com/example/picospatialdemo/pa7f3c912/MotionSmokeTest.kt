@@ -30,7 +30,7 @@ class MotionSmokeTest {
         val originalDragon = id == "originalDragon"
         org.junit.Assume.assumeTrue(id == "whale" || id == "dragon" || originalDragon)
         val role = CompanionRole.entries.single { it.id == if (originalDragon) "dragon" else id }
-        val move = if (originalDragon) PetMove.fly else PetMove.wave
+        val move = if (originalDragon || InstrumentationRegistry.getArguments().getString("move") == "fly") PetMove.fly else PetMove.wave
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
         val vm = app.voiceViewModel
@@ -42,9 +42,13 @@ class MotionSmokeTest {
             // Wait for this process's actual model load, not just the selected role.
             if (originalDragon) {
                 assertFalse("Build with -PoriginalDragon=true", "dragon-portrait.glb" in app.assets.list("").orEmpty())
-                send(Event.PlayMoves(listOf(move), loop = true))
             }
-            val marker = if (originalDragon) "Playing fly (42 clips)" else "Loaded $id-portrait.glb"
+            send(Event.PlayMoves(listOf(move), loop = true))
+            val marker = "Playing ${move.name} (" + when (id) {
+                "originalDragon" -> 42
+                "dragon" -> 34
+                else -> 33
+            } + " clips)"
             val deadline = android.os.SystemClock.elapsedRealtime() + 90000
             while (true) {
                 val log = ProcessBuilder("logcat", "-d", "--pid=${android.os.Process.myPid()}",
@@ -55,7 +59,6 @@ class MotionSmokeTest {
                 assertTrue("No portrait load for $id", android.os.SystemClock.elapsedRealtime() < deadline)
                 Thread.sleep(1000)
             }
-            if (!originalDragon) send(Event.PlayMoves(listOf(move), loop = true))
             Thread.sleep(1000)
             assertEquals(role, vm.uiState.value.role)
             assertEquals(move, vm.uiState.value.preview?.move)

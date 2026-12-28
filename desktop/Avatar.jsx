@@ -81,7 +81,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
       const portrait=Boolean(g.parser.json.asset.extras?.source)
       const stationary=!g.animations.length
       setStill(stationary)
-      onPortrait?.(portrait)
+      onPortrait?.(portrait ? (stationary ? "static" : "animated") : false)
       model.rotation.y=portrait?0:stationary?Math.PI*50/180:-0.29
       const box=new THREE.Box3().setFromObject(model,true)
       const size=box.getSize(new THREE.Vector3())

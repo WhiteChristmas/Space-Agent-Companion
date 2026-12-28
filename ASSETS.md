@@ -4,12 +4,12 @@
 | --- | --- |
 | `whale.glb`、`dragon.glb` | 本仓库程序化生成的原版角色，复用动作和口型。可从源码重新生成。 |
 | `naiwa.glb`、`naiwa-gaga.wav` | 现有奶蛙模型和合成口头禅。沿用原有来源和限制，见 [README](README.md)。 |
-| `*-portrait.glb` | 用户本机可选形象。大肥鱼有独立骨骼和口型层，白龙娘为静态。禁止提交到本仓库，也不要公开带这些文件的安装包、构建目录和截图。 |
+| `*-portrait.glb` | 用户本机可选形象。大肥鱼和白龙娘各有独立骨骼和口型层。禁止提交到本仓库，也不要公开带这些文件的安装包、构建目录和截图。 |
 | 本地参考音频、模型权重、录音与语音样本 | 保存在被 Git 忽略的本地目录。仅使用有权使用的文件。 |
 
 ## 原版龙娘骨骼预览
 
-原版青绿龙娘使用 26 个关节，41 段身体动作和独立口型层。以下构建开关只切换龙娘资源，不影响其他角色，不删除本地文件。普通构建仍优先使用可选的静态白龙娘。
+原版青绿龙娘使用 26 个关节，41 段身体动作和独立口型层。以下构建开关只切换龙娘资源，不影响其他角色，不删除本地文件。普通构建仍优先使用可选的白龙娘。
 
 ```powershell
 uv run --project bridge python tools/animate_naiwa.py dragon
@@ -30,11 +30,11 @@ powershell -ExecutionPolicy Bypass -File desktop/build.ps1 -OriginalDragon
 
 本次未发现额外的本地肖像、参考音频、配置和数据库文件。检查覆盖 APK 资源、常见敏感文件名和桌面运行文件清单，不分析任意编译代码内嵌的数据。桌面构建缓存 `sdk/`、`sdk.zip` 和编译输入 `Version.cs` 不属于运行文件。不要直接分发整个构建目录。检查通过不能证明已取得再分发许可。公开发布前仍需核实奶蛙素材、示例资源 `box.usdz` 及第三方依赖的使用条件。个人肖像和参考音频继续只留本机。
 
-## 静态形象署名
+## 本地形象署名
 
 - DeepSeek 鲸鱼女仆。原型来自[上善无形](https://space.bilibili.com/4456176)，女仆装及 DeepSeek 设计来自 [ZipZipPipe](https://www.pixiv.net/users/18604994)。[原作视频](https://www.bilibili.com/video/BV1tE9XBbErS/?t=5)。模型馆按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 分享，保留署名、非商业、相同方式共享和修改标记。
 - GPT 白龙娘。设计来自 ZipZipPipe 的[《AI 娘化》](https://www.pixiv.net/artworks/148186519)与[原作视频](https://www.bilibili.com/video/BV1tE9XBbErS/?t=23)。按模型馆说明限署名、非商业展示，未确认独立模型再分发许可。
-- 3D 改编来自 [AI Girls 3D v1.0.0](https://github.com/dora2114/ai-girls-3d/releases/tag/v1.0.0)，由 Tripo 辅助生成。参见[上游署名与条件](https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md)。本地处理做几何减面、法线和朝向调整，保留原贴图与生成器标记。结合用户提供的大肥鱼全身参考加入骨骼蒙皮与动作，形象改作沿用 CC BY-NC-SA 4.0。无官方合作关系。
+- 3D 改编来自 [AI Girls 3D v1.0.0](https://github.com/dora2114/ai-girls-3d/releases/tag/v1.0.0)，由 Tripo 辅助生成。参见[上游署名与条件](https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md)。本地处理做几何减面、法线和朝向调整，保留原贴图与生成器标记。大肥鱼结合用户提供的全身参考加入蒙皮与动作，改作沿用 CC BY-NC-SA 4.0。白龙娘依据用户提供的 GLB 添加骨骼、蒙皮、动作与头显遮蔽，沿用上游展示条件。无官方合作关系。
 
 ## 本地准备
 
@@ -50,6 +50,8 @@ git check-ignore app/src/main/assets/whale-portrait.glb app/src/main/assets/drag
 
 头显版每个模型上限 12 万三角形。仅构建头显版时可跳过第二次生成和双端检查。桌面版上限 32 万三角形，输出到 `build/portraits/`。双端检查核对文件摘要、贴图、索引、法线、动画和头显版面部采样区顶点数。采样区仅适用于上述固定版本，无法代替目视验收。
 
-白龙娘的头显版在生成时从 48 个方向计算环境遮蔽，结果存入顶点颜色 `COLOR_0`，仅影响漫反射。面部遮蔽强度平滑减弱，避免刘海下方过暗。计算依赖固定模型的尺寸、朝向与静态姿势，替换模型或加入骨骼后须重新检查。公开仓库可用 `node --test tools/portrait_shading.test.mjs` 在合成几何体上检查遮蔽，无需下载角色。
+白龙娘由 tools/dragon_rig.mjs 生成 15 个关节、33 段身体动作和独立 jawLevel 口型层。两个精度版本使用同一套动作，分别按网格连接关系计算权重。两端重新生成并重建后生效。旧版无动画文件仍可静态显示。
+
+白龙娘的头显版在生成时从 48 个方向计算环境遮蔽，结果存入顶点颜色 `COLOR_0`，仅影响漫反射。面部遮蔽强度平滑减弱，避免刘海下方过暗。遮蔽颜色跟随顶点移动，不会随动作重算。模型更换后要重新检查。公开仓库可用 `node --test tools/portrait_shading.test.mjs` 在合成几何体上检查遮蔽，无需下载角色。
 
 随后按[开发手册](DEVELOPMENT.md)重建两端。桌面打包按角色核对两份文件的 SHA-256，配对失败则使用头显版，缺少本地形象时使用原版。VR 在加载失败时回退到原版。准备公共构建时使用干净检出并核对资源，不要从个人工作区直接发布。

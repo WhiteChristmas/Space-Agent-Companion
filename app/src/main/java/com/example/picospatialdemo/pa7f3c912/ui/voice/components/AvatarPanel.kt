@@ -289,7 +289,8 @@ private fun MascotModelViewport(
     modifier: Modifier = Modifier,
 ) {
     val isPortrait = avatar.endsWith("-portrait.glb")
-    val isRig = avatar == "whale-portrait.glb" || avatar.startsWith("naiwa-animated") || avatar in setOf("whale.glb", "dragon.glb")
+    var portraitAnimated by remember(avatar) { mutableStateOf(false) }
+    val isRig = portraitAnimated || avatar.startsWith("naiwa-animated") || avatar in setOf("whale.glb", "dragon.glb")
     val act = petAct(state.mood, state.liveSubtitle, clip)
     var pose by remember(avatar) { mutableStateOf(Pose()) }
     LaunchedEffect(act, avatar) {
@@ -361,10 +362,11 @@ private fun MascotModelViewport(
                         Model(model = modelState.model)
                         LaunchedEffect(modelState.model) {
                             if (isPortrait) android.util.Log.i("PortraitPreview", "Loaded $avatar")
-                            val clips = if (isRig) runCatching {
+                            val clips = if (isRig || isPortrait) runCatching {
                                 modelState.model.animationPlayer?.getAnimationResources()
                                     ?.map { it.getName() }?.toSet().orEmpty()
                             }.getOrDefault(emptySet()) else emptySet()
+                            portraitAnimated = isPortrait && "idle" in clips
                             onMotion(availableGestures(clips))
                         }
                         if (isRig) {

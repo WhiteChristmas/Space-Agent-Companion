@@ -31,7 +31,7 @@ internal fun MotionPanel(state: VoiceUiState, send: (Event) -> Unit, modifier: M
         val portrait = remember(state.role) { "${state.role.id}-portrait.glb" in assets.list("").orEmpty() }
         val description = when {
             portrait && state.role == CompanionRole.WHALE -> "自动动作 · 上善无形 / ZipZipPipe / AI Girls 3D"
-            portrait -> "静态 · ZipZipPipe / AI Girls 3D"
+            portrait -> "设计 ZipZipPipe · 3D 改编 AI Girls 3D"
             else -> "动作会随对话、心情和任务进度自动变化。"
         }
         Text(description, style = PicoTheme.typography.bodySmall,
