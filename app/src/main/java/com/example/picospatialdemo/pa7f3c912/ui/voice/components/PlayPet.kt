@@ -1,6 +1,7 @@
 package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 
 import android.util.Log
+import com.example.picospatialdemo.pa7f3c912.BuildConfig
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
@@ -93,17 +94,24 @@ internal fun PlayPet(model: LoadedModel, act: Act, action: String?, step: Long, 
             )) ?: return@LaunchedEffect
             try {
                 layer.pause()
-                var last = 0L
-                var level = 0f
+                val motion = JawMotion()
+                var started = false
+                var settled = false
                 while (true) {
                     val now = withFrameNanos { it }
-                    if (now - last < 28_000_000L) continue
-                    last = now
-                    val target = speechLevel()
-                    level += (target - level) * if (target > level) .82f else .47f
+                    val level = motion.sample(now, speechLevel()) ?: continue
                     layer.setTime(level)
+                    if (BuildConfig.DEBUG && !started && level > 0f) {
+                        started = true
+                        Log.i("NaiwaRig", "Jaw layer active")
+                    } else if (BuildConfig.DEBUG && started && !settled && level == 0f) {
+                        settled = true
+                        Log.i("NaiwaRig", "Jaw layer at rest")
+                    }
                 }
             } finally {
+                // Release on the closed pose even if barge-in cancels the frame loop.
+                runCatching { layer.setTime(0f) }
                 layer.close()
             }
         } catch (cancel: CancellationException) {

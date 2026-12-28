@@ -128,6 +128,24 @@ CosyVoice 需 NVIDIA 环境及本地权重。先配置识别模型，再用 `uv 
 
 原版角色可用 `uv run --project bridge python tools/animate_naiwa.py whale` 和同命令的 `dragon` 参数重建。非公开人物资源见[资源说明](ASSETS.md)。本地验收使用头显同名角色，在桌面逐个切换，放大检查脸部、衣摆和袜子有无错色，观察待机与挥手时袖口、手指和头发是否拉伸。对静态模型只检查画面、字幕和角色回应。检查完记录是否在真机验证过。
 
+### 模拟器口型与打断
+
+在独立模拟器安装包含本地动画模型的 Debug APK 和测试 APK。确认本机端口 18765 空闲，在仓库根目录第一个终端执行 `uv run --project bridge python tools/motion_fixture.py`。它发送合成音频、停顿和打断事件，声明关闭音频输入，不调用模型服务。另一个终端执行以下命令，设备序列号按实际模拟器修改。
+
+```powershell
+$device = "emulator-5554"
+$pkg = "com.example.picospatialdemo.pa7f3c912"
+adb -s $device reverse --no-rebind tcp:18765 tcp:18765
+if ($LASTEXITCODE) { throw "无法建立测试端口映射" }
+try {
+    adb -s $device shell am instrument -w -e class "$pkg.MotionSmokeTest#portraitPreview" -e portrait dragon -e fixture yes "$pkg.test/androidx.test.runner.AndroidJUnitRunner"
+} finally {
+    adb -s $device reverse --remove tcp:18765
+}
+```
+
+查看结果是否显示 `OK (1 test)`。测试核对播放器接收非零口型、停顿回零及打断后切回聆听。它无法测量显示与声音之间的实际时间差，也不能证明嘴唇的变形幅度自然。更换角色后需重新启动一次性测试服务。
+
 ### 头显播放计时
 
 头显收到 `audio_turn` 时开始计时。同一连接、同一 `turn_id` 最多发一次 `playback_ack`。当 `source=audio_track` 时，以下三个值都是相对轮次标记的累计毫秒数。

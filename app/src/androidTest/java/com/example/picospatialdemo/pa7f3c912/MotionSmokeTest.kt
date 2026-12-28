@@ -36,6 +36,13 @@ class MotionSmokeTest {
         val vm = app.voiceViewModel
         val original = vm.uiState.value
         fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }
+        fun rigLog(): String {
+            val log = ProcessBuilder("logcat", "-d", "--pid=${android.os.Process.myPid()}",
+                "-s", "NaiwaRig:D").start()
+            val result = log.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(0, log.waitFor())
+            return result
+        }
         try {
             send(Event.ChangeRole(role))
             app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -50,18 +57,44 @@ class MotionSmokeTest {
                 else -> 33
             } + " clips)"
             val deadline = android.os.SystemClock.elapsedRealtime() + 90000
-            while (true) {
-                val log = ProcessBuilder("logcat", "-d", "--pid=${android.os.Process.myPid()}",
-                    "-s", "PortraitPreview:I", "NaiwaRig:I").start()
-                val loaded = log.inputStream.bufferedReader().use { marker in it.readText() }
-                log.waitFor()
-                if (loaded) break
+            while (marker !in rigLog()) {
                 assertTrue("No portrait load for $id", android.os.SystemClock.elapsedRealtime() < deadline)
                 Thread.sleep(1000)
             }
             Thread.sleep(1000)
             assertEquals(role, vm.uiState.value.role)
             assertEquals(move, vm.uiState.value.preview?.move)
+            if (InstrumentationRegistry.getArguments().getString("fixture") == "yes") {
+                send(Event.StopMoves)
+                try {
+                    send(Event.ServerAddressChanged("127.0.0.1:18765"))
+                    send(Event.ConnectClicked)
+                    var peak = 0f
+                    var pauses = 0
+                    var audible = false
+                    repeat(240) {
+                        Thread.sleep(25)
+                        val level = vm.speechLevel()
+                        peak = maxOf(peak, level)
+                        if (level > .1f) audible = true
+                        if (audible && level == 0f) {
+                            audible = false
+                            pauses++
+                        }
+                    }
+                    assertTrue("No speech bursts, peak=$peak", peak > .1f && pauses >= 2)
+                    assertEquals(0f, vm.speechLevel(), 0f)
+                    val events = rigLog().substringAfterLast(marker)
+                    assertTrue("Jaw layer did not start", "Jaw layer active" in events)
+                    assertTrue("Jaw did not settle during a pause", "Jaw layer at rest" in events)
+                    assertFalse("Layer fell back", "Using authored mouth motion" in events)
+                    assertTrue("No listening pose after interrupt", "Playing listen (" in events)
+                } finally {
+                    send(Event.DisconnectClicked)
+                    send(Event.ServerAddressChanged(original.serverAddress))
+                }
+                return
+            }
             android.util.Log.i("PortraitPreview", "Capture $id")
             Thread.sleep(12000)
         } finally {
