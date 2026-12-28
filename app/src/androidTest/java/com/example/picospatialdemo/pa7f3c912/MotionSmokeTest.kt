@@ -27,8 +27,10 @@ class MotionSmokeTest {
     /** Offline scene for spatial screenshots. Role changes here bypass preference writes. */
     @Test fun portraitPreview() {
         val id = InstrumentationRegistry.getArguments().getString("portrait")
-        org.junit.Assume.assumeTrue(id == "whale" || id == "dragon")
-        val role = CompanionRole.entries.single { it.id == id }
+        val originalDragon = id == "originalDragon"
+        org.junit.Assume.assumeTrue(id == "whale" || id == "dragon" || originalDragon)
+        val role = CompanionRole.entries.single { it.id == if (originalDragon) "dragon" else id }
+        val move = if (originalDragon) PetMove.fly else PetMove.wave
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
         val vm = app.voiceViewModel
@@ -38,21 +40,25 @@ class MotionSmokeTest {
             send(Event.ChangeRole(role))
             app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             // Wait for this process's actual model load, not just the selected role.
-            val marker = "Loaded $id-portrait.glb"
+            if (originalDragon) {
+                assertFalse("Build with -PoriginalDragon=true", "dragon-portrait.glb" in app.assets.list("").orEmpty())
+                send(Event.PlayMoves(listOf(move), loop = true))
+            }
+            val marker = if (originalDragon) "Playing fly (42 clips)" else "Loaded $id-portrait.glb"
             val deadline = android.os.SystemClock.elapsedRealtime() + 90000
             while (true) {
                 val log = ProcessBuilder("logcat", "-d", "--pid=${android.os.Process.myPid()}",
-                    "-s", "PortraitPreview:I").start()
+                    "-s", "PortraitPreview:I", "NaiwaRig:I").start()
                 val loaded = log.inputStream.bufferedReader().use { marker in it.readText() }
                 log.waitFor()
                 if (loaded) break
                 assertTrue("No portrait load for $id", android.os.SystemClock.elapsedRealtime() < deadline)
                 Thread.sleep(1000)
             }
-            send(Event.PlayMoves(listOf(PetMove.wave), loop = true))
+            if (!originalDragon) send(Event.PlayMoves(listOf(move), loop = true))
             Thread.sleep(1000)
             assertEquals(role, vm.uiState.value.role)
-            assertEquals(PetMove.wave, vm.uiState.value.preview?.move)
+            assertEquals(move, vm.uiState.value.preview?.move)
             android.util.Log.i("PortraitPreview", "Capture $id")
             Thread.sleep(12000)
         } finally {

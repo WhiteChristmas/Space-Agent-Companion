@@ -7,6 +7,18 @@
 | `*-portrait.glb` | 用户本机可选形象。大肥鱼有独立骨骼和口型层，白龙娘为静态。禁止提交到本仓库，也不要公开带这些文件的安装包、构建目录和截图。 |
 | 本地参考音频、模型权重、录音与语音样本 | 保存在被 Git 忽略的本地目录。仅使用有权使用的文件。 |
 
+## 原版龙娘骨骼预览
+
+原版青绿龙娘使用 26 个关节，41 段身体动作和独立口型层。以下构建开关只切换龙娘资源，不影响其他角色，不删除本地文件。普通构建仍优先使用可选的静态白龙娘。
+
+```powershell
+uv run --project bridge python tools/animate_naiwa.py dragon
+.\gradlew.bat -PoriginalDragon=true assembleDebug assembleDebugAndroidTest
+powershell -ExecutionPolicy Bypass -File desktop/build.ps1 -OriginalDragon
+```
+
+在[模拟器验收命令](TASKS.md#portrait-qa)中使用 `-e portrait originalDragon` 检查展翅动画。执行 `node --test tools/project.test.mjs` 可检查两臂、手、发束、翼、尾部的绑定和新增关节的循环轨道。
+
 ## 干净构建核对
 
 按[开发手册](DEVELOPMENT.md)在干净检出中完成两端构建，再运行[打包检查](tools/check_build_outputs.py)。本次调试构建核对结果如下。

@@ -1,3 +1,4 @@
+param([switch]$OriginalDragon)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -18,6 +19,10 @@ npm.cmd run build
 if ($LASTEXITCODE) { throw 'UI build failed' }
 Copy-Item index.html build/ui
 foreach ($role in "whale","dragon") {
+    if ($OriginalDragon -and $role -eq "dragon") {
+        Copy-Item "../app/src/main/assets/dragon.glb" "build/ui/dragon.glb"
+        continue
+    }
     $portrait = "../app/src/main/assets/$role-portrait.glb"
     $model = if (Test-Path $portrait) { $portrait } else { "../app/src/main/assets/$role.glb" }
     $detail = "../build/portraits/$role-desktop.glb"

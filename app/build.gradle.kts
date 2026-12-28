@@ -40,7 +40,8 @@ android {
         buildConfig = true
     }
     androidResources {
-        ignoreAssetsPattern = "gemini_avatar.glb:gemini_avatar.usdz"
+        ignoreAssetsPattern = "gemini_avatar.glb:gemini_avatar.usdz" +
+            if (providers.gradleProperty("originalDragon").orNull == "true") ":dragon-portrait.glb" else ""
         noCompress += listOf(".glb", ".usdz")
     }
 }

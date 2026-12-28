@@ -25,9 +25,20 @@ def shapes(character):
     yield bead("jaw.",0,4.00,1.13, .124,.028,.038, ink)
     for side,s in (("L",-1),("R",1)):
         arm,leg = "arm."+side,"leg."+side
-        yield bead(arm,1.03*s,2.78,.26,.34,.74,.37,main,.35*s)
-        yield bead(arm,1.23*s,2.33,.34,.34,.17,.37,light,.35*s)
-        yield bead(arm,1.31*s,2.10,.38,.25,.30,.28,peach)
+        if whale:
+            yield bead(arm,1.03*s,2.78,.26,.34,.74,.37,main,.35*s)
+            yield bead(arm,1.23*s,2.33,.34,.34,.17,.37,light,.35*s)
+            yield bead(arm,1.31*s,2.10,.38,.25,.30,.28,peach)
+        else:
+            # The arm solver rotates each segment from local +Y at the shoulder.
+            from naiwa_limbs import SHOULDER, UPPER, LOWER, capsule
+            x,y,z = SHOULDER * [s,1,1]
+            for part,length,r0,r1 in (("arm",UPPER,.275,.215),("elbow",LOWER-.12,.225,.18)):
+                vertices,faces = capsule(length,r0,r1)
+                yield part+"."+side, (vertices+[x,y,z],faces,main)
+            yield bead("elbow."+side,x,y+LOWER-.16,z,.24,.12,.24,light)
+            yield bead("hand."+side,x,y+.12,z,.205,.28,.19,peach)
+            yield bead("hand."+side,x-.16*s,y+.08,z+.08,.10,.15,.10,peach)
         yield bead(leg,.48*s,1.02,0,.33,.69,.36,ink)
         yield bead(leg,.48*s,.56,0,.36,.16,.39,light)
         yield bead("foot."+side,.5*s,.28,.12,.45,.29,.59,main)
@@ -53,13 +64,15 @@ def shapes(character):
                 yield bead(body,s*(.84-.09*k),1.86,.48+.07*k,.047,.047,.045,light)
         else:
             # Curved, gold-tipped horns, long twin locks and folded wings.
-            yield bead(head,.99*s,3.34,-.51,.39,1.35,.53,hair,.15*s)
+            yield bead("lock."+side,.99*s,3.34,-.51,.39,1.35,.53,hair,.15*s)
             yield bead(head,.91*s,5.28,0,.24,.54,.27,main,-.46*s)
             yield bead(head,1.09*s,5.68,.01,.159,.31,.174,gold,.12*s)
             yield bead(head,1.18*s,4.40,.28,.42,.15,.18,peach,.44*s)
+            wing = "wing."+side
             for k in range(3):
-                yield bead(body,s*(1.21-.08*k),2.9-.25*k,-.59,.22,.82-.09*k,.24,
-                           light if k==1 else main,-.8*s)
+                yield bead(wing,s*(1.54-.11*k),3.02-.335*k,-.83,.30,1.24-.15*k,.19,
+                           light if k==1 else main,-(.9+.24*k)*s)
+            yield bead(wing,2.48*s,3.77,-.83,.125,.23,.13,gold,-.9*s)
             yield bead(head,.13*s,5.1,1.08,.053,.20,.055,gold,-.72*s)
     if whale:
         # Curved ahoge above the hood plus rear whale tail with a split fluke.
@@ -71,6 +84,6 @@ def shapes(character):
         yield bead(body,1.42,2.24,-.74,.14,.30,.18,light,.42)
     else:
         yield bead(head,0,4.96,1.143,.11,.16,.066,mint)
-        yield bead(body,.97,1.39,-.69,.98,.23,.27,main,.21)
-        yield bead(body,1.80,1.83,-.69,.21,.51,.23,main,-.3)
-        yield bead(body,1.96,2.26,-.69,.19,.29,.20,gold,-.5)
+        yield bead("tail.",.97,1.39,-.69,.98,.23,.27,main,.21)
+        yield bead("tip.",1.80,1.83,-.69,.21,.51,.23,main,-.3)
+        yield bead("tip.",1.96,2.26,-.69,.19,.29,.20,gold,-.5)

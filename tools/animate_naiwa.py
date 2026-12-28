@@ -86,6 +86,12 @@ for side, sign in (("L", -1), ("R", 1)):
     bone("foot"+side, "leg"+side, .65*sign, .31, 0)
     bone("eye"+side, "head", .255*sign, 4.32 if character else 4.75, .62)
     bone("pupil"+side, "eye"+side, .29*sign, 4.76, .68)
+    if character == "dragon":
+        bone("wing"+side, "chest", .70*sign, 2.40, -.56)
+        bone("lock"+side, "head", .86*sign, 4.33, -.51)
+if character == "dragon":
+    bone("tail", "hips", .22, 1.23, -.69)
+    bone("tip", "tail", 1.73, 1.56, -.69)
 
 
 def smooth(x, lo, hi):
@@ -392,6 +398,20 @@ def pose(name, t, seconds):
         for part,origin,pitch,yaw,roll in arms(name,p,sign,bounce):
             move(part+side, *(origin-pivots[part+side]))
             rot(part+side, pitch, yaw, roll)
+    if character == "dragon":
+        # Delayed follow-through returns to rest at both ends of every clip.
+        energy = {"sleep":.2, "idle":.65, "think":.55, "listen":.6,
+                  "fly":2, "jump":1.7, "dance":1.5, "cheer":1.6}.get(name, 1)
+        beats = max(1, round(seconds * (2 if name == "fly" else .65)))
+        phase = 2*np.pi*p*beats
+        envelope = np.sin(np.pi*p)**2
+        spread = energy * (.5 - .5*np.cos(phase))
+        lag = energy * envelope * np.sin(phase - .55)
+        for side,sign in (("L",-1),("R",1)):
+            rot("wing"+side, -5*spread, sign*14*spread, -sign*17*spread)
+            rot("lock"+side, 4*lag, 0, 3*lag + sign*2*spread)
+        rot("tail", 0, 10*spread, 4*energy*sin(beats))
+        rot("tip", 0, 9*lag, 12*lag - 4*spread)
     # Keep supporting feet planted during hip sway, anticipation and landing.
     # The thigh weights fade into the pelvis, so only the soft upper leg stretches.
     hip_key = ("hips", "translation")

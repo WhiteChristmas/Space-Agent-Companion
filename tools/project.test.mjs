@@ -38,6 +38,40 @@ test("private assets, configuration and generated packages stay out of Git",()=>
   assert.deepEqual(files.filter(f=>privatePath.test(f)),[])
 })
 
+test("original dragon wings, locks and tail are skinned and loop in all body clips",()=>{
+  const buf=readFileSync(resolve(root,"app/src/main/assets/dragon.glb"))
+  const end=20+buf.readUInt32LE(12)
+  const doc=JSON.parse(buf.toString("utf8",20,end))
+  const attr=doc.meshes[0].primitives[0].attributes
+  function values(id,Type){
+    const a=doc.accessors[id],view=doc.bufferViews[a.bufferView]
+    assert.equal(a.type,"VEC4")
+    assert.equal(a.componentType,Type===Float32Array?5126:5123)
+    return new Type(buf.buffer,buf.byteOffset+end+8+(view.byteOffset||0)+(a.byteOffset||0),a.count*4)
+  }
+  const joints=values(attr.JOINTS_0,Uint16Array),weights=values(attr.WEIGHTS_0,Float32Array)
+  for(const part of ["armL","armR","elbowL","elbowR","handL","handR"]){
+    const joint=doc.skins[0].joints.findIndex(i=>doc.nodes[i].name===part)
+    assert.ok(joint>=0 && joints.some((j,i)=>j===joint && weights[i]>0),part)
+  }
+  const bones=["wingL","wingR","lockL","lockR","tail","tip"]
+  const actions=doc.animations.filter(a=>a.name!=="jawLevel")
+  assert.equal(actions.length,41)
+  for(const name of bones){
+    const node=doc.nodes.findIndex(n=>n.name===name)
+    const joint=doc.skins[0].joints.indexOf(node)
+    assert.ok(joint>=0 && joints.some((j,i)=>j===joint && weights[i]>0),name)
+    for(const a of actions){
+      const track=a.channels.find(c=>c.target.node===node && c.target.path==="rotation")
+      assert.ok(track,a.name+" "+name)
+      const q=values(a.samplers[track.sampler].output,Float32Array)
+      assert.ok(q.some((x,i)=>i%4!==3 && Math.abs(x)>.001),a.name+" "+name)
+      for(let i=0;i<4;i++)assert.ok(Math.abs(q[i]-q[q.length-4+i])<1e-5)
+      for(let i=0;i<q.length;i+=4)assert.ok(Math.abs(Math.hypot(...q.subarray(i,i+4))-1)<1e-5)
+    }
+  }
+})
+
 for(const role of ["whale","dragon"]){
   test(role+" original or optional local model has valid animation and texture data",()=>{
     const base=resolve(root,"app/src/main/assets",role)
