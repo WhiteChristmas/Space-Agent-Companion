@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,7 +85,13 @@ internal object StagePositionStore {
 
 @Composable
 internal fun Modifier.stageInteraction(
-    label: String, canTap: Boolean, canReact: Boolean, allowHover: Boolean, onTap: () -> Unit, onReact: (PetMove) -> Unit,
+    label: String,
+    canTap: Boolean,
+    canReact: Boolean,
+    allowHover: Boolean,
+    onTap: () -> Unit,
+    onReact: (PetMove) -> Unit,
+    onGaze: (GazeTarget) -> Unit = {},
 ): Modifier {
     val context = LocalContext.current
     val scale = LocalDensity.current.density
@@ -92,6 +99,7 @@ internal fun Modifier.stageInteraction(
     val hovered by hover.collectIsHoveredAsState()
     val react by rememberUpdatedState(onReact)
     val ready by rememberUpdatedState(canReact)
+    val gaze by rememberUpdatedState(onGaze)
     val resetSeq by StagePositionStore.resetSeq.collectAsState()
     var position by remember { mutableStateOf(StagePositionStore.load(context)) }
     var dragging by remember { mutableStateOf(false) }
@@ -112,6 +120,25 @@ internal fun Modifier.stageInteraction(
             position = position.clamp(it.width / scale, it.height / scale)
         }
         .hoverable(hover)
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    when (event.type) {
+                        PointerEventType.Enter, PointerEventType.Move -> {
+                            val pos = event.changes.firstOrNull()?.position
+                            if (pos != null && size.width > 0 && size.height > 0) {
+                                val nx = ((pos.x / size.width) * 2f - 1f).coerceIn(-1f, 1f)
+                                val ny = (1f - (pos.y / size.height) * 2f).coerceIn(-1f, 1f)
+                                gaze(GazeTarget(nx, ny, active = true))
+                            }
+                        }
+                        PointerEventType.Exit -> gaze(GazeTarget())
+                        else -> Unit
+                    }
+                }
+            }
+        }
         .pointerInput(context) {
             try {
                 detectSpatialDragGesture(

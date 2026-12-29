@@ -197,7 +197,7 @@ class VoiceViewModelTest {
             val bytes = java.io.File("src/main/assets/${role.id}.glb").readBytes()
             val length = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(12)
             val header = String(bytes, 20, length)
-            for (clip in listOf("idle", "wave", "talk", "jawLevel")) assertTrue(header.contains("\"name\":\"$clip\""))
+            for (clip in listOf("idle", "wave", "talk", "jawLevel", "blinkLevel", "gazeLevel")) assertTrue(header.contains("\"name\":\"$clip\""))
         }
     }
 
@@ -531,7 +531,7 @@ class VoiceViewModelTest {
         viewModel.reportMotion("whale", setOf("dance"))
         assertTrue(fakeRepo.clips.isEmpty())
         val loaded = com.example.picospatialdemo.pa7f3c912.ui.voice.components.availableGestures(
-            setOf("idle", "nod", "wave", "jawLevel", "decor"),
+            setOf("idle", "nod", "wave", "jawLevel", "blinkLevel", "gazeLevel", "decor"),
         )
         viewModel.reportMotion("dragon", loaded)
         assertEquals(setOf("nod", "wave"), fakeRepo.clips)

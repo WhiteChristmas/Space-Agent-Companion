@@ -55,7 +55,8 @@ test("original dragon wings, locks and tail are skinned and loop in all body cli
     assert.ok(joint>=0 && joints.some((j,i)=>j===joint && weights[i]>0),part)
   }
   const bones=["wingL","wingR","lockL","lockR","tail","tip"]
-  const actions=doc.animations.filter(a=>a.name!=="jawLevel")
+  const controls=new Set(["jawLevel","blinkLevel","gazeLevel"])
+  const actions=doc.animations.filter(a=>!controls.has(a.name))
   assert.equal(actions.length,41)
   for(const name of bones){
     const node=doc.nodes.findIndex(n=>n.name===name)
@@ -90,6 +91,19 @@ for(const role of ["whale","dragon"]){
     }
     const animations=new Set(doc.animations.map(a=>a.name))
     for(const name of ["idle","talk","listen","think","wave","jawLevel"])assert.ok(animations.has(name),name)
+    if(!local){
+      for(const [clipName,nodes,path] of [
+        ["blinkLevel",["eyeL","eyeR"],"scale"],
+        ["gazeLevel",["pupilL","pupilR"],"translation"],
+      ]){
+        const clip=doc.animations.find(a=>a.name===clipName)
+        assert.ok(clip,role+" "+clipName)
+        for(const nodeName of nodes){
+          const target=clip.channels.find(c=>doc.nodes[c.target.node]?.name===nodeName&&c.target.path===path)
+          assert.ok(target,role+" "+clipName+" "+nodeName+" "+path)
+        }
+      }
+    }
     const weights=doc.accessors[prim.attributes.WEIGHTS_0]
     const view=doc.bufferViews[weights.bufferView]
     const offset=end+8+(view.byteOffset||0)+(weights.byteOffset||0)

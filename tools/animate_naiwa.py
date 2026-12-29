@@ -85,7 +85,7 @@ for side, sign in (("L", -1), ("R", 1)):
     bone("leg"+side, "hips", .57*sign, 1.47, 0)
     bone("foot"+side, "leg"+side, .65*sign, .31, 0)
     bone("eye"+side, "head", .255*sign, 4.32 if character else 4.75, .62)
-    bone("pupil"+side, "eye"+side, .29*sign, 4.76, .68)
+    bone("pupil"+side, "eye"+side, .29*sign, 4.32 if character else 4.76, .68)
     if character == "dragon":
         bone("wing"+side, "chest", .70*sign, 2.40, -.56)
         bone("lock"+side, "head", .86*sign, 4.33, -.51)
@@ -483,6 +483,25 @@ for path, neutral, opened in (("translation", base, base + [0, -.012, .014]),
     mouth["channels"].append(dict(sampler=len(mouth["samplers"]), target=dict(node=jaw, path=path)))
     mouth["samplers"].append(dict(input=time_id, output=out, interpolation="LINEAR"))
 g["animations"].append(mouth)
+
+# Paused on blendLayer 2, sampled at t = blink closure (0 open .. 1 shut).
+blink_time = add([0, 1, 1.1], "SCALAR", bounds=True)
+blink_clip = dict(name="blinkLevel", channels=[], samplers=[])
+for side in ("L", "R"):
+    out = add([[1, 1, 1], [1, 0.06, 1], [1, 1, 1]], "VEC3")
+    blink_clip["channels"].append(dict(sampler=len(blink_clip["samplers"]), target=dict(node=index["eye"+side], path="scale")))
+    blink_clip["samplers"].append(dict(input=blink_time, output=out, interpolation="LINEAR"))
+g["animations"].append(blink_clip)
+
+# Paused on blendLayer 3, sampled at t = horizontal gaze (0 left, 0.5 center, 1 right).
+gaze_time = add([0, 0.5, 1, 1.1], "SCALAR", bounds=True)
+gaze_clip = dict(name="gazeLevel", channels=[], samplers=[])
+for side, sign in (("L", -1), ("R", 1)):
+    pbase = np.array(nodes[index["pupil"+side]]["translation"])
+    out = add([pbase + [-0.028, 0, 0.008 * sign], pbase, pbase + [0.028, 0, -0.008 * sign], pbase], "VEC3")
+    gaze_clip["channels"].append(dict(sampler=len(gaze_clip["samplers"]), target=dict(node=index["pupil"+side], path="translation")))
+    gaze_clip["samplers"].append(dict(input=gaze_time, output=out, interpolation="LINEAR"))
+g["animations"].append(gaze_clip)
 
 def combine():
     arrays = {k: [] for k in ("POSITION","NORMAL","COLOR_0","JOINTS_0","WEIGHTS_0")}

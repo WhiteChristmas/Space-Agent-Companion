@@ -43,12 +43,14 @@ def shapes(character):
         yield bead(leg,.48*s,.56,0,.36,.16,.39,light)
         yield bead("foot."+side,.5*s,.28,.12,.45,.29,.59,main)
         yield bead("foot."+side,.5*s,.14,.14,.46,.14,.6,milk)
-        # Eye details share the eyelid transform for synchronized blinks.
+        # Eye details share the eyelid transform for synchronized blinks, while
+        # iris and catchlights ride the child pupil bone for gaze linkage.
         eye="eye."+side
+        pupil="pupil."+side
         yield bead(eye,.43*s,4.32,1.075,.177,.263,.085,ink)
-        yield bead(eye,.43*s,4.235,1.134,.122,.14,.034,light)
-        yield bead(eye,.43*s-.046,4.416,1.155,.063,.072,.028,milk)
-        yield bead(eye,.48*s,4.21,1.165,.027,.031,.012,milk)
+        yield bead(pupil,.43*s,4.235,1.134,.122,.14,.034,light)
+        yield bead(pupil,.43*s-.046,4.416,1.155,.063,.072,.028,milk)
+        yield bead(pupil,.48*s,4.21,1.165,.027,.031,.012,milk)
         yield bead(head,.698*s,4.05,.947,.155,.065,.045,pink)
         yield bead(head,.92*s,4.30,.65,.24,.72,.33,hair,-.15*s)
         yield bead(head,.50*s,4.93,.934,.56,.28,.203,hair,-.47*s)

@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -284,8 +285,31 @@ private fun MascotModelViewport(
     var portraitAnimated by remember(avatar) { mutableStateOf(false) }
     val isRig = portraitAnimated || avatar.startsWith("naiwa-animated") || avatar in setOf("whale.glb", "dragon.glb")
     val act = petAct(state.mood, state.liveSubtitle, clip)
+    val activeAction = state.preview?.move?.name ?: state.action
     val display = rememberMotionDisplay()
     var pose by remember(avatar) { mutableStateOf(Pose()) }
+    var pointerGaze by remember(avatar) { mutableStateOf(GazeTarget()) }
+    var eyeGaze by remember(avatar) { mutableStateOf(EyeGazeSample()) }
+    val currentAct = rememberUpdatedState(act)
+    val currentAction = rememberUpdatedState(activeAction)
+    val currentStyle = rememberUpdatedState(state.idleStyle)
+    val currentViewpoint = rememberUpdatedState(state.viewpoint)
+    val currentPointer = rememberUpdatedState(pointerGaze)
+    MotionEffect(display, avatar) {
+        val motion = EyeGazeMotion()
+        while (true) {
+            val now = withFrameNanos { it }
+            val next = motion.sample(
+                nowNs = now,
+                act = currentAct.value,
+                action = currentAction.value,
+                style = currentStyle.value,
+                viewpoint = currentViewpoint.value,
+                pointer = currentPointer.value,
+            ) ?: continue
+            eyeGaze = next
+        }
+    }
     MotionEffect(display, act, avatar) {
         // The rig owns its motion. Keep the old stage transforms for unrigged assets.
         if (isRig || isPortrait) return@MotionEffect
@@ -307,7 +331,9 @@ private fun MascotModelViewport(
             canTap = canPerform,
             canReact = isRig && state.canPreview && state.preview == null && clip == null,
             allowHover = state.idleStyle != IdleStyle.QUIET,
-            onTap = onTap, onReact = onReact,
+            onTap = onTap,
+            onReact = onReact,
+            onGaze = { pointerGaze = it },
         ),
         contentAlignment = Alignment.Center,
     ) {
@@ -315,13 +341,13 @@ private fun MascotModelViewport(
             SpatialModelView(
                 modifier = Modifier
                     .rotate3D(pose.roll, RotationAxis3D(0f, 0f, 1f))
-                    .rotate3D(pose.pitch, RotationAxis3D(1f, 0f, 0f))
+                    .rotate3D(pose.pitch + eyeGaze.headPitch, RotationAxis3D(1f, 0f, 0f))
                     .rotate3D((when {
                         isPortrait -> 0f
                         isRig -> 22.58f
                         avatar == "naiwa-refined.glb" -> 73f
                         else -> 50f
-                    }) + pose.yaw, RotationAxis3D(0f, 1f, 0f))
+                    }) + pose.yaw + eyeGaze.headYaw, RotationAxis3D(0f, 1f, 0f))
                     // Tall portraits need more angular size than the compact mascot.
                     // Keep breathing room for the animated fringe and the foot dock.
                     .size(if (isPortrait) 412.dp else 320.dp)
@@ -363,9 +389,20 @@ private fun MascotModelViewport(
                             onMotion(availableGestures(clips))
                         }
                         if (isRig) {
-                            PlayPet(display, modelState.model, act, state.preview?.move?.name ?: state.action,
-                                state.preview?.serial ?: state.actionSerial, state.idleStyle,
-                                state.feeling, state.reactionId, speechLevel, onRigError)
+                            PlayPet(
+                                display = display,
+                                model = modelState.model,
+                                act = act,
+                                action = activeAction,
+                                step = state.preview?.serial ?: state.actionSerial,
+                                style = state.idleStyle,
+                                feeling = state.feeling,
+                                reactionId = state.reactionId,
+                                speechLevel = speechLevel,
+                                blinkLevel = { eyeGaze.blink },
+                                gazeX = { eyeGaze.gazeX },
+                                fallback = onRigError,
+                            )
                         }
                     }
                 }

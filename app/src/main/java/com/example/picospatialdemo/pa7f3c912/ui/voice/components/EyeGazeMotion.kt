@@ -1,0 +1,181 @@
+package com.example.picospatialdemo.pa7f3c912.ui.voice.components
+
+import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
+
+internal data class GazeTarget(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val active: Boolean = false,
+)
+
+internal data class EyeGazeSample(
+    val blink: Float = 0f,
+    val gazeX: Float = 0f,
+    val headYaw: Float = 0f,
+    val headPitch: Float = 0f,
+)
+
+private val SUPPRESS_BLINK_ACTIONS = setOf("sleep", "wink", "laugh", "stretch", "bow", "sneeze", "shiver")
+private val SUPPRESS_GAZE_ACTIONS = setOf("sleep", "peek", "shake", "shy", "bow")
+private val NATURAL_BLINK_CADENCE_MS = floatArrayOf(3400f, 4700f, 3100f, 5200f, 3900f)
+
+internal fun suppressBlink(act: Act, action: String?): Boolean =
+    act == Act.LAUGH || (action != null && action in SUPPRESS_BLINK_ACTIONS)
+
+internal fun suppressGaze(act: Act, action: String?): Boolean =
+    act == Act.DANCE || act == Act.GAGA || (action != null && action in SUPPRESS_GAZE_ACTIONS)
+
+/** Frame-rate-independent gaze damping and gaze-linked blink scheduler (~30 Hz seek cap). */
+internal class EyeGazeMotion {
+    private var lastSeekNs: Long? = null
+    private var elapsedSec = 0.0
+    private var lastTargetX = 0f
+    private var lastAct: Act? = null
+    private var timeSinceBlinkMs = 0f
+    private var blinkPhaseMs = -1f
+    private var blinkIndex = 0
+    private var nextBlinkMs = NATURAL_BLINK_CADENCE_MS[0]
+    private var pendingDoubleBlink = false
+    private var gazeX = 0f
+    private var headYaw = 0f
+    private var headPitch = 0f
+
+    fun sample(
+        nowNs: Long,
+        act: Act,
+        action: String?,
+        style: IdleStyle,
+        viewpoint: String,
+        pointer: GazeTarget,
+    ): EyeGazeSample? {
+        val prev = lastSeekNs
+        val rawElapsedNs = prev?.let { nowNs - it } ?: 33_000_000L
+        if (prev != null && rawElapsedNs < 28_000_000L) return null
+        lastSeekNs = nowNs
+
+        // Reset transient timing and held pose across suspended windows (e.g. display sleep/wake).
+        val staleGap = prev != null && rawElapsedNs > 150_000_000L
+        val dtMs = if (staleGap) {
+            blinkPhaseMs = -1f
+            pendingDoubleBlink = false
+            gazeX = 0f
+            headYaw = 0f
+            headPitch = 0f
+            33f
+        } else {
+            (rawElapsedNs / 1_000_000.0).toFloat().coerceIn(0f, 150f)
+        }
+        elapsedSec += dtMs / 1000.0
+
+        val (tx, ty) = desiredTarget(act, style, viewpoint, pointer)
+        val noBlink = suppressBlink(act, action)
+        val noGaze = suppressGaze(act, action)
+
+        val blink = stepBlink(dtMs, tx, act, style, noBlink)
+
+        val gazeGoal = if (noGaze) 0f else tx
+        val yawGoal = if (noGaze) 0f else (tx * 6.5f).coerceIn(-7f, 7f)
+        val pitchGoal = if (noGaze) 0f else (-ty * 3.5f).coerceIn(-4f, 4f)
+
+        val gazeAlpha = 1f - exp(-dtMs / 65f)
+        val headAlpha = 1f - exp(-dtMs / 160f)
+        gazeX += (gazeGoal - gazeX) * gazeAlpha
+        headYaw += (yawGoal - headYaw) * headAlpha
+        headPitch += (pitchGoal - headPitch) * headAlpha
+
+        lastTargetX = tx
+        lastAct = act
+
+        return EyeGazeSample(
+            blink = blink.coerceIn(0f, 1f),
+            gazeX = gazeX.coerceIn(-1f, 1f),
+            headYaw = headYaw.coerceIn(-7f, 7f),
+            headPitch = headPitch.coerceIn(-4f, 4f),
+        )
+    }
+
+    private fun desiredTarget(
+        act: Act,
+        style: IdleStyle,
+        viewpoint: String,
+        pointer: GazeTarget,
+    ): Pair<Float, Float> {
+        if (pointer.active) {
+            val px = if (pointer.x.isFinite()) pointer.x.coerceIn(-1f, 1f) else 0f
+            val py = if (pointer.y.isFinite()) pointer.y.coerceIn(-1f, 1f) else 0f
+            return px to py
+        }
+        if (viewpoint == "左侧") return -0.55f to 0f
+        if (viewpoint == "右侧") return 0.55f to 0f
+        return when (act) {
+            Act.THINK -> 0.42f to 0.28f
+            Act.WORK -> (0.26f * sin(elapsedSec * 1.1).toFloat()) to -0.30f
+            Act.SHRINK -> -0.45f to -0.25f
+            Act.LISTEN, Act.TALK, Act.NOD ->
+                (0.11f * sin(elapsedSec * 0.9).toFloat()) to (0.04f * sin(elapsedSec * 0.6).toFloat())
+            Act.IDLE -> {
+                val amp = if (style == IdleStyle.QUIET) 0.10f else 0.28f
+                (amp * sin(elapsedSec * 0.55).toFloat()) to 0f
+            }
+            else -> 0f to 0f
+        }
+    }
+
+    private fun stepBlink(
+        dtMs: Float,
+        targetX: Float,
+        act: Act,
+        style: IdleStyle,
+        suppressed: Boolean,
+    ): Float {
+        if (suppressed) {
+            blinkPhaseMs = -1f
+            pendingDoubleBlink = false
+            timeSinceBlinkMs += dtMs
+            return 0f
+        }
+        if (blinkPhaseMs >= 0f) {
+            blinkPhaseMs += dtMs
+            return blinkWaveform(blinkPhaseMs)
+        }
+        timeSinceBlinkMs += dtMs
+        val styleScale = when {
+            style == IdleStyle.QUIET -> 1.2f
+            act == Act.TALK || act == Act.LISTEN -> 0.85f
+            else -> 1.0f
+        }
+        val shifted = abs(targetX - lastTargetX) >= 0.45f ||
+            (lastAct != null && act != lastAct && (act == Act.LISTEN || act == Act.TALK))
+        val scheduled = timeSinceBlinkMs >= nextBlinkMs * styleScale
+        val doubleNow = pendingDoubleBlink && timeSinceBlinkMs >= 240f
+        val reflex = shifted && timeSinceBlinkMs >= 650f
+
+        if (scheduled || doubleNow || reflex) {
+            blinkPhaseMs = 0f
+            timeSinceBlinkMs = 0f
+            if (doubleNow) {
+                pendingDoubleBlink = false
+            } else {
+                pendingDoubleBlink = (blinkIndex % 5 == 4)
+                blinkIndex++
+                nextBlinkMs = NATURAL_BLINK_CADENCE_MS[blinkIndex % NATURAL_BLINK_CADENCE_MS.size]
+            }
+            return blinkWaveform(0f)
+        }
+        return 0f
+    }
+
+    private fun blinkWaveform(phaseMs: Float): Float = when {
+        phaseMs < 0f -> 0f
+        phaseMs < 50f -> phaseMs / 50f
+        phaseMs < 90f -> 1f
+        phaseMs < 180f -> 1f - (phaseMs - 90f) / 90f
+        else -> {
+            blinkPhaseMs = -1f
+            0f
+        }
+    }
+}

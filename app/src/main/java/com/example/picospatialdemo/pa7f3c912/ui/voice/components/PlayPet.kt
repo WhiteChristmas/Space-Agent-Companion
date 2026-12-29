@@ -20,13 +20,16 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 internal const val RIG = "naiwa-animated.glb"
+internal val CONTROL_CLIPS = setOf("jawLevel", "blinkLevel", "gazeLevel", "decor")
 
 internal fun stateClip(act: Act, clips: Set<String>): String =
     act.name.lowercase().takeIf { it in clips } ?: "idle"
 
 @Composable
 internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, action: String?, step: Long, style: IdleStyle,
-                     feeling: Feeling, reactionId: Long, speechLevel: () -> Float, fallback: () -> Unit) {
+                     feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
+                     blinkLevel: () -> Float = { 0f }, gazeX: () -> Float = { 0f },
+                     fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
     val currentFeeling = rememberUpdatedState(feeling)
     val lastReaction = remember(model) { longArrayOf(-1L) }
@@ -61,7 +64,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
             val sequence = when {
                 act == Act.TALK -> listOf(PetMove.talk, PetMove.chat, PetMove.explain)
                     .filter { it.name in clips }.map { it.name to it.ms }.ifEmpty { listOf("idle" to 7200L) }
-                action != null && action != "jawLevel" && action != "decor" && action in clips -> listOf(action to 0L)
+                action != null && action !in CONTROL_CLIPS && action in clips -> listOf(action to 0L)
                 act == Act.IDLE -> null
                 else -> listOf(stateClip(act, clips.keys) to 0L)
             }
@@ -124,6 +127,70 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
             throw cancel
         } catch (failure: Exception) {
             Log.w("NaiwaRig", "Using authored mouth motion", failure)
+        }
+    }
+
+    // Layered blink (blendLayer 2) for rigs that export blinkLevel.
+    if (!suppressBlink(act, action)) MotionEffect(display, model) {
+        try {
+            val player = model.animationPlayer ?: return@MotionEffect
+            val blinkClip = player.getAnimationResources().firstOrNull { it.getName() == "blinkLevel" }
+                ?: return@MotionEffect
+            val layer = player.playAnimation(blinkClip, AnimationPlayConfig(
+                transitionDuration = 0f, blendLayer = 2, blendWeight = 1f,
+            )) ?: return@MotionEffect
+            try {
+                layer.pause()
+                var started = false
+                while (true) {
+                    withFrameNanos { }
+                    val level = blinkLevel().coerceIn(0f, 1f)
+                    layer.setTime(level)
+                    if (BuildConfig.DEBUG && !started && level > 0.2f) {
+                        started = true
+                        Log.i("NaiwaRig", "Blink layer active")
+                    }
+                }
+            } finally {
+                runCatching { layer.setTime(0f) }
+                layer.close()
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            Log.w("NaiwaRig", "Using authored blink motion", failure)
+        }
+    }
+
+    // Layered horizontal gaze (blendLayer 3) for rigs that export gazeLevel.
+    if (!suppressGaze(act, action)) MotionEffect(display, model) {
+        try {
+            val player = model.animationPlayer ?: return@MotionEffect
+            val gazeClip = player.getAnimationResources().firstOrNull { it.getName() == "gazeLevel" }
+                ?: return@MotionEffect
+            val layer = player.playAnimation(gazeClip, AnimationPlayConfig(
+                transitionDuration = 0f, blendLayer = 3, blendWeight = 1f,
+            )) ?: return@MotionEffect
+            try {
+                layer.pause()
+                var started = false
+                while (true) {
+                    withFrameNanos { }
+                    val t = ((gazeX().coerceIn(-1f, 1f) + 1f) * 0.5f)
+                    layer.setTime(t)
+                    if (BuildConfig.DEBUG && !started && kotlin.math.abs(t - 0.5f) > 0.05f) {
+                        started = true
+                        Log.i("NaiwaRig", "Gaze layer active")
+                    }
+                }
+            } finally {
+                runCatching { layer.setTime(0.5f) }
+                layer.close()
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            Log.w("NaiwaRig", "Using authored gaze motion", failure)
         }
     }
 }
