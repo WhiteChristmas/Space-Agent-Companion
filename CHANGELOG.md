@@ -2,9 +2,16 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
-## 未发布 · 语音连续性
+## 未发布 · 头显角色互动
 
-- **6.3 真实用户眼神与头部跟随（Shared Space 方案 A）**：
+- 取消舞台整体随视点旋转。方向探针与模型并列，只调整头部骨骼和已有眼部动画。系统不回传连续角度时，使用正侧背视点与指针。原版带眼部动画的角色可转动瞳孔，本机两款肖像仅有头部转动，静态资源不跟随。
+- 拖动时固定手势接收区域，角色直接跟手，按压缩放、松手回弹，空闲时按角色惊讶、摇摆或得意。取消拖动恢复初始位置。保留双击回中、长按抱抱与原单击互动。
+- 每个角色从已有片段自动轮换九种待机动作，长时间听、想、工作时换动作，安静待机保留呼吸。按实际播放动作暂停不合适的注视和眨眼。
+- 已验证离线逻辑和调试构建。尚未在头显复核连续视角回传、拖拽命中、动画混合及肖像表现。
+
+## 早期跟随实验与语音连续性
+
+- **早期 Shared Space 跟随实验（整身转向已撤下）**：
   - 将 [AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt) 中的 `SpatialModelView` 升级为 `SpatialView` + `Entity.load`，挂接不可见 `LookAtComponent.setViewerAsTarget()` 探针（在 `content.addEntity(probe)` 之后调用，避免真机 `Entity nullptr`）与 `SkeletonPoseComponent`（`AnimationEvents.PostSystemUpdate`）。新增 [UserHeadFollow.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/UserHeadFollow.kt) 提取实时水平/俯仰角并限制自然颈部转角（`yaw ±28°`、`pitch ±16°`，绕至背后 `> 110°` 或 `sleep`/`bow`/`dance` 自动回正），同时把真实用户方向送入 `EyeGazeMotion` 驱动独立瞳孔与反射眨眼；若运行时不回传客户端 `TransformComponent`，1.5 秒后自动回退至实体级 `LookAtComponent`。
   - [PlayPet.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/PlayPet.kt) 抽离 `RigPlayer` 接口兼容 `Entity`；[VoiceUiState.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/VoiceUiState.kt)、[VoiceViewModel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/VoiceViewModel.kt) 与 [MotionPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/MotionPanel.kt) 新增「眼神头部跟随」开关（默认开启）。
   - 验证：Android 单测 **84/84**（含 [UserHeadFollowTest.kt](app/src/test/java/com/example/picospatialdemo/pa7f3c912/UserHeadFollowTest.kt) 5 项及开关测试）、`assembleDebug` 通过。真机 `PB3110MGL9260015B` 亮屏实测确认 PICO OS 6.3.3 的 `LookAtComponent.setViewerAsTarget()` 仅在原生渲染管线生效、不回传客户端 `TransformComponent`；现已按方案 1 移除冗余探针、将 `baseYaw` 移至内部 `holderEntity`（确保奶蛙及原版模型正对用户）并首帧立即启用实体级 `LookAtComponent` + `Head` 骨微调。重装启动后 PID `13911` 在 `20 ms` 内输出 `NaiwaRig: Playing idle (33 clips)` 与 `Viewer LookAt active (headJoint=Head, baseYaw=0.0)`，零错误。

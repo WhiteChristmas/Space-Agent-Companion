@@ -66,7 +66,6 @@ class UserHeadFollowTest {
             pose = follower.step(0.05f, qRight[0], qRight[1], qRight[2], qRight[3], enabled = true, suppressed = false)
         }
         assertTrue(pose.probeActive)
-        assertFalse(pose.useEntityLookAtFallback)
         assertTrue("neckYaw should clamp <= 28 (got ${pose.neckYawDeg})", pose.neckYawDeg in 26f..28f)
         assertTrue(pose.gazeTarget.active)
         assertEquals(1f, pose.gazeTarget.x, 0.01f)
@@ -87,32 +86,17 @@ class UserHeadFollowTest {
         assertFalse(pose.gazeTarget.active)
     }
 
-    @Test fun followerActivatesEntityLookAtFallbackWhenProbeStaysIdentity() {
+    @Test fun missingViewerDataUsesOnlyBoundedHeadMotion() {
         val follower = UserHeadFollower()
-        var pose = follower.step(0.1f, 0f, 0f, 0f, 1f, enabled = true, suppressed = false, fallbackYawDeg = 5f)
-        assertFalse(pose.useEntityLookAtFallback)
-        repeat(15) {
-            pose = follower.step(0.1f, 0f, 0f, 0f, 1f, enabled = true, suppressed = false, fallbackYawDeg = 5f)
+        repeat(120) {
+            val pose = follower.step(.05f, 0f, 0f, 0f, 1f, true, false, fallbackYawDeg = 90f, fallbackPitchDeg = -90f)
+            assertFalse(pose.probeActive)
+            assertTrue(pose.neckYawDeg in 0f..14f)
+            assertTrue(pose.neckPitchDeg in -10f..0f)
         }
-        assertFalse(pose.probeActive)
-        assertTrue(pose.useEntityLookAtFallback)
-        assertTrue(pose.neckYawDeg > 4f)
-
-        // Turning the toggle off clears fallback immediately.
-        val off = follower.step(0.1f, 0f, 0f, 0f, 1f, enabled = false, suppressed = false, fallbackYawDeg = 5f)
-        assertFalse(off.useEntityLookAtFallback)
-    }
-
-    @Test fun immediateEntityLookAtActivatesOnFirstFrameAndRespectsSuppression() {
-        val follower = UserHeadFollower(immediateEntityLookAt = true)
-        val first = follower.step(0.016f, 0f, 0f, 0f, 1f, enabled = true, suppressed = false)
-        assertTrue(first.useEntityLookAtFallback)
-        assertFalse(first.probeActive)
-
-        val suppressed = follower.step(0.016f, 0f, 0f, 0f, 1f, enabled = true, suppressed = true)
-        assertFalse(suppressed.useEntityLookAtFallback)
-
-        val disabled = follower.step(0.016f, 0f, 0f, 0f, 1f, enabled = false, suppressed = false)
-        assertFalse(disabled.useEntityLookAtFallback)
+        repeat(40) {
+            follower.step(.05f, 0f, 0f, 0f, 1f, true, true)
+        }
+        assertEquals(0f, follower.step(.05f, 0f, 0f, 0f, 1f, false, false).neckYawDeg, .01f)
     }
 }

@@ -84,3 +84,46 @@ internal fun idleCycle(style: IdleStyle, feeling: Feeling, elapsedMs: Long): Lis
         else -> style.cycle()
     }
 }
+
+internal fun CompanionRole.landingMove() = when (this) {
+    CompanionRole.NAIWA -> PetMove.surprise
+    CompanionRole.WHALE -> PetMove.sway
+    CompanionRole.DRAGON -> PetMove.proud
+}
+
+private val habits = mapOf(
+    CompanionRole.NAIWA to listOf(PetMove.pat, PetMove.sway, PetMove.rub, PetMove.wink,
+        PetMove.jump, PetMove.peek, PetMove.stretch, PetMove.march, PetMove.cheer),
+    CompanionRole.WHALE to listOf(PetMove.peek, PetMove.puzzle, PetMove.sway, PetMove.shy,
+        PetMove.wink, PetMove.stretch, PetMove.think, PetMove.wave, PetMove.shrug),
+    CompanionRole.DRAGON to listOf(PetMove.stretch, PetMove.proud, PetMove.fly, PetMove.shy,
+        PetMove.peek, PetMove.nod, PetMove.salute, PetMove.think, PetMove.bow),
+)
+
+/** One short routine per cycle. The rig keeps its own breathing between gestures. */
+internal fun CompanionRole.restRoutine(
+    style: IdleStyle, feeling: Feeling, elapsedMs: Long, round: Int, clips: Set<String>,
+): List<Pair<String, Long>> {
+    val quiet = listOf("idle" to 7200L)
+    if (style == IdleStyle.QUIET) return quiet
+    if (feeling == Feeling.CARING || feeling == Feeling.PUZZLED || elapsedMs >= 360_000L) {
+        return idleCycle(style, feeling, elapsedMs).filter { it.first in clips }.ifEmpty { quiet }
+    }
+    val lively = style == IdleStyle.PLAYFUL || feeling == Feeling.DELIGHTED || feeling == Feeling.RELIEVED
+    val moves = habits.getValue(this).filter { it.name in clips }
+    if (moves.isEmpty()) return quiet
+    val count = if (lively && moves.size > 1) 2 else 1
+    val pause = when {
+        elapsedMs >= 120_000 -> 7400L
+        lively -> 2000L
+        round == 0 -> 2600L
+        else -> 3800L + (round % 4) * 550L
+    }
+    return buildList {
+        add("idle" to pause)
+        repeat(count) { i ->
+            val move = moves[(round * count + i) % moves.size]
+            add(move.name to move.ms)
+        }
+    }
+}

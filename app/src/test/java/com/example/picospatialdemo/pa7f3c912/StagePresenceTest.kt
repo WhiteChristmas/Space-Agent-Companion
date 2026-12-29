@@ -1,0 +1,73 @@
+package com.example.picospatialdemo.pa7f3c912
+
+import com.example.picospatialdemo.pa7f3c912.ui.voice.*
+import com.example.picospatialdemo.pa7f3c912.ui.voice.components.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class StagePresenceTest {
+    private val clips = PetMove.entries.map { it.name }.toSet() + "idle"
+
+    @Test fun coarseViewpointTracksOnlyToTheSideAndRelaxesBehind() {
+        val follower = UserHeadFollower()
+        fun settle(side: String, enabled: Boolean = true): UserHeadPose {
+            fun frame() = follower.step(.05f, 0f, 0f, 0f, 1f, enabled, false, viewpoint = side)
+            repeat(40) { frame() }
+            return frame()
+        }
+        assertEquals(-18f, settle("左侧").neckYawDeg, .01f)
+        assertTrue(settle("右侧").gazeTarget.x > 0)
+        assertEquals(0f, settle("背面").neckYawDeg, .01f)
+        assertFalse(settle("左侧", false).gazeTarget.active)
+    }
+
+    @Test fun dragKeepsOriginalForCancelAndBlocksTapUntilNextPress() {
+        val gesture = StageDrag()
+        val origin = StageOffset(35f, 4f, -3f)
+        gesture.press()
+        assertFalse(gesture.consumed)
+        gesture.start(origin)
+        assertEquals(origin, gesture.finish())
+        assertTrue(gesture.consumed)
+        assertNull(gesture.finish())
+        gesture.press()
+        assertFalse(gesture.consumed)
+    }
+
+    @Test fun eachRoleHasItsOwnOpeningAndLandingAndNineDifferentHabits() {
+        val openings = mutableSetOf<String>()
+        val landings = mutableSetOf<PetMove>()
+        for (role in CompanionRole.entries) {
+            val moves = (0..8).map {
+                val cycle = role.restRoutine(IdleStyle.NORMAL, Feeling.CALM, it * 7000L, it, clips)
+                assertEquals("idle", cycle.first().first)
+                assertTrue(cycle.all { (name, duration) -> duration > 0 && name in clips })
+                cycle.last().first
+            }
+            assertEquals(9, moves.distinct().size)
+            openings.add(moves.first())
+            landings.add(role.landingMove())
+        }
+        assertEquals(3, openings.size)
+        assertEquals(3, landings.size)
+    }
+
+    @Test fun silentAndPartialRigsNeverScheduleUnavailableGestures() {
+        for (role in CompanionRole.entries) {
+            val quiet = role.restRoutine(IdleStyle.QUIET, Feeling.DELIGHTED, 0, 0, clips)
+            assertEquals(listOf("idle" to 7200L), quiet)
+            val partial = role.restRoutine(IdleStyle.PLAYFUL, Feeling.CALM, 0, 0, setOf("idle", "peek"))
+            assertEquals(listOf("idle", "peek"), partial.map { it.first })
+            assertEquals(quiet, role.restRoutine(IdleStyle.NORMAL, Feeling.CALM, 0, 0, setOf("idle")))
+        }
+    }
+
+    @Test fun longRunningStatesHaveTimedCyclesAndSafeFallbacks() {
+        for (act in listOf(Act.LISTEN, Act.WORK, Act.THINK)) {
+            val cycle = attentionCycle(act, clips)
+            assertTrue(cycle.map { it.first }.distinct().size >= 2)
+            assertTrue(cycle.all { it.second > 0 })
+            assertEquals("idle", attentionCycle(act, setOf("idle")).single().first)
+        }
+    }
+}

@@ -2,6 +2,16 @@
 
 [路线图](ROADMAP.md) · [开发手册](DEVELOPMENT.md) · [版本记录](CHANGELOG.md) · [安全边界](SECURITY.md)
 
+<a id="presence"></a>
+## 头显互动验收
+
+开发版已实现前三项的代码和离线测试。以下勾选仅代表实际头显验收。此前的整身跟随方案已撤下。
+
+- [ ] 01 检查视点变化只作用于头部和可用眼部骨骼，缺少骨骼或视点数据时身体保持原朝向。验证侧视、背后、低头、关闭和唤醒。
+- [ ] 02 拖动角色时不需要点底栏。核对按下反馈、拖动边界、松手落位、取消回退、双击复位与重启恢复。确认不误触对话和工具。
+- [ ] 03 用现有动画按角色组织多轮待机。检查没有动作的旧资源、安静模式和对话中断。保留自动选择，不增加手动编排。
+- [ ] 04 真机分别检查原版与本地肖像，核对眼睛是否确实可动、头发穿模、脚底滑动、触碰命中和播放流畅度。离线测试不代替真机结论。
+
 <a id="portrait-qa"></a>
 ## 6.0.0 本地形象验收
 
@@ -44,7 +54,7 @@ adb -s emulator-5554 shell am instrument -w -e class "$pkg.MotionSmokeTest#portr
 - [x] 08c 三角色 CosyVoice 全量加速复测（2026-12-30） · 扩容 `CosyDecodeGraph.capacity=1536` 并优化后段分句（`16` 字），本机生成 `reference-dragon.wav`（8.00 s，Qwen3-TTS `sohee`，SenseVoice 98%）。21 组跨句对照等待 `0.02–0.08 ms`、零缺口；三角色各 20 句零回退（奶蛙 `1003 ms` 15/20、大肥鱼 `926 ms` 16/20、龙娘 `814 ms` 18/20）。
 - [x] 6.1 声码器底噪裁剪与环境噪声防误打断（2026-12-30） · `trim_quiet_lead` 长首块改用 20 ms 窗 RMS `≥ 60.0`（保留 `60 ms` 起音、至少 `1 s` 缓冲、上限 `600 ms`），`trim_reference_pcm` 默认留白 `100/120 ms`（新增 `--trim-reference`）。重生成本机参考音（`reference-whale.wav` `10.18 s` 100%、`reference-dragon.wav` `5.72 s` 96%）后复测：奶蛙前导 `74.2 ms`（`15/20`）、大肥鱼 **`60.0 ms`** / P95 `73.0 ms`（**`19/20`**）、龙娘 **`103.0 ms`** / P95 `335.0 ms`（`17/20`），零缺口、18 组跨句等待 `0.02–0.10 ms`；`Endpoint` 新增 `NAIWA_BARGE_IN_MS=240` / `NAIWA_BARGE_IN_RMS=0.015` / `idle_onset_ms=120`，`AgentSession` 补齐纯标点 ASR 过滤与弃听状态恢复（`bridge` 235/235、`desktop` 17/17、`tools` 6/6、`build_checks` 3/3）。
 - [x] 6.3 视线与眨眼联动（2026-12-30） · 原版 `whale.glb`/`dragon.glb` 及本地 `naiwa-animated*.glb` 虹膜高光拆至 `pupilL`/`pupilR` 并新增 `blinkLevel`（`blendLayer 2`）与 `gazeLevel`（`blendLayer 3`）控制层（44 段）；头显上线 `EyeGazeMotion`（30 Hz、自然眨眼 + 偶发双眨眼 + 视线跳转反射眨眼、基础片段抑制保护）与悬停视线目标，缺层精绘肖像优雅降级头部跟随；桌面 `Avatar.jsx` 接入悬停跟随并重建重启 `VRCompanion.exe`。Android 单测 `78/78`、`desktop` `17/17`、`tools` `6/6`、`check_portraits.mjs` 通过，真机 `PB3110MGL9260015B` 已原地升级并启动（PID `3873`），待佩戴真机复核视觉观感。
-- [x] 6.3 真实用户眼神与头部跟随（2026-12-30） · `AvatarPanel` 升级为 `SpatialView` + `Entity.load` + `LookAtComponent.setViewerAsTarget()` + `SkeletonPoseComponent`（`PostSystemUpdate`），新增 `UserHeadFollow.kt`、`RigPlayer` 与「眼神头部跟随」开关（默认开启）。真机 `PB3110MGL9260015B` 亮屏实测确认 OS 6.3.3 不向客户端回传 `LookAt` 四元数，已移除冗余探针、将 `baseYaw` 移至内部 `holderEntity` 并首帧启用实体级 `LookAtComponent` + `Head` 骨微调。Android 单测 `84/84` 通过；真机 PID `13911` 正常输出 `Playing idle (33 clips)` 与 `Viewer LookAt active (headJoint=Head, baseYaw=0.0)`，零错误。
+- [x] 跟随实验记录（2026-12-30，旧版整身转向已撤下） · `AvatarPanel` 升级为 `SpatialView` + `Entity.load` + `LookAtComponent.setViewerAsTarget()` + `SkeletonPoseComponent`（`PostSystemUpdate`），新增 `UserHeadFollow.kt`、`RigPlayer` 与「眼神头部跟随」开关（默认开启）。真机 `PB3110MGL9260015B` 亮屏实测确认 OS 6.3.3 不向客户端回传 `LookAt` 四元数，已移除冗余探针、将 `baseYaw` 移至内部 `holderEntity` 并首帧启用实体级 `LookAtComponent` + `Head` 骨微调。Android 单测 `84/84` 通过；真机 PID `13911` 正常输出 `Playing idle (33 clips)` 与 `Viewer LookAt active (headJoint=Head, baseYaw=0.0)`，零错误。
 - [ ] 08c 音色核对 · 人工复听“大忙”等识别有偏差的词、句首句尾与环境噪声防误打断体感。
 
 <a id="trial-600"></a>

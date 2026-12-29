@@ -5,9 +5,13 @@ import com.example.picospatialdemo.pa7f3c912.BuildConfig
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
-import com.example.picospatialdemo.pa7f3c912.ui.voice.idleCycle
+import com.example.picospatialdemo.pa7f3c912.ui.voice.restRoutine
+import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
 import com.example.picospatialdemo.pa7f3c912.ui.voice.reaction
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.flow.StateFlow
@@ -40,18 +44,36 @@ internal val CONTROL_CLIPS = setOf("jawLevel", "blinkLevel", "gazeLevel", "decor
 internal fun stateClip(act: Act, clips: Set<String>): String =
     act.name.lowercase().takeIf { it in clips } ?: "idle"
 
+internal fun attentionCycle(act: Act, clips: Set<String>): List<Pair<String, Long>> {
+    val moves = when (act) {
+        Act.LISTEN -> listOf(PetMove.listen, PetMove.nod, PetMove.listen)
+        Act.THINK -> listOf(PetMove.think, PetMove.puzzle, PetMove.think)
+        Act.WORK -> listOf(PetMove.work, PetMove.think, PetMove.work, PetMove.peek)
+        else -> emptyList()
+    }
+    return moves.filter { it.name in clips }.map { it.name to it.ms }
+        .ifEmpty { listOf("idle" to 5200L) }
+}
+
 @Composable
-internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any, act: Act, action: String?, step: Long, style: IdleStyle,
-                     feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
+internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any, role: CompanionRole, act: Act, action: String?, step: Long, style: IdleStyle,
+                     onPlaying: (String?) -> Unit, feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
                      blinkLevel: () -> Float = { 0f }, gazeX: () -> Float = { 0f },
                      fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
     val currentFeeling = rememberUpdatedState(feeling)
+    val report = rememberUpdatedState(onPlaying)
+    var bodyClip by remember(modelKey) { mutableStateOf<String?>(null) }
+    fun playing(name: String?) {
+        bodyClip = name
+        report.value(name)
+    }
+    val rounds = remember(modelKey, role) { intArrayOf(0) }
     val lastReaction = remember(modelKey) { longArrayOf(-1L) }
     val pending = reactionId.takeIf { idle != null }
     // A display wake restarts the controller, not the spoken turn's greeting.
     val introPlayed = remember(modelKey, act, action, step, pending) { booleanArrayOf(false) }
-    MotionEffect(display, modelKey, act, action, step, idle, pending) {
+    MotionEffect(display, modelKey, role, act, action, step, idle, pending) {
         try {
             val clips = player.getAnimationResources().associateBy { it.getName() }
             check("idle" in clips) { "Missing idle clip: ${clips.keys}" }
@@ -68,6 +90,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                 val controller = checkNotNull(player.playAnimation(clips.getValue(intro.name), config))
                 try {
                     check(controller.valid)
+                    playing(intro.name)
                     introPlayed[0] = true
                     Log.i("NaiwaRig", "Reaction ${intro.name}")
                     delay(intro.ms)
@@ -80,17 +103,18 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                     .filter { it.name in clips }.map { it.name to it.ms }.ifEmpty { listOf("idle" to 7200L) }
                 action != null && action !in CONTROL_CLIPS && action in clips -> listOf(action to 0L)
                 act == Act.IDLE -> null
+                act in setOf(Act.LISTEN, Act.THINK, Act.WORK) -> attentionCycle(act, clips.keys)
                 else -> listOf(stateClip(act, clips.keys) to 0L)
             }
             val started = System.nanoTime()
             while (true) {
                 val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-                val cycle = sequence ?: idleCycle(style, currentFeeling.value, elapsedMs)
-                    .filter { it.first in clips }
+                val cycle = sequence ?: role.restRoutine(style, currentFeeling.value, elapsedMs, rounds[0]++, clips.keys)
                 for ((name, duration) in cycle) {
                     val controller = checkNotNull(player.playAnimation(clips.getValue(name), config))
                     try {
                         check(controller.valid)
+                        playing(name)
                         Log.i("NaiwaRig", "Playing $name (${clips.size} clips)")
                         if (duration == 0L) awaitCancellation() else delay(duration)
                     } finally {
@@ -103,6 +127,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
         } catch (failure: Exception) {
             Log.w("NaiwaRig", "Using static fallback", failure)
             fallback()
+        } finally {
+            playing(null)
         }
     }
 
@@ -144,7 +170,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
     }
 
     // Layered blink (blendLayer 2) for rigs that export blinkLevel.
-    if (!suppressBlink(act, action)) MotionEffect(display, modelKey) {
+    if (!suppressBlink(act, action ?: bodyClip)) MotionEffect(display, modelKey) {
         try {
             val blinkClip = player.getAnimationResources().firstOrNull { it.getName() == "blinkLevel" }
                 ?: return@MotionEffect
@@ -175,7 +201,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
     }
 
     // Layered horizontal gaze (blendLayer 3) for rigs that export gazeLevel.
-    if (!suppressGaze(act, action)) MotionEffect(display, modelKey) {
+    if (!suppressGaze(act, action ?: bodyClip)) MotionEffect(display, modelKey) {
         try {
             val gazeClip = player.getAnimationResources().firstOrNull { it.getName() == "gazeLevel" }
                 ?: return@MotionEffect

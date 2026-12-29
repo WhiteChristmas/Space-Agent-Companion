@@ -10,9 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
 import com.example.picospatialdemo.pa7f3c912.ui.voice.tapResponses
+import com.example.picospatialdemo.pa7f3c912.ui.voice.landingMove
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.pico.spatial.ui.platform.LocalVolumeViewPointManager
-import com.pico.spatial.ui.foundation.content.orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -149,7 +149,6 @@ fun MascotStage(
 
     Column(
         modifier = modifier
-            .rotate3D { direction.orientation }
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -283,7 +282,7 @@ private fun MascotSubtitleArea(
 
 private class LoadedEntityRig(
     val containerEntity: Entity,
-    val lookAtPivot: Entity,
+    val viewerProbe: Entity,
     val holderEntity: Entity,
     val modelEntity: Entity,
     val animTarget: Entity?,
@@ -336,7 +335,8 @@ private fun MascotModelViewport(
     var loading by remember(avatar) { mutableStateOf(true) }
 
     val currentAct = rememberUpdatedState(act)
-    val currentAction = rememberUpdatedState(activeAction)
+    var playingClip by remember(avatar) { mutableStateOf<String?>(null) }
+    val currentAction = rememberUpdatedState(activeAction ?: playingClip)
     val currentStyle = rememberUpdatedState(state.idleStyle)
     val currentViewpoint = rememberUpdatedState(state.viewpoint)
     val currentPointer = rememberUpdatedState(pointerGaze)
@@ -356,7 +356,7 @@ private fun MascotModelViewport(
                 act = currentAct.value,
                 action = currentAction.value,
                 style = currentStyle.value,
-                viewpoint = currentViewpoint.value,
+                viewpoint = if (currentFollow.value) currentViewpoint.value else "正面",
                 pointer = effectiveTarget,
             ) ?: continue
             eyeGaze = next
@@ -382,42 +382,39 @@ private fun MascotModelViewport(
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
             val scene = activeRig.skinnedMesh?.scene ?: activeRig.containerEntity.scene ?: return@MotionEffect
-            val follower = UserHeadFollower(immediateEntityLookAt = true)
-            var loggedLookAt = false
-            var lookAtEnabled = false
+            val follower = UserHeadFollower()
+            val target = activeRig.viewerProbe.components[LookAtComponent::class.java]
+            val identity = Quat.identity()
+            var readProbe = target != null
+            target?.setViewerAsTarget()
+            var lastWritten: Quat? = null
+            var lastBase: Quat? = null
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
                 val suppressed = suppressGaze(currentAct.value, currentAction.value)
+                val q = if (readProbe && currentFollow.value && !suppressed) {
+                    try {
+                        activeRig.viewerProbe.convertRotationTo(identity, activeRig.containerEntity)
+                    } catch (failure: Exception) {
+                        readProbe = false
+                        follower.reset()
+                        android.util.Log.w("NaiwaRig", "Using volume viewpoint", failure)
+                        identity
+                    }
+                } else identity
                 val userPose = follower.step(
                     dtSec = event.deltaTime,
-                    qx = 0f,
-                    qy = 0f,
-                    qz = 0f,
-                    qw = 1f,
+                    qx = q.x, qy = q.y, qz = q.z, qw = q.w,
                     enabled = currentFollow.value,
                     suppressed = suppressed,
+                    viewpoint = currentViewpoint.value,
                     fallbackYawDeg = currentEyeGaze.value.headYaw,
                     fallbackPitchDeg = currentEyeGaze.value.headPitch,
                 )
                 userGazeTarget = userPose.gazeTarget
-                val wantFallbackLookAt = userPose.useEntityLookAtFallback && currentFollow.value && !suppressed
-                if (wantFallbackLookAt != lookAtEnabled) {
-                    lookAtEnabled = wantFallbackLookAt
-                    val comp = activeRig.lookAtPivot.components[LookAtComponent::class.java]
-                    if (wantFallbackLookAt) {
-                        comp?.setViewerAsTarget()
-                        if (com.example.picospatialdemo.pa7f3c912.BuildConfig.DEBUG && !loggedLookAt) {
-                            loggedLookAt = true
-                            android.util.Log.i("NaiwaRig", "Viewer LookAt active (headJoint=${activeRig.headJoint}, baseYaw=$baseYaw)")
-                        }
-                    } else {
-                        comp?.clearTarget()
-                        activeRig.lookAtPivot.components[TransformComponent::class.java]?.setQuaternion(Quat.identity())
-                    }
-                }
                 val skelPose = activeRig.skeletonPose
                 val joint = activeRig.headJoint
                 if (skelPose != null && joint != null &&
-                    (abs(userPose.neckYawDeg) > 0.05f || abs(userPose.neckPitchDeg) > 0.05f)
+                    (lastWritten != null || abs(userPose.neckYawDeg) > 0.05f || abs(userPose.neckPitchDeg) > 0.05f)
                 ) {
                     val current = skelPose.getJointTransform(joint)
                     if (current != null) {
@@ -426,7 +423,17 @@ private fun MascotModelViewport(
                             yaw = userPose.neckYawDeg,
                             roll = 0f,
                         ).toQuat()
-                        skelPose.setJointRotation(joint, current.quaternion * delta)
+                        // A joint without a new authored key may retain our last write.
+                        val raw = current.quaternion
+                        val previous = lastWritten
+                        val unchanged = previous != null && abs(raw.x * previous.x + raw.y * previous.y +
+                            raw.z * previous.z + raw.w * previous.w) > .9999999f
+                        val base = if (unchanged) lastBase ?: raw else raw
+                        val result = base * delta
+                        if (skelPose.setJointRotation(joint, result)) {
+                            lastWritten = result
+                            lastBase = base
+                        }
                     }
                 }
             }
@@ -435,27 +442,30 @@ private fun MascotModelViewport(
                 awaitCancellation()
             } finally {
                 subscription.cancel()
+                userGazeTarget = GazeTarget()
                 if (activeRig.postUpdateSub === subscription) {
                     activeRig.postUpdateSub = null
+                    target?.clearTarget()
+                    val joint = activeRig.headJoint
+                    val base = lastBase
+                    if (joint != null && base != null) activeRig.skeletonPose?.setJointRotation(joint, base)
                 }
             }
         }
     }
 
-    val hasHeadJoint = activeRig?.headJoint != null
-    val viewPitch = if (hasHeadJoint) pose.pitch else pose.pitch + eyeGaze.headPitch
-    val viewYaw = if (hasHeadJoint) pose.yaw else pose.yaw + eyeGaze.headYaw
-
+    val interaction = modifier.stageInteraction(
+        label = if (state.preview == null) "${state.characterName}表演" else "停止表演",
+        canTap = canPerform,
+        canReact = isRig && state.canPreview && activeAction == null && clip == null,
+        allowHover = state.idleStyle != IdleStyle.QUIET,
+        onTap = onTap,
+        onReact = onReact,
+        onDrop = { onReact(state.role.landingMove()) },
+        onGaze = { pointerGaze = it },
+    )
     Box(
-        modifier = modifier.stageInteraction(
-            label = if (state.preview == null) "${state.characterName}表演" else "停止表演",
-            canTap = canPerform,
-            canReact = isRig && state.canPreview && state.preview == null && clip == null,
-            allowHover = state.idleStyle != IdleStyle.QUIET,
-            onTap = onTap,
-            onReact = onReact,
-            onGaze = { pointerGaze = it },
-        ),
+        modifier = interaction.input,
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.runtime.key(avatar) {
@@ -477,10 +487,10 @@ private fun MascotModelViewport(
             }
 
             SpatialView(
-                modifier = Modifier
+                modifier = interaction.placement
                     .rotate3D(pose.roll, RotationAxis3D(0f, 0f, 1f))
-                    .rotate3D(viewPitch, RotationAxis3D(1f, 0f, 0f))
-                    .rotate3D(viewYaw, RotationAxis3D(0f, 1f, 0f))
+                    .rotate3D(pose.pitch, RotationAxis3D(1f, 0f, 0f))
+                    .rotate3D(pose.yaw, RotationAxis3D(0f, 1f, 0f))
                     .size(boxDp)
                     .depth(depthDp)
                     .graphicsLayer {
@@ -496,7 +506,7 @@ private fun MascotModelViewport(
                     var adopted = false
                     var model: Entity? = null
                     val container = Entity()
-                    val pivot = Entity()
+                    val probe = Entity()
                     val holder = Entity()
                     try {
                         withContext(Dispatchers.IO) {
@@ -505,8 +515,8 @@ private fun MascotModelViewport(
                         if (!alive) return@SpatialView
                         val loadedModel = checkNotNull(model)
                         container.components.set(TransformComponent())
-                        pivot.components.set(TransformComponent())
-                        pivot.components.set(LookAtComponent().apply {
+                        probe.components.set(TransformComponent())
+                        probe.components.set(LookAtComponent().apply {
                             alignLocalUpToWorldUp = true
                             lookAtForwardDirection = LookAtForwardDirection.POSITIVE_Z
                         })
@@ -514,8 +524,9 @@ private fun MascotModelViewport(
                             setEulerAngles(EulerAngles(pitch = 0f, yaw = baseYaw, roll = 0f))
                         })
                         holder.addChild(loadedModel)
-                        pivot.addChild(holder)
-                        container.addChild(pivot)
+                        // The viewer probe must never transform the avatar or its children.
+                        container.addChild(holder)
+                        container.addChild(probe)
                         content.addEntity(container)
 
                         // Fit model inside the volumetric box (mirrors Resizability.FitInside).
@@ -564,7 +575,7 @@ private fun MascotModelViewport(
                         onMotion(availableGestures(clips))
                         loadedRig = LoadedEntityRig(
                             containerEntity = container,
-                            lookAtPivot = pivot,
+                            viewerProbe = probe,
                             holderEntity = holder,
                             modelEntity = loadedModel,
                             animTarget = animTarget,
@@ -613,6 +624,8 @@ private fun MascotModelViewport(
                     display = display,
                     player = rigPlayer,
                     modelKey = activeRig,
+                    role = state.role,
+                    onPlaying = { playingClip = it },
                     act = act,
                     action = activeAction,
                     step = state.preview?.serial ?: state.actionSerial,

@@ -12,7 +12,6 @@ internal data class UserHeadPose(
     val neckPitchDeg: Float = 0f,
     val gazeTarget: GazeTarget = GazeTarget(),
     val probeActive: Boolean = false,
-    val useEntityLookAtFallback: Boolean = false,
 )
 
 /**
@@ -42,21 +41,15 @@ internal fun findHeadJointName(jointNames: List<String>): String? =
         ?: jointNames.firstOrNull { it == "head" }
         ?: jointNames.firstOrNull { it.equals("head", ignoreCase = true) }
 
-/**
- * Smoothly tracks the viewer orientation reported by a LookAtComponent probe entity.
- * If the runtime never mirrors non-identity rotation back to client TransformComponent,
- * activates entity-level LookAtComponent fallback after 1.5 s.
- */
-internal class UserHeadFollower(private val immediateEntityLookAt: Boolean = false) {
+/** Viewer tracking only drives local head and eye motion. */
+internal class UserHeadFollower {
     var probeActive: Boolean = false
         private set
-    private var probeWatchSec = 0f
     private var neckYawDeg = 0f
     private var neckPitchDeg = 0f
 
     fun reset() {
         probeActive = false
-        probeWatchSec = 0f
         neckYawDeg = 0f
         neckPitchDeg = 0f
     }
@@ -69,26 +62,19 @@ internal class UserHeadFollower(private val immediateEntityLookAt: Boolean = fal
         qw: Float,
         enabled: Boolean,
         suppressed: Boolean,
+        viewpoint: String = "正面",
         fallbackYawDeg: Float = 0f,
         fallbackPitchDeg: Float = 0f,
     ): UserHeadPose {
         val dt = if (dtSec.isFinite()) dtSec.coerceIn(0f, 0.15f) else 0f
         val (rawYaw, rawPitch) = extractViewerAngles(qx, qy, qz, qw)
-        if (!probeActive) {
-            if (abs(rawYaw) > 0.35f || abs(rawPitch) > 0.35f) {
-                probeActive = true
-            } else if (enabled) {
-                probeWatchSec += dt
-            }
-        }
-        val useFallback = enabled && !suppressed && !probeActive &&
-            (immediateEntityLookAt || probeWatchSec >= 1.5f)
+        if (abs(rawYaw) > 0.35f || abs(rawPitch) > 0.35f) probeActive = true
 
         val goalYaw: Float
         val goalPitch: Float
         val gaze: GazeTarget
         when {
-            !enabled || suppressed -> {
+            !enabled || suppressed || (!probeActive && viewpoint == "背面") -> {
                 goalYaw = 0f
                 goalPitch = 0f
                 gaze = GazeTarget()
@@ -110,6 +96,12 @@ internal class UserHeadFollower(private val immediateEntityLookAt: Boolean = fal
                     )
                 }
             }
+            viewpoint == "左侧" || viewpoint == "右侧" -> {
+                val sign = if (viewpoint == "右侧") 1f else -1f
+                goalYaw = 18f * sign
+                goalPitch = 0f
+                gaze = GazeTarget(.65f * sign, 0f, active = true)
+            }
             else -> {
                 val safeYaw = if (fallbackYawDeg.isFinite()) fallbackYawDeg else 0f
                 val safePitch = if (fallbackPitchDeg.isFinite()) fallbackPitchDeg else 0f
@@ -127,7 +119,6 @@ internal class UserHeadFollower(private val immediateEntityLookAt: Boolean = fal
             neckPitchDeg = neckPitchDeg.coerceIn(-16f, 16f),
             gazeTarget = gaze,
             probeActive = probeActive,
-            useEntityLookAtFallback = useFallback,
         )
     }
 }

@@ -2,6 +2,9 @@ package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.offset as offsetXY
@@ -83,6 +86,21 @@ internal object StagePositionStore {
     }
 }
 
+internal class StageDrag {
+    private var origin: StageOffset? = null
+    var consumed = false
+        private set
+
+    fun press() { if (origin == null) consumed = false }
+    fun start(position: StageOffset) {
+        origin = position
+        consumed = true
+    }
+    fun finish(): StageOffset? = origin.also { origin = null }
+}
+
+internal data class StageInteraction(val input: Modifier, val placement: Modifier)
+
 @Composable
 internal fun Modifier.stageInteraction(
     label: String,
@@ -91,8 +109,9 @@ internal fun Modifier.stageInteraction(
     allowHover: Boolean,
     onTap: () -> Unit,
     onReact: (PetMove) -> Unit,
+    onDrop: () -> Unit,
     onGaze: (GazeTarget) -> Unit = {},
-): Modifier {
+): StageInteraction {
     val context = LocalContext.current
     val scale = LocalDensity.current.density
     val hover = remember { MutableInteractionSource() }
@@ -100,22 +119,36 @@ internal fun Modifier.stageInteraction(
     val react by rememberUpdatedState(onReact)
     val ready by rememberUpdatedState(canReact)
     val gaze by rememberUpdatedState(onGaze)
+    val drop by rememberUpdatedState(onDrop)
+    val gesture = remember { StageDrag() }
+    var pressed by remember { mutableStateOf(false) }
     val resetSeq by StagePositionStore.resetSeq.collectAsState()
     var position by remember { mutableStateOf(StagePositionStore.load(context)) }
     var dragging by remember { mutableStateOf(false) }
+    var handledReset by remember { mutableStateOf(resetSeq) }
     LaunchedEffect(resetSeq) {
-        if (resetSeq > 0L) position = StageOffset()
+        if (handledReset != resetSeq) {
+            handledReset = resetSeq
+            gesture.finish()
+            dragging = false
+            position = StageOffset()
+        }
     }
-    val x by animateFloatAsState(position.x, label = "stageX")
-    val y by animateFloatAsState(position.y, label = "stageY")
-    val z by animateFloatAsState(position.z, label = "stageZ")
-    LaunchedEffect(hovered, dragging, allowHover) {
-        if (allowHover && hovered && !dragging && ready) {
+    val touchScale by animateFloatAsState(
+        when { dragging -> 1.035f; pressed -> .955f; else -> 1f },
+        animationSpec = spring(dampingRatio = .53f, stiffness = 520f), label = "touch"
+    )
+    LaunchedEffect(hovered, dragging, pressed, allowHover) {
+        if (allowHover && hovered && !dragging && !pressed && ready) {
             delay(2200)
             if (ready) react(PetMove.wink)
         }
     }
-    return offsetXY(x.dp, y.dp).offset(z = z.dp)
+    // Keep the pointer surface stationary. Only the model travels under the ray.
+    val placement = Modifier.offsetXY(position.x.dp, position.y.dp)
+        .offset(z = position.z.dp)
+        .graphicsLayer { scaleX = touchScale; scaleY = touchScale }
+    val input = this
         .onSizeChanged {
             position = position.clamp(it.width / scale, it.height / scale)
         }
@@ -123,13 +156,15 @@ internal fun Modifier.stageInteraction(
         .pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
-                    val event = awaitPointerEvent()
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type == PointerEventType.Press) gesture.press()
+                    pressed = event.changes.any { it.pressed }
                     when (event.type) {
                         PointerEventType.Enter, PointerEventType.Move -> {
-                            val pos = event.changes.firstOrNull()?.position
+                            val pos = if (dragging) null else event.changes.firstOrNull()?.position
                             if (pos != null && size.width > 0 && size.height > 0) {
-                                val nx = ((pos.x / size.width) * 2f - 1f).coerceIn(-1f, 1f)
-                                val ny = (1f - (pos.y / size.height) * 2f).coerceIn(-1f, 1f)
+                                val nx = (((pos.x - position.x * density) / size.width) * 2f - 1f).coerceIn(-1f, 1f)
+                                val ny = (1f - ((pos.y - position.y * density) / size.height) * 2f).coerceIn(-1f, 1f)
                                 gaze(GazeTarget(nx, ny, active = true))
                             }
                         }
@@ -139,18 +174,39 @@ internal fun Modifier.stageInteraction(
                 }
             }
         }
-        .pointerInput(context) {
+        .combinedClickable(
+            interactionSource = hover, indication = null,
+            onClickLabel = label,
+            onClick = { if (canTap && !gesture.consumed && !dragging) onTap() },
+            onDoubleClick = {
+                if (!gesture.consumed && !dragging) {
+                    position = StageOffset()
+                    StagePositionStore.save(context, position)
+                }
+            },
+            onLongClickLabel = "抱抱",
+            onLongClick = { if (ready && !dragging && !gesture.consumed) react(PetMove.hug) },
+        )
+        .pointerInput(context, resetSeq) {
             try {
                 detectSpatialDragGesture(
                     context,
-                    onDragStart = { _, _ -> dragging = true },
+                    onDragStart = { _, _ ->
+                        gesture.start(position)
+                        dragging = true
+                        gaze(GazeTarget())
+                    },
                     onDragEnd = {
                         dragging = false
-                        StagePositionStore.save(context, position)
+                        val origin = gesture.finish()
+                        if (origin != null && origin != position) {
+                            StagePositionStore.save(context, position)
+                            if (ready) drop()
+                        }
                     },
                     onDragCancel = {
                         dragging = false
-                        StagePositionStore.save(context, position)
+                        gesture.finish()?.let { position = it }
                     },
                 ) { event ->
                     val delta = event.dragAmount
@@ -159,16 +215,9 @@ internal fun Modifier.stageInteraction(
                 }
             } finally {
                 dragging = false
+                pressed = false
+                gesture.finish()?.let { position = it }
             }
         }
-        .combinedClickable(
-            onClickLabel = label,
-            onClick = { if (canTap) onTap() },
-            onDoubleClick = {
-                position = StageOffset()
-                StagePositionStore.save(context, position)
-            },
-            onLongClickLabel = "抱抱",
-            onLongClick = { if (ready && !dragging) react(PetMove.hug) },
-        )
+    return StageInteraction(input, placement)
 }
