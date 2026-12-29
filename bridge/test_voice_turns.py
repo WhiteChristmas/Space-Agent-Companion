@@ -9,6 +9,17 @@ from voice_turns import WakeGate, speech_parts, spoken_text, synthesize_ahead
 
 
 class VoiceTurnsTest(unittest.IsolatedAsyncioTestCase):
+    def test_long_digital_lead_removes_only_zeros_beyond_normal_trim(self):
+        prefix = b"\x08\x00" * (24 * 180)
+        voice = b"\x01\x00" + b"\x00\x80" * 24000
+        raw = prefix + bytes(48 * 220) + voice
+        self.assertEqual(trim_quiet_lead(raw), prefix[48 * 120:] + bytes(48 * 60) + voice)
+        # A single low-level sample before the gap prevents extra trimming.
+        soft = b"\xff\xff" + bytes(48 * 220)
+        self.assertEqual(trim_quiet_lead(prefix + soft + voice), prefix[48 * 120:] + soft + voice)
+        self.assertEqual(len(trim_quiet_lead(bytes(48 * 400) + voice[:48 * 800])), 48000)
+        self.assertEqual(len(trim_quiet_lead(bytes(48 * 800) + voice)), 48 * 500 + len(voice))
+
     def test_quiet_lead_keeps_soft_onsets_and_caps_removal(self):
         peak = b"\x00\x80"  # PCM16 minimum must not overflow an absolute value.
         soft = b"\xdf\xff" * (24 * 30)  # -33, just over the quiet threshold

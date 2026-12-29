@@ -341,8 +341,7 @@ def prepare_pcm_for_playback(
 
 def trim_quiet_lead(pcm: bytes) -> bytes:
     """Shorten near-silence only before the first 24 kHz PCM16 speech block."""
-    # Keep 60 ms for quiet consonants and the 15 ms attack. Inspect at most
-    # 180 ms and never remove more than 120 ms of the streaming buffer.
+    # Keep 60 ms for quiet consonants and the 15 ms attack.
     keep, limit = 60 * 24, 120 * 24
     if len(pcm) % 2 or len(pcm) <= keep * 2:
         return pcm
@@ -352,7 +351,19 @@ def trim_quiet_lead(pcm: bytes) -> bytes:
     window = samples[:keep + limit]
     active = np.flatnonzero((window > 32) | (window < -32))
     onset = int(active[0]) if active.size else len(window)
-    return pcm[2 * max(0, onset - keep):]
+    start = max(0, onset - keep)
+    # Some generated greetings have a long run of digital zeros after the
+    # quiet prefix. Only shorten that run, preserving its two boundaries and
+    # at least one second of audio to cover generation of the next block.
+    edge = limit + keep
+    if start == limit and len(samples) > limit + 24000:
+        zeros = samples[edge:edge + 240 * 24]
+        nonzero = np.flatnonzero(zeros)
+        length = int(nonzero[0]) if nonzero.size else len(zeros)
+        extra = min(length - keep, len(samples) - start - 24000)
+        if extra > 0:
+            return pcm[2 * start:2 * edge] + pcm[2 * (edge + extra):]
+    return pcm[2 * start:]
 
 
 async def play_reply(audio, send, *, first_in_turn=False):
