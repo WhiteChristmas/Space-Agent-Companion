@@ -33,7 +33,7 @@ class OfflineSynthesisTests(unittest.IsolatedAsyncioTestCase):
         speaker.neural = neural
         rows = []
         for role, first in (("naiwa", 2), ("whale", 3), ("dragon", 1)):
-            rows.append(await measure(speaker, role, "测试", clock=iter([0, first, 5]).__next__))
+            rows.append(await measure(speaker, role, "测试", clock=iter([0, first, first, 5]).__next__))
         self.assertEqual(100, rows[0]["audio_ms"])
         self.assertEqual(5000, rows[0]["done_ms"])
         summary = summarize(rows)
@@ -44,6 +44,33 @@ class OfflineSynthesisTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({"median": 50, "p95": 50}, summary["cosy"]["lead_ms"])
         self.assertEqual(0, summary["cosy"]["tail_ms"]["p95"])
         self.assertEqual(1000, summary["windows_fallback"]["median_ms"])
+
+    async def test_gap_estimate_carries_buffer_and_restarts_after_each_stall(self):
+        async def neural(text, *, character):
+            yield b""
+            for _ in range(int(text)):
+                yield b"\x00\x10" * 2400
+
+        async def sample(*times):
+            return await measure(SimpleNamespace(neural=neural), "naiwa", str(len(times)),
+                                 clock=iter([0, *times, 9]).__next__)
+
+        stalled = await sample(1, 1.01, 1.25, 1.38)
+        self.assertEqual((4, 80, 50), tuple(stalled[k] for k in ("blocks", "gap_ms", "max_gap_ms")))
+        smooth = await sample(1, 1.01, 1.19)
+        single = await sample(1)
+        self.assertNotIn("streaming", summarize([single])["cosy"])
+        report = summarize([stalled, smooth, single])["cosy"]["streaming"]
+        self.assertEqual(dict(count=2, with_gaps=1, worst_gap_ms=50, p95_total_gap_ms=76), report)
+
+    async def test_gap_estimate_uses_trimmed_first_block(self):
+        async def neural(text, *, character):
+            yield bytes(48 * 180) + b"\x00\x10" * 2400
+            yield b"\x00\x10" * 2400
+
+        row = await measure(SimpleNamespace(neural=neural), "naiwa", "测试",
+                            clock=iter([0, 1, 1.2, 2]).__next__)
+        self.assertEqual(40, row["gap_ms"])
 
     async def test_quiet_edges_across_blocks_ignore_internal_pauses(self):
         async def neural(text, *, character):

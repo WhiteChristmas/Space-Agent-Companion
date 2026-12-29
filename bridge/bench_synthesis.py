@@ -18,6 +18,9 @@ async def measure(speaker, role, sentence, *, clock=perf_counter, recognizer=Non
     speaker.on_fallback = fallback.append
     start = clock()
     first = None
+    buffered_until = None
+    blocks = 0
+    gaps = []
     onset = last = None
     total = 0
     removed = 0
@@ -26,11 +29,21 @@ async def measure(speaker, role, sentence, *, clock=perf_counter, recognizer=Non
         async for block in stream:
             if not block:
                 continue
+            arrival = (clock() - start) * 1000
             if first is None:
-                first = (clock() - start) * 1000
+                first = arrival
                 original = len(block)
                 block = trim_quiet_lead(block)
                 removed = (original - len(block)) / 48
+            # Simulate uninterrupted 24 kHz playback starting at the first
+            # block. Surplus audio carries over, deficits reset the clock.
+            if buffered_until is None:
+                buffered_until = arrival
+            elif arrival > buffered_until:
+                gaps.append(arrival - buffered_until)
+                buffered_until = arrival
+            buffered_until += len(block) / 48
+            blocks += 1
             if recognizer is not None:
                 pcm.extend(block)
             samples = np.frombuffer(block, dtype="<i2")
@@ -44,6 +57,8 @@ async def measure(speaker, role, sentence, *, clock=perf_counter, recognizer=Non
     if onset is None:
         return {"engine": engine, "failure": "silent"}
     row = {"engine": engine, "first_ms": round(first, 2),
+           "blocks": blocks, "gap_ms": round(sum(gaps), 2),
+           "max_gap_ms": round(max(gaps, default=0), 2),
            "done_ms": round((clock() - start) * 1000, 2), "audio_ms": round(total / 24, 2),
            "trimmed_ms": round(removed, 2), "lead_ms": round(onset / 24, 2),
            "tail_ms": round((total - last) / 24, 2)}
@@ -66,6 +81,12 @@ def summarize(rows):
             values = [r["first_ms"] for r in valid]
             report[engine] = dict(count=len(valid), median_ms=percentile(values, .5),
                                   p95_ms=percentile(values, .95))
+            streamed = [r for r in valid if r.get("blocks", 0) > 1]
+            if streamed:
+                report[engine]["streaming"] = dict(
+                    count=len(streamed), with_gaps=sum(r["gap_ms"] > 0 for r in streamed),
+                    worst_gap_ms=max(r["max_gap_ms"] for r in streamed),
+                    p95_total_gap_ms=percentile([r["gap_ms"] for r in streamed], .95))
             for field in ("lead_ms", "tail_ms", "trimmed_ms"):
                 times = [r[field] for r in valid if field in r]
                 if times:
