@@ -4,6 +4,8 @@
 
 ## 未发布 · 语音连续性
 
+- **扩容 CosyVoice CUDA 图缓存（`1024 → 1536`）、优化后段分句（`60 → 16` 字）并完成三角色全量加速实测**：消除大肥鱼短首句配 39 字后段掉出加速缓存造成的 `283 ms` 跨句等待。RTX 5070 上 `bench_transitions.py`（默认及 `--compare` `short`/`merged`/`split` 共 21 组）全部实现 `0.02–0.08 ms` 等待与 `+911` 至 `+5,008 ms` 缓冲余量，大肥鱼 `short` 后段由 `2242 ms` 降至 `990–992 ms`。补齐本机 `reference-dragon.wav`（8.00 s，Qwen3-TTS `sohee`，SenseVoice 98%，未入库）后，`bench_synthesis.py --verify` 三角色均 **20/20 原生 CosyVoice 3、零缺口、零回退**：奶蛙中位数/P95 `1002.9 / 1068.4 ms`（15/20）、大肥鱼 `926.0 / 1068.3 ms`（16/20）、龙娘 `814.1 / 980.6 ms`（18/20）。待头显 08c 端到端与人工听感复核。
+
 - **修复工作区自动放行工具时报错 `TypeError`**：`TaskJournal.record_started` 补齐 `device_id`/`character_id` 参数与 `INSERT ... ON CONFLICT DO UPDATE`，避免在默认「工作区放开」或「完全放开」模式下执行只读/命令工具时触发 `Agent turn failed: response (TypeError)`。
 
 - **Windows 客户端新增「模型与 API 密钥」设置与语音选项持久化**：控制中心「设置」页将「模型与 API 密钥」与「语音工作室」前置，支持直接填写/清除 `Gemini API Key`、模型名称及可选 OpenAI 兼容接口地址与密钥并即时热生效（配置 Gemini Key 后立即显示 `Gemini` 合成引擎）。密钥通过 Windows DPAPI 加密保存在 `%LOCALAPPDATA%\VRCompanion\api_keys.dpapi`，仅回显尾号，不写入环境变量或透传至子命令与头显；「语音工作室」所选引擎、音色与语速同步持久化。

@@ -75,7 +75,7 @@ def _split_spoken(text):
     start = 0
     for match in re.finditer(r'[。！？!?；;\n]+[”」’"]*|(?<!\d)\.(?=\s)', text):
         end = match.end()
-        minimum = 12 if not parts else 60
+        minimum = 12 if not parts else 16
         if end - start >= minimum and len(text) - end >= 10:
             parts.append(text[start:end].strip())
             start = end

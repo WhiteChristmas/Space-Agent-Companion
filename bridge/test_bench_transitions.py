@@ -34,8 +34,10 @@ class TransitionsTest(unittest.IsolatedAsyncioTestCase):
     def test_comparison_preserves_all_words_and_punctuation(self):
         choices = layouts()
         self.assertLess(len(choices["short"][0]), len(choices["merged"][0]))
+        self.assertEqual(2, len(choices["short"]))
+        self.assertEqual(2, len(choices["merged"]))
+        self.assertEqual(3, len(choices["split"]))
         for parts in choices.values():
-            self.assertEqual(2, len(parts))
             self.assertEqual(REPLY, "".join(parts))
 
     async def test_preselected_split_times_first_audio_and_onset(self):
@@ -76,10 +78,10 @@ class TransitionsTest(unittest.IsolatedAsyncioTestCase):
                 await send(frame)
 
         with patch.object(speaker.gpu, "chunks", chunks), patch("speech.cosy_reference"):
-            rows = await measure(speaker, "whale", play=play,
+            rows = await measure(speaker, "whale", parts=layouts()["short"], play=play,
                                  clock=iter([1, 2, 2.04, 4]).__next__)
         self.assertEqual([True, False], flags)
-        self.assertEqual([("cosy", text, "whale") for text in speech_parts(REPLY)], calls)
+        self.assertEqual([("cosy", text, "whale") for text in layouts()["short"]], calls)
         self.assertEqual([dict(wait_ms=40, tail_ms=80, lead_ms=25, pause_ms=145)], rows)
 
     async def test_missing_reference_never_counts_windows_as_cosy(self):

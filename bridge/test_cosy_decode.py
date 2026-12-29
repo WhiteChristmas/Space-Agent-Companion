@@ -30,10 +30,11 @@ class CosyDecodeTests(unittest.TestCase):
 
     def test_padded_or_oversized_requests_keep_the_original_path(self):
         self.graph.install(self.lm)
-        self.assertEqual(list(self.decode()), ["fast"])
-        self.assertEqual(list(self.decode(prompt=25)), ["standard"])
+        limit = CosyDecodeGraph.capacity
+        self.assertEqual(list(self.decode(prompt=limit - 1000, maximum=1000)), ["fast"])
+        self.assertEqual(list(self.decode(prompt=limit - 999, maximum=1000)), ["standard"])
         self.assertEqual(list(self.decode(batch=2)), ["standard"])
-        self.assertEqual(list(self.decode(maximum=1001)), ["standard"])
+        self.assertEqual(list(self.decode(prompt=24, maximum=limit - 23)), ["standard"])
         self.assertIs(self.encoder.forward_one_step, self.original)
 
     def test_interrupt_and_failure_restore_the_original_step(self):

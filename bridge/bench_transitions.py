@@ -19,7 +19,7 @@ REPLY = "".join(SENTENCES)
 
 def layouts():
     first, second, third = SENTENCES
-    return {"short": [first, second + third], "merged": [first + second, third]}
+    return {"short": [first, second + third], "merged": [first + second, third], "split": list(SENTENCES)}
 
 
 class TimedVoice(LocalVoice):
@@ -107,7 +107,7 @@ async def compare(speaker, role):
         pass
     worker = speaker.gpu.process
     choices = layouts()
-    for index, name in enumerate(("short", "merged", "merged", "short"), 1):
+    for index, name in enumerate(("short", "merged", "split", "split", "merged", "short"), 1):
         timing = {}
         async with asyncio.timeout(120):
             rows = await measure(speaker, role, parts=choices[name], timing=timing)
@@ -125,7 +125,14 @@ async def main(compare_layouts=False):
         if not speaker.gpu.resident:
             raise RuntimeError("This benchmark requires NAIWA_KEEP_WARM=1")
         await asyncio.gather(*tuple(speaker.gpu.pending))
-        for role in ("naiwa", "whale"):
+        roles = ["naiwa", "whale"]
+        from voice_worker import cosy_reference
+        try:
+            cosy_reference("dragon")
+            roles.append("dragon")
+        except (FileNotFoundError, ValueError):
+            pass
+        for role in roles:
             if compare_layouts:
                 await compare(speaker, role)
                 continue

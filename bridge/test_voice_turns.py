@@ -139,6 +139,16 @@ class VoiceTurnsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("".join(parts), line)
         self.assertEqual(4, len(parts))
         self.assertTrue(all(p.endswith("。") for p in parts))
+        # Short first segment stays fast while a ~39-char tail splits cleanly.
+        multi = "今天我们一起去海边散步吧。出发之前，记得带上水和一把小雨伞。我们可以沿着海岸慢慢走，等太阳落山了再回家。"
+        self.assertEqual(
+            [
+                "今天我们一起去海边散步吧。",
+                "出发之前，记得带上水和一把小雨伞。",
+                "我们可以沿着海岸慢慢走，等太阳落山了再回家。",
+            ],
+            speech_parts(multi),
+        )
 
     async def test_prefetch_stays_one_ahead_and_cancels(self):
         speaker = AsyncMock()

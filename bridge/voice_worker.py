@@ -56,7 +56,7 @@ def compact_cosy_weights(model, torch):
 
 class CosyDecodeGraph:
     """Replay the pinned Qwen2 backbone's single-token step on one serial worker."""
-    capacity = 1024
+    capacity = 1536
 
     def __init__(self, encoder, torch):
         from transformers import StaticCache

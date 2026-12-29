@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from local_voice import LocalVoice, MAX_BYTES
 from commands import NAIWA_INTRO
-from voice_worker import compact_cosy_weights, interruptible_cosy, read_requests
+from voice_worker import CosyDecodeGraph, compact_cosy_weights, interruptible_cosy, read_requests
 from speech import Speaker, play_reply
 from setup_voice import verify_line
 from server import serve
@@ -82,6 +82,7 @@ class VoicePipeTests(unittest.IsolatedAsyncioTestCase):
             compact_cosy_weights(model, torch)
         Linear.half.assert_called_once()
         embedding.half.assert_not_called()
+        self.assertGreaterEqual(CosyDecodeGraph.capacity, 1536)
 
     async def test_warm_intro_is_role_bound_and_not_a_conversation_cache(self):
         intro = b"ab" * 24000

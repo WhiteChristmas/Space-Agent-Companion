@@ -41,7 +41,8 @@ adb -s emulator-5554 shell am instrument -w -e class "$pkg.MotionSmokeTest#portr
 - [ ] 体验 09 · 与 08c 共用真机语音记录。已通过[标记与暂停测试](bridge/test_timing_export.py)和[双连接乱序回执测试](bridge/test_desktop.py)。待按三个场景分别测量首声、打断残音与句尾杂音。
 - [x] 08c 离线准备 · [三角色各 20 句](DEVELOPMENT.md#cosyvoice-3-本机复测)已测。奶蛙与大肥鱼使用 CosyVoice，GPT 龙娘回退到 Windows。模拟打断已改用真实任务取消路径，验收表按阶段列出中位数和 P95。
 - [x] 08c 离线加速对照 · 奶蛙、大肥鱼各 20 句，常规解码与加速解码的自动识别匹配数分别保持在 15/20、16/20。[复测命令](DEVELOPMENT.md#cosyvoice-3-本机复测)支持按句核对。
-- [ ] 08c 音色核对 · 人工复听“大忙”等识别有偏差的词及句首句尾。GPT 龙娘使用已获授权的专属参考音后，重新检查 20 句是否仍发生回退。保留 Windows 回退结果供排查。
+- [x] 08c 三角色 CosyVoice 全量加速复测（2026-12-30） · 扩容 `CosyDecodeGraph.capacity=1536` 并优化后段分句（`16` 字），本机生成 `reference-dragon.wav`（8.00 s，Qwen3-TTS `sohee`，SenseVoice 98%）。21 组跨句对照等待 `0.02–0.08 ms`、零缺口；三角色各 20 句零回退（奶蛙 `1003 ms` 15/20、大肥鱼 `926 ms` 16/20、龙娘 `814 ms` 18/20）。
+- [ ] 08c 音色核对 · 人工复听“大忙”等识别有偏差的词及句首句尾，并复听本机龙娘参考音及前导低电平（中位数 `340.5 ms`）。
 
 <a id="trial-600"></a>
 ## 2026-12-27 · 6.0.0 试用
