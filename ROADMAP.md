@@ -8,9 +8,9 @@
 
 | 渠道 | 版本 | 已核对的状态 |
 | --- | --- | --- |
-| Vibe Lab 国内区 | 5.3.0 在线，6.0.0 审核中 | 北京时间 12 月 29 日 17:02 提交 [b220ffb](https://github.com/WhiteChristmas/Space-Agent-Companion/commit/b220ffb)，17:05 进入审核（`SUBMIT_REVIEW`）。 |
+| Vibe Lab 国内区 | 6.0.0 在线 | 北京时间 12 月 29 日 23:41 审核通过 [b220ffb](https://github.com/WhiteChristmas/Space-Agent-Companion/commit/b220ffb)（`REVIEW_APPROVED`）。 |
 | Vibe Lab 国际区 | 5.3.0 审核中 | 尚无在线版本。 |
-| [开发分支](app/build.gradle.kts) | 6.0.0（35） | [5328c2e 的自动检查](https://github.com/WhiteChristmas/Space-Agent-Companion/actions/runs/52551146552)通过。下列 Windows 语音改动在国区送审之后合入，尚未随版本发布。 |
+| [开发分支](app/build.gradle.kts) | 6.1.0（36） | 两端版本同步。更新 Windows 服务后生效，单独升级头显不会加速电脑端合成。 |
 
 ### Windows 语音进展
 
@@ -37,7 +37,7 @@
 
 ## 下一轮真机验收
 
-分别记录头显和电脑端的提交号、构建号、设备和系统版本。同为 6.0.0（35）的调试包可能包含不同修复。使用[本地验收表](DEVELOPMENT.md#生成设备验收记录)记录结果，缺失的测量项保留为待验。
+分别记录头显和电脑端的提交号、构建号、设备和系统版本。同为 6.1.0（36）的调试包可能包含不同修复。使用[本地验收表](DEVELOPMENT.md#生成设备验收记录)记录结果，缺失的测量项保留为待验。
 
 | 顺序 | 操作 | 通过条件 |
 | --- | --- | --- |

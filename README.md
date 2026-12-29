@@ -26,7 +26,7 @@
   <a href="ASSETS.md">Assets</a>
 </p>
 
-> **6.0.0 · Development build** (`versionCode 35`): PICO headset, Windows Control Center, and local bridge share the same version. See [ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md#trial-600) for current status and open on-device checks.
+> **6.1.0 · Voice update** (`versionCode 36`): PICO headset, Windows Control Center, and local bridge share the same version. Update the Windows bridge as well as the headset to get faster local CosyVoice replies. See [ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md#trial-600) for current status and open on-device checks.
 
 ![Space Agent Companion 6.0.0 Windows Control Center preview showing a connected headset, next-step guidance, TLS address and fingerprint, live Codex task, and service components](docs/images/overview-6.png)
 

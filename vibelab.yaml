@@ -19,10 +19,11 @@ app:
   detail_images: [vibelab-assets/detail.png]
   videos: []
 version:
-  name: "6.0.0"
+  name: "6.1.0"
   notes: >-
-    Manage memories separately for each character, share selected summaries,
-    and pause proactive messages. Follow Codex tasks across reconnects.
+    Update the Windows companion to speed up local CosyVoice replies on supported GPUs.
+    Voice interruptions now release the previous response sooner. Automatic fallback
+    keeps standard decoding available for long sentences.
 build:
   repo_url: https://github.com/WhiteChristmas/Space-Agent-Companion
   repo_visibility: public
