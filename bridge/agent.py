@@ -113,6 +113,7 @@ class AgentSession:
         self.speech_started_at = None
         self.pending_timings = {}
         self.listening = False
+        self.speaking = False
         self.endpoint = None
         self.muted = False
         self.started = False
@@ -192,6 +193,7 @@ class AgentSession:
 
     async def interrupt(self):
         self.active_turn_id = self.turn_seq + 1
+        self.speaking = False
         if self.turn and not self.turn.done():
             self.last_behavior = self.behavior.on_interrupt()
             self.turn.cancel()
@@ -460,6 +462,7 @@ class AgentSession:
                         else:
                             await self.mood("speaking")
                         speaking = True
+                        self.speaking = True
                     await play_reply(audio, send_audio, first_in_turn=not first)
 
         def on_text(partial):
@@ -484,7 +487,7 @@ class AgentSession:
                 except Exception:
                     await self.emit("transcript", role="system", text="语音识别失败，可以再说一次或打字。")
                     return
-            if not text:
+            if not text or not any(ch.isalnum() for ch in text):
                 return
             recognized = time.monotonic()
             await self.emit("transcript", role="user", text=text)
@@ -657,6 +660,7 @@ class AgentSession:
             await self.emit("transcript", role="system", text=message + "已执行的任务不会自动重跑。")
             await asyncio.sleep(1)
         finally:
+            self.speaking = False
             await stop_lead()
             if self.started:
                 await self.mood("working" if self.tasks else "idle")
@@ -689,6 +693,7 @@ class AgentSession:
             try:
                 async with aclosing(synthesize_ahead(self.speaker, answer, True, character=self.character)) as stream:
                     async for pcm in stream:
+                        self.speaking = True
                         await self.mood("speaking")
                         await play_reply(pcm, self.ws.send)
             except Exception:
@@ -696,6 +701,7 @@ class AgentSession:
         except Exception:
             await self.emit("transcript", role="system", text="图片分析失败，请检查模型是否支持图片输入。")
         finally:
+            self.speaking = False
             if self.started:
                 await self.mood("working" if self.tasks else "idle")
 
@@ -742,7 +748,10 @@ class AgentSession:
                 if isinstance(message, bytes):
                     if not self.started or self.muted or not self.endpoint:
                         continue
-                    started, segments = self.endpoint.accept(message)
+                    try:
+                        started, segments = self.endpoint.accept(message, speaking=self.speaking)
+                    except TypeError:
+                        started, segments = self.endpoint.accept(message)
                     if self.wake.phrase:
                         if started or segments:
                             self.listening = not segments
@@ -765,6 +774,11 @@ class AgentSession:
                         self.speech_started_at = None
                         await self.interrupt()
                         self.turn = asyncio.create_task(self.respond(samples=samples, endpoint_ms=ep_ms))
+                    if self.listening and not segments and not getattr(self.endpoint, "is_speech_active", True):
+                        self.listening = False
+                        self.speech_started_at = None
+                        if not self.turn or self.turn.done():
+                            await self.mood("working" if self.tasks else "idle")
                     continue
                 data = json.loads(message)
                 kind = data.get("type")
@@ -824,7 +838,10 @@ class AgentSession:
                     if waiting:
                         await self.interrupt()
                     if self.endpoint:
-                        self.endpoint.vad.reset()
+                        if callable(getattr(self.endpoint, "reset", None)):
+                            self.endpoint.reset()
+                        else:
+                            self.endpoint.vad.reset()
                     if self.muted and (not self.turn or self.turn.done()):
                         await self.mood("idle")
                 elif kind == "image" and self.started:

@@ -73,26 +73,76 @@ def voice_profile(character: str = "naiwa") -> dict:
     }
 
 
-class Endpoint:
-    def __init__(self):
-        cfg = sherpa.VadModelConfig()
-        cfg.silero_vad.model = str(MODELS / "silero_vad.onnx")
-        cfg.silero_vad.min_silence_duration = 0.52
-        cfg.silero_vad.min_speech_duration = 0.22
-        cfg.silero_vad.max_speech_duration = 20
-        self.vad = sherpa.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
+def _clamped_env(name: str, default: float, low: float, high: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if not np.isfinite(value):
+        return default
+    return max(low, min(high, value))
 
-    def accept(self, pcm: bytes):
+
+class Endpoint:
+    def __init__(self, *, vad=None, barge_in_ms=None, idle_onset_ms=None, barge_in_rms=None):
+        if vad is None:
+            cfg = sherpa.VadModelConfig()
+            cfg.silero_vad.model = str(MODELS / "silero_vad.onnx")
+            cfg.silero_vad.min_silence_duration = 0.52
+            cfg.silero_vad.min_speech_duration = 0.22
+            cfg.silero_vad.max_speech_duration = 20
+            self.vad = sherpa.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
+        else:
+            self.vad = vad
+        self.barge_in_ms = _clamped_env("NAIWA_BARGE_IN_MS", 240.0, 80.0, 600.0) if barge_in_ms is None else max(80.0, min(600.0, float(barge_in_ms)))
+        self.idle_onset_ms = 120.0 if idle_onset_ms is None else max(0.0, min(400.0, float(idle_onset_ms)))
+        self.barge_in_rms = _clamped_env("NAIWA_BARGE_IN_RMS", 0.015, 0.003, 0.15) if barge_in_rms is None else max(0.003, min(0.15, float(barge_in_rms)))
+        self._active_ms = 0.0
+        self._confirmed = False
+        self.dropped_false_starts = 0
+
+    def reset(self):
+        self.vad.reset()
+        self._active_ms = 0.0
+        self._confirmed = False
+
+    @property
+    def is_speech_active(self) -> bool:
+        return bool(self.vad.is_speech_detected() and self._confirmed)
+
+    def accept(self, pcm: bytes, *, speaking: bool = False):
         if not pcm or len(pcm) % 2 or len(pcm) > 64000:
             return False, []
         vad = self.vad
-        active = vad.is_speech_detected()
-        vad.accept_waveform(np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768)
+        wave = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        frame_ms = len(wave) / 16.0
+        rms = float(np.sqrt(np.mean(wave * wave)))
+        vad.accept_waveform(wave)
         segments = []
         while not vad.empty():
             segments.append(np.array(vad.front.samples, dtype=np.float32))
             vad.pop()
-        return not active and vad.is_speech_detected(), segments
+        detected = bool(vad.is_speech_detected())
+        started = False
+        if segments:
+            self._active_ms = 0.0
+            self._confirmed = False
+        elif detected:
+            threshold = self.barge_in_ms if speaking else self.idle_onset_ms
+            if (not speaking) or (rms >= self.barge_in_rms):
+                self._active_ms += frame_ms
+            if not self._confirmed and self._active_ms >= threshold:
+                self._confirmed = True
+                started = True
+        else:
+            if self._active_ms > 0 and not self._confirmed:
+                self.dropped_false_starts += 1
+            self._active_ms = 0.0
+            self._confirmed = False
+        return started, segments
 
 
 class Recognizer:
@@ -350,21 +400,24 @@ def trim_quiet_lead(pcm: bytes) -> bytes:
     samples = np.frombuffer(pcm, dtype="<i2")
     if not (samples.max() > 180 or samples.min() < -180):
         return pcm
+    # Long first streaming blocks (> 1 s) may carry -55 dBFS vocoder floor hum
+    # (single spikes > 32, RMS < 60) before speech onset. Trim only that floor
+    # while keeping at least 60 ms pre-roll, 1 s of buffer, and capping at 600 ms.
+    if len(samples) > 24000:
+        speech_onset = int(np.flatnonzero((samples > 180) | (samples < -180))[0])
+        step = 20 * 24
+        floor_end = speech_onset
+        for pos in range(0, speech_onset, step):
+            seg = samples[pos:min(pos + step, speech_onset)]
+            if float(np.sqrt(np.mean(seg.astype(np.float32) ** 2))) >= 60.0:
+                floor_end = pos
+                break
+        start = min(max(0, floor_end - keep), len(samples) - 24000, 600 * 24)
+        return pcm[2 * start:]
     window = samples[:keep + limit]
     active = np.flatnonzero((window > 32) | (window < -32))
     onset = int(active[0]) if active.size else len(window)
     start = max(0, onset - keep)
-    # Some generated greetings have a long run of digital zeros after the
-    # quiet prefix. Only shorten that run, preserving its two boundaries and
-    # at least one second of audio to cover generation of the next block.
-    edge = limit + keep
-    if start == limit and len(samples) > limit + 24000:
-        zeros = samples[edge:edge + 240 * 24]
-        nonzero = np.flatnonzero(zeros)
-        length = int(nonzero[0]) if nonzero.size else len(zeros)
-        extra = min(length - keep, len(samples) - start - 24000)
-        if extra > 0:
-            return pcm[2 * start:2 * edge] + pcm[2 * (edge + extra):]
     return pcm[2 * start:]
 
 

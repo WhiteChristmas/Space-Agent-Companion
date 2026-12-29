@@ -15,7 +15,7 @@ from commands import GESTURES, SHOW, SIGNATURE, gesture_sequence, pet_reply
 from extensions import install_extensions
 from memory import Memory
 from runtime import AgentRuntime, MAX_MESSAGE_BYTES, load_recognizer
-from speech import LivePcm, Speaker, make_tail_ramp, prepare_pcm_for_playback, strip_wav_header
+from speech import Endpoint, LivePcm, Speaker, make_tail_ramp, prepare_pcm_for_playback, strip_wav_header
 from workspace_tools import execute_tool, tool_declarations
 
 
@@ -372,6 +372,74 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.agent.turn.cancelled())
         self.assertEqual("interrupt", self.messages()[-1]["type"])
         self.assertIn("speaking", [m.get("state") for m in self.messages()])
+
+    async def test_noise_burst_while_speaking_does_not_interrupt_and_abandoned_onset_recovers_mood(self):
+        class ScriptedVad:
+            def __init__(self, states):
+                self.states = iter(states)
+                self.detected = False
+
+            def accept_waveform(self, wave):
+                self.detected = next(self.states, False)
+
+            def empty(self):
+                return True
+
+            def is_speech_detected(self):
+                return self.detected
+
+            def reset(self):
+                self.detected = False
+
+        def frame(ms, amplitude):
+            return int(amplitude).to_bytes(2, "little", signed=True) * (16 * ms)
+
+        # Phase 1: short 160 ms noise burst while speaking -> no interrupt.
+        # Phase 2: sustained 240 ms loud speech while speaking -> interrupts turn.
+        # Phase 3: idle onset (120 ms) followed by silence with zero segments -> mood recovers.
+        vad = ScriptedVad([
+            True, True, False,           # brief spike while speaking
+            True, True, True,            # sustained barge-in while speaking
+            True, True, False,           # abandoned idle onset
+        ])
+        frames = [
+            frame(80, 2000), frame(80, 2000), frame(80, 0),
+            frame(80, 2000), frame(80, 2000), frame(80, 2000),
+            frame(80, 500), frame(40, 500), frame(80, 0),
+        ]
+
+        async def client_stream():
+            for chunk in frames[:3]:
+                yield chunk
+            self.assertFalse(self.agent.turn.cancelled())
+            self.assertNotIn("interrupt", [m["type"] for m in self.messages()])
+            for chunk in frames[3:6]:
+                yield chunk
+            self.assertTrue(self.agent.turn.cancelled())
+            self.assertIn("interrupt", [m["type"] for m in self.messages()])
+            # Idle abandoned onset: enters listening then drops cleanly to idle.
+            for chunk in frames[6:]:
+                yield chunk
+
+        self.agent.started = True
+        self.agent.speaking = True
+        self.agent.endpoint = Endpoint(vad=vad, barge_in_ms=240, idle_onset_ms=120, barge_in_rms=0.015)
+        self.agent.turn = asyncio.create_task(asyncio.sleep(10))
+        self.ws.__aiter__ = lambda self=self.ws: client_stream()
+        await self.agent.handle_client_messages()
+        self.assertFalse(self.agent.listening)
+        self.assertEqual([m.get("state") for m in self.messages() if m.get("type") == "pet"][-2:], ["listening", "idle"])
+
+    async def test_punctuation_only_asr_is_ignored_without_calling_brain(self):
+        self.agent.recognizer = unittest.mock.Mock(recognize=unittest.mock.Mock(return_value="。"))
+        await self.agent.respond(samples=[0.0] * 1600)
+        self.brain.answer.assert_not_awaited()
+        self.assertFalse(any(m.get("type") == "transcript" and m.get("role") == "user" for m in self.messages()))
+        self.agent.recognizer.recognize.return_value = "嗯"
+        self.brain.answer.return_value = "我在听。"
+        await self.agent.respond(samples=[0.0] * 1600)
+        self.brain.answer.assert_awaited_once()
+        self.assertTrue(any(m.get("type") == "transcript" and m.get("text") == "嗯" for m in self.messages()))
 
     async def test_interrupt_does_not_replay_or_abort_tool(self):
         started, finish = asyncio.Event(), asyncio.Event()

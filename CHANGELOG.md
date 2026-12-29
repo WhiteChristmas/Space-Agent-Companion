@@ -4,6 +4,10 @@
 
 ## 未发布 · 语音连续性
 
+- **长首块底噪裁剪、自然留白参考音与环境噪声防误打断（6.1）**：
+  - 通过 RTX 5070 波形采样确认 CosyVoice 3 声码器在开口前输出 `-55 dBFS` 底噪（`max ≤ 94`、`rms ≤ 34.2`），使原有单采样 `> 32` 门槛跳过大肥鱼与龙娘的首块裁剪；且过紧的 `35/50 ms` 参考音裁剪会损伤龙娘零样本留白（首包 `814 → 977 ms`、前导 `340 → 541 ms`）。现将 [setup_voice.py](bridge/setup_voice.py) `trim_reference_pcm` 默认留白设为 `100/120 ms`（`10 ms` 淡入淡出，新增 `--trim-reference`），并将 [speech.py](bridge/speech.py) `trim_quiet_lead` 在长首块（`> 1 s`）改用 20 ms 窗 RMS `≥ 60.0` 定位底噪终点（保留 `60 ms` 起音、至少 `1 s` 缓冲、上限 `600 ms`）。重新生成本机 `reference-whale.wav`（`10.18 s`，100%）与 `reference-dragon.wav`（`5.72 s`，96%，均未入库）后，RTX 5070 预热 **`19.9 s`**，三角色 `bench_synthesis.py --verify` 均 **20/20 原生 CosyVoice 3、零缺口、零回退**：奶蛙首包中位数/P95 **`1015.6 / 1055.2 ms`**、前导 **`74.2 ms`**（裁剪 `90.0 ms`，`15/20`）；大肥鱼 **`994.9 / 1191.8 ms`**、前导 **`60.0 ms` / P95 `73.0 ms`**（裁剪 `261.7 ms`，`19/20`）；龙娘 **`840.8 / 995.6 ms`**、前导 **`103.0 ms` / P95 `335.0 ms`**（裁剪 `120.0 ms`，`17/20`）。`bench_transitions.py --compare` 全部 18 组跨句等待 **`0.02–0.10 ms`**、缓冲余量 **`+894` 至 `+4,964 ms`**。
+  - [speech.py](bridge/speech.py) `Endpoint` 新增说话中插话门限（`NAIWA_BARGE_IN_MS=240`、`NAIWA_BARGE_IN_RMS=0.015`）与空闲起音确认（`idle_onset_ms=120`），补齐 `reset()`、`is_speech_active` 与 `dropped_false_starts`；[agent.py](bridge/agent.py) 跟踪 `self.speaking`、过滤纯标点 ASR 噪声结果，并在空段放弃聆听时自动恢复 `idle`/`working` 状态。验证：`bridge` **235/235**、`desktop` **17/17**、`tools` **6/6**、`build_checks` **3/3**。
+
 - **扩容 CosyVoice CUDA 图缓存（`1024 → 1536`）、优化后段分句（`60 → 16` 字）并完成三角色全量加速实测**：消除大肥鱼短首句配 39 字后段掉出加速缓存造成的 `283 ms` 跨句等待。RTX 5070 上 `bench_transitions.py`（默认及 `--compare` `short`/`merged`/`split` 共 21 组）全部实现 `0.02–0.08 ms` 等待与 `+911` 至 `+5,008 ms` 缓冲余量，大肥鱼 `short` 后段由 `2242 ms` 降至 `990–992 ms`。补齐本机 `reference-dragon.wav`（8.00 s，Qwen3-TTS `sohee`，SenseVoice 98%，未入库）后，`bench_synthesis.py --verify` 三角色均 **20/20 原生 CosyVoice 3、零缺口、零回退**：奶蛙中位数/P95 `1002.9 / 1068.4 ms`（15/20）、大肥鱼 `926.0 / 1068.3 ms`（16/20）、龙娘 `814.1 / 980.6 ms`（18/20）。待头显 08c 端到端与人工听感复核。
 
 - **修复工作区自动放行工具时报错 `TypeError`**：`TaskJournal.record_started` 补齐 `device_id`/`character_id` 参数与 `INSERT ... ON CONFLICT DO UPDATE`，避免在默认「工作区放开」或「完全放开」模式下执行只读/命令工具时触发 `Agent turn failed: response (TypeError)`。

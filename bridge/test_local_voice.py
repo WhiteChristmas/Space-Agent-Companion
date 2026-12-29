@@ -11,7 +11,11 @@ from local_voice import LocalVoice, MAX_BYTES
 from commands import NAIWA_INTRO
 from voice_worker import CosyDecodeGraph, compact_cosy_weights, interruptible_cosy, read_requests
 from speech import Speaker, play_reply
-from setup_voice import verify_line
+from pathlib import Path
+import tempfile
+import wave
+from setup_voice import trim_existing_reference, trim_reference_pcm, verify_line
+import setup_voice
 from server import serve
 from voice_turns import synthesize_ahead
 
@@ -247,3 +251,41 @@ class VoicePipeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out[:2], b"\0\0")
         self.assertEqual(out[960:3840], (pcm+pcm)[960:])
         self.assertTrue(out.endswith(bytes(2400)))
+
+    def test_trim_reference_pcm_removes_floor_hiss_and_preserves_edges(self):
+        # Floor hiss at +/-20, active tone at +/-4000 (plus int16 minimum safety check).
+        lead_hiss = b"\x14\x00" * (24 * 300)
+        tone = b"\x00\x80" + b"\xa0\x0f" * (24 * 120)
+        tail_hiss = b"\xec\xff" * (24 * 400)
+        raw = lead_hiss + tone + tail_hiss
+        trimmed = trim_reference_pcm(raw, keep_lead_ms=35, keep_tail_ms=50, fade_ms=8)
+        expected_len = (24 * 35 + len(tone) // 2 + 24 * 50) * 2
+        self.assertEqual(len(trimmed), expected_len)
+        self.assertEqual(int.from_bytes(trimmed[:2], "little", signed=True), 0)
+        self.assertEqual(int.from_bytes(trimmed[-2:], "little", signed=True), 0)
+        # Silent, empty, and odd-length buffers remain untouched.
+        self.assertEqual(trim_reference_pcm(b""), b"")
+        self.assertEqual(trim_reference_pcm(b"x"), b"x")
+        silent = b"\x10\x00" * (24 * 200)
+        self.assertEqual(trim_reference_pcm(silent), silent)
+
+    def test_trim_existing_reference_updates_wav_atomically(self):
+        raw = b"\x10\x00" * (24 * 350) + b"\x00\x20" * (24 * 200) + b"\x10\x00" * (24 * 500)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wav_path = root / "reference-dragon.wav"
+            txt_path = root / "reference-dragon.txt"
+            with wave.open(str(wav_path), "wb") as handle:
+                handle.setparams((1, 2, 24000, 0, "NONE", ""))
+                handle.writeframes(raw)
+            txt_path.write_text("哼，测试文本。", encoding="utf-8")
+            recognizer = Mock(recognize=Mock(return_value="哼测试文本"))
+            with patch.object(setup_voice, "ROOT", root):
+                out_path, before_s, after_s = trim_existing_reference("dragon", recognizer)
+            self.assertEqual(out_path, wav_path)
+            self.assertAlmostEqual(before_s, 1.05, places=2)
+            self.assertAlmostEqual(after_s, 0.42, places=2)
+            self.assertEqual(txt_path.read_text(encoding="utf-8"), "哼，测试文本。")
+            self.assertFalse(wav_path.with_suffix(".wav.part").exists())
+            with wave.open(str(wav_path), "rb") as handle:
+                self.assertEqual(handle.getnframes(), round(after_s * 24000))

@@ -42,7 +42,8 @@ adb -s emulator-5554 shell am instrument -w -e class "$pkg.MotionSmokeTest#portr
 - [x] 08c 离线准备 · [三角色各 20 句](DEVELOPMENT.md#cosyvoice-3-本机复测)已测。奶蛙与大肥鱼使用 CosyVoice，GPT 龙娘回退到 Windows。模拟打断已改用真实任务取消路径，验收表按阶段列出中位数和 P95。
 - [x] 08c 离线加速对照 · 奶蛙、大肥鱼各 20 句，常规解码与加速解码的自动识别匹配数分别保持在 15/20、16/20。[复测命令](DEVELOPMENT.md#cosyvoice-3-本机复测)支持按句核对。
 - [x] 08c 三角色 CosyVoice 全量加速复测（2026-12-30） · 扩容 `CosyDecodeGraph.capacity=1536` 并优化后段分句（`16` 字），本机生成 `reference-dragon.wav`（8.00 s，Qwen3-TTS `sohee`，SenseVoice 98%）。21 组跨句对照等待 `0.02–0.08 ms`、零缺口；三角色各 20 句零回退（奶蛙 `1003 ms` 15/20、大肥鱼 `926 ms` 16/20、龙娘 `814 ms` 18/20）。
-- [ ] 08c 音色核对 · 人工复听“大忙”等识别有偏差的词及句首句尾，并复听本机龙娘参考音及前导低电平（中位数 `340.5 ms`）。
+- [x] 6.1 声码器底噪裁剪与环境噪声防误打断（2026-12-30） · `trim_quiet_lead` 长首块改用 20 ms 窗 RMS `≥ 60.0`（保留 `60 ms` 起音、至少 `1 s` 缓冲、上限 `600 ms`），`trim_reference_pcm` 默认留白 `100/120 ms`（新增 `--trim-reference`）。重生成本机参考音（`reference-whale.wav` `10.18 s` 100%、`reference-dragon.wav` `5.72 s` 96%）后复测：奶蛙前导 `74.2 ms`（`15/20`）、大肥鱼 **`60.0 ms`** / P95 `73.0 ms`（**`19/20`**）、龙娘 **`103.0 ms`** / P95 `335.0 ms`（`17/20`），零缺口、18 组跨句等待 `0.02–0.10 ms`；`Endpoint` 新增 `NAIWA_BARGE_IN_MS=240` / `NAIWA_BARGE_IN_RMS=0.015` / `idle_onset_ms=120`，`AgentSession` 补齐纯标点 ASR 过滤与弃听状态恢复（`bridge` 235/235、`desktop` 17/17、`tools` 6/6、`build_checks` 3/3）。
+- [ ] 08c 音色核对 · 人工复听“大忙”等识别有偏差的词、句首句尾与环境噪声防误打断体感。
 
 <a id="trial-600"></a>
 ## 2026-12-27 · 6.0.0 试用
