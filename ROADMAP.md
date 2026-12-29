@@ -10,6 +10,8 @@
 
 常驻 CosyVoice 3 已通过[本地打断测试](DEVELOPMENT.md#cosyvoice-3-本机复测)，覆盖首包前、首包后和连续两次打断。[复测工具](bridge/bench_interrupt.py)可检查进程复用和新句识别结果。下一步在头显分别验证出声前打断、说话中打断和连续插话，记录旧声音停止时间、新回复首声与错词率。
 
+首段近静音缩短已做本地识别对照。08c 需同时检查首字轻声、段间停顿和音频断续，分别记录电脑首包和头显开始播放的时间。
+
 | 渠道 | 已核对的版本 | 状态 |
 | --- | --- | --- |
 | [开发分支](app/build.gradle.kts) | 6.0.0（35） | [公开构建检查](https://github.com/WhiteChristmas/Space-Agent-Companion/actions/runs/52486184742)通过。含本地形象的调试版已在 B3110 上完成三角色切换测试。 |

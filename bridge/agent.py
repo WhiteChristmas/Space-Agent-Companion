@@ -460,7 +460,7 @@ class AgentSession:
                         else:
                             await self.mood("speaking")
                         speaking = True
-                    await play_reply(audio, send_audio)
+                    await play_reply(audio, send_audio, first_in_turn=not first)
 
         def on_text(partial):
             nonlocal lead, prefix, synthesis
@@ -528,7 +528,7 @@ class AgentSession:
                             if not audio:
                                 await asyncio.sleep(1.32 if action == "gaga" else 3.05)
                                 continue
-                            await play_reply(audio, send_audio)
+                            await play_reply(audio, send_audio, first_in_turn=not first)
                             async for audio in parts:
                                 await play_reply(audio, send_audio)
                     elif self.behavior.supports(action):

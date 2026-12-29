@@ -157,6 +157,8 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 ### CosyVoice 3 本机复测
 
+检查首段静音时，用奶蛙和大肥鱼各生成“请把蓝色的书放在桌子上。”“今天出门记得带雨伞。”“先坐下来喝杯茶吧。”。对同一次合成只将首块交给 `speech.trim_quiet_lead`，拼接未经处理的后续块。24 kHz PCM16 单声道每 48 字节为 1 毫秒。对照原始与处理后长度，以 SenseVoice 复听并另验首字清晰度。减少的时长仅表示音频前导部分变化，不能计作 GPU 推理提速。
+
 本机已安装 CosyVoice 3 和 SenseVoice 且显存充足时，在仓库根目录运行 `uv run --project bridge python bridge/bench_interrupt.py`。工具使用独立常驻进程和固定句子，全程不启用麦克风、不播放或保存录音。没有模型时可在 `bridge` 下运行 `uv run python -m unittest test_bench_interrupt` 测试流程。
 
 工具依次在收到首块后、请求发出 400 毫秒后但首块到达前、连续两次打断后测试恢复。连续场景先收到首块就关闭第一段，立即请求第二段，400 毫秒后再次取消。每次从最后一次打断开始计时。`release_ms` 表示旧请求释放时间，`next_first_ms` 已包含该时间，两项不能相加。进程重启或错过首块前的打断窗口都会使测试失败。

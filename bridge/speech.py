@@ -339,10 +339,26 @@ def prepare_pcm_for_playback(
     return shaped + (b"\x00" * tail_bytes)
 
 
-async def play_reply(audio, send):
+def trim_quiet_lead(pcm: bytes) -> bytes:
+    """Shorten near-silence only before the first 24 kHz PCM16 speech block."""
+    # Keep 60 ms for quiet consonants and the 15 ms attack. Inspect at most
+    # 180 ms and never remove more than 120 ms of the streaming buffer.
+    keep, limit = 60 * 24, 120 * 24
+    if len(pcm) % 2 or len(pcm) <= keep * 2:
+        return pcm
+    samples = np.frombuffer(pcm, dtype="<i2")
+    if not (samples.max() > 180 or samples.min() < -180):
+        return pcm
+    window = samples[:keep + limit]
+    active = np.flatnonzero((window > 32) | (window < -32))
+    onset = int(active[0]) if active.size else len(window)
+    return pcm[2 * max(0, onset - keep):]
+
+
+async def play_reply(audio, send, *, first_in_turn=False):
     """Queue 100 ms ahead while keeping the turn interruptible through its tail."""
     if isinstance(audio, StreamingReply):
-        return await audio.play(send)
+        return await audio.play(send, trim_start=first_in_turn)
     pcm = prepare_pcm_for_playback(audio)
     loop = asyncio.get_running_loop()
     start = loop.time()
@@ -358,7 +374,7 @@ class StreamingReply:
         self.first = first
         self.stream = stream
 
-    async def play(self, send):
+    async def play(self, send, *, trim_start=False):
         loop = asyncio.get_running_loop()
         end = loop.time()
         envelope = LivePcm()
@@ -372,7 +388,7 @@ class StreamingReply:
                 await send(frame)
                 end += len(frame) / 48000
 
-        await queue(envelope.feed(self.first))
+        await queue(envelope.feed(trim_quiet_lead(self.first) if trim_start else self.first))
         try:
             async for chunk in self.stream:
                 await queue(envelope.feed(chunk))

@@ -4,11 +4,33 @@ from contextlib import aclosing
 from unittest.mock import AsyncMock, Mock
 
 from commands import SIGNATURE
-from speech import play_reply, voice_tone
+from speech import StreamingReply, play_reply, trim_quiet_lead, voice_tone
 from voice_turns import WakeGate, speech_parts, spoken_text, synthesize_ahead
 
 
 class VoiceTurnsTest(unittest.IsolatedAsyncioTestCase):
+    def test_quiet_lead_keeps_soft_onsets_and_caps_removal(self):
+        peak = b"\x00\x80"  # PCM16 minimum must not overflow an absolute value.
+        soft = b"\xdf\xff" * (24 * 30)  # -33, just over the quiet threshold
+        self.assertEqual(trim_quiet_lead(bytes(48 * 100) + soft + peak),
+                         bytes(48 * 60) + soft + peak)
+        self.assertEqual(trim_quiet_lead(bytes(48 * 400) + peak), bytes(48 * 280) + peak)
+        for pcm in (b"", b"x", bytes(48 * 300), bytes(48 * 50) + peak,
+                    peak + bytes(48 * 250), bytes(48 * 200) + b"\xb4\x00"):
+            self.assertEqual(trim_quiet_lead(pcm), pcm)
+
+    async def test_only_first_stream_block_of_turn_has_shorter_lead(self):
+        head = bytes(48 * 120) + b"\x00\x10" * 480
+        async def rest():
+            yield head
+
+        for first in (True, False):
+            send = AsyncMock()
+            await play_reply(StreamingReply(head, rest()), send, first_in_turn=first)
+            pcm = b"".join(call.args[0] for call in send.await_args_list)
+            expected = (trim_quiet_lead(head) if first else head) + head
+            self.assertEqual(pcm[:len(expected)], expected)
+
     async def test_signature_does_not_buffer_intro(self):
         speaker = Mock(provider="cosy", synthesize=AsyncMock(return_value=b"clip"))
         sent = asyncio.Event()
