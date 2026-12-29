@@ -114,8 +114,14 @@ class VoiceViewModel(
         when (event) {
             is Event.ViewpointChanged -> _uiState.update { it.copy(viewpoint = event.label) }
             is Event.ChangeRole -> {
+                if (_uiState.value.role == event.role) return
+                stopMoves()
+                feelingExpiry?.cancel()
                 repository.changeRole(event.role.id)
-                _uiState.update { it.copy(role = event.role, action = null, idleStyle = if (event.role == CompanionRole.WHALE) IdleStyle.PLAYFUL else IdleStyle.NORMAL) }
+                _uiState.update {
+                    it.copy(role = event.role, action = null, feeling = Feeling.CALM,
+                        idleStyle = if (event.role == CompanionRole.WHALE) IdleStyle.PLAYFUL else IdleStyle.NORMAL)
+                }
             }
             is Event.ChangeOutfit -> _uiState.update { it.copy(outfit = event.outfit) }
             is Event.BreakReminders -> {

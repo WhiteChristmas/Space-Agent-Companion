@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
+import com.example.picospatialdemo.pa7f3c912.ui.voice.tapResponses
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.pico.spatial.ui.platform.LocalVolumeViewPointManager
 import com.pico.spatial.ui.foundation.content.orientation
@@ -103,19 +104,18 @@ fun MascotStage(
     }
     val online = state.phase == ConnectionPhase.CONNECTED && state.audioInput && !state.isMuted
     val clips = remember(files, state.role) { if (state.role.id != "naiwa") emptyList() else listOf("naiwa-gaga.wav", "nailong-laugh.mp3").filter { it in files } }
-    val whaleOfflineLines = remember { listOf("我是鲸，不是大肥鱼！" to PetMove.shake, "咕噜……事已至此，先吃碗白米饭？" to PetMove.wave) }
-    var whaleTapIndex by remember(state.role) { mutableStateOf(0) }
-    var whaleTapLine by remember(state.role, online) { mutableStateOf<String?>(null) }
-    LaunchedEffect(whaleTapLine) {
-        if (whaleTapLine != null) {
-            delay(2600)
-            whaleTapLine = null
+    val responses = remember(state.role) { state.role.tapResponses() }
+    var tapIndex by remember(state.role) { mutableStateOf(0) }
+    var tapLine by remember(state.role, online, state.canPreview) { mutableStateOf<String?>(null) }
+    LaunchedEffect(tapLine) {
+        if (tapLine != null) {
+            delay(3200)
+            tapLine = null
         }
     }
-    val hasWhaleOfflineTap = state.role.id == "whale" && !online
-    val canPerform = state.mood == PetMood.IDLE && (online || clips.isNotEmpty() || hasWhaleOfflineTap)
+    val canPerform = state.canPreview && (online || clips.isNotEmpty() || responses.isNotEmpty())
     var nextClip by remember { mutableStateOf(0) }
-    var playing by remember(canPerform, online, state.preview != null) { mutableStateOf<String?>(null) }
+    var playing by remember(state.role, canPerform, online, state.preview != null) { mutableStateOf<String?>(null) }
     // The bridge owns speech when its microphone is live. A second local
     // player would feed its own voice into the recognizer.
     val offlineCue = state.preview?.move?.name == "gaga" && !online && "naiwa-gaga.wav" in clips
@@ -151,7 +151,7 @@ fun MascotStage(
         MascotSubtitleArea(
             state = state,
             clip = clip,
-            tapLine = whaleTapLine,
+            tapLine = tapLine,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(108.dp),
@@ -171,12 +171,15 @@ fun MascotStage(
             clip = clip,
             onTap = {
                 when {
-                    state.preview != null -> onStopPreview()
+                    state.preview != null -> {
+                        tapLine = null
+                        onStopPreview()
+                    }
                     online -> onSignature()
-                    hasWhaleOfflineTap -> {
-                        val (line, move) = whaleOfflineLines[whaleTapIndex % whaleOfflineLines.size]
-                        whaleTapIndex = (whaleTapIndex + 1) % whaleOfflineLines.size
-                        whaleTapLine = line
+                    responses.isNotEmpty() -> {
+                        val (line, move) = responses[tapIndex]
+                        tapIndex = (tapIndex + 1) % responses.size
+                        tapLine = line
                         onReact(move)
                     }
                     playing != null -> playing = null

@@ -1,5 +1,19 @@
 package com.example.picospatialdemo.pa7f3c912.ui.voice
 
+/** Local captions only. Naiwa uses its bundled audio instead. */
+internal fun CompanionRole.tapResponses() = when (this) {
+    CompanionRole.NAIWA -> emptyList()
+    CompanionRole.WHALE -> listOf(
+        "我是鲸，不是大肥鱼！" to PetMove.shake,
+        "咕噜……事已至此，先吃碗白米饭？" to PetMove.wave,
+    )
+    CompanionRole.DRAGON -> listOf(
+        "翅膀只是伸个懒腰，才没在等你。" to PetMove.fly,
+        "尾巴在摇？那是实验误差。" to PetMove.shy,
+        "今天的研究课题是……怎么让你开心一点。" to PetMove.think,
+    )
+}
+
 /** Local, short-lived reactions. Never retain transcripts or infer a long-term user profile. */
 enum class Feeling(val label: String, val response: PetMove?) {
     CALM("自在", null),

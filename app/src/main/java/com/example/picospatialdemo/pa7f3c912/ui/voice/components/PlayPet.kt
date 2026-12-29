@@ -21,6 +21,9 @@ import kotlinx.coroutines.delay
 
 internal const val RIG = "naiwa-animated.glb"
 
+internal fun stateClip(act: Act, clips: Set<String>): String =
+    act.name.lowercase().takeIf { it in clips } ?: "idle"
+
 @Composable
 internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, action: String?, step: Long, style: IdleStyle,
                      feeling: Feeling, reactionId: Long, speechLevel: () -> Float, fallback: () -> Unit) {
@@ -28,6 +31,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
     val currentFeeling = rememberUpdatedState(feeling)
     val lastReaction = remember(model) { longArrayOf(-1L) }
     val pending = reactionId.takeIf { idle != null }
+    // A display wake restarts the controller, not the spoken turn's greeting.
+    val introPlayed = remember(model, act, action, step, pending) { booleanArrayOf(false) }
     MotionEffect(display, model, act, action, step, idle, pending) {
         try {
             val player = checkNotNull(model.animationPlayer)
@@ -38,14 +43,15 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
                 transitionMode = AnimationTransitionMode.CROSSFADE,
             )
             val resting = idle != null
-            val automatic = if (lastReaction[0] == reactionId) Feeling.CALM else feeling
+            val automatic = if (lastReaction[0] == reactionId) Feeling.CALM else currentFeeling.value
             val intro = reaction(automatic, style, action, act == Act.TALK, resting)
             if (resting && intro != null) delay(350) // let an incoming speech turn take priority
             if (resting || act == Act.TALK) lastReaction[0] = reactionId
-            if ((resting || act == Act.TALK) && intro != null && intro.name in clips) {
+            if (!introPlayed[0] && (resting || act == Act.TALK) && intro != null && intro.name in clips) {
                 val controller = checkNotNull(player.playAnimation(clips.getValue(intro.name), config))
                 try {
                     check(controller.valid)
+                    introPlayed[0] = true
                     Log.i("NaiwaRig", "Reaction ${intro.name}")
                     delay(intro.ms)
                 } finally {
@@ -57,7 +63,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
                     .filter { it.name in clips }.map { it.name to it.ms }.ifEmpty { listOf("idle" to 7200L) }
                 action != null && action != "jawLevel" && action != "decor" && action in clips -> listOf(action to 0L)
                 act == Act.IDLE -> null
-                else -> listOf(act.name.lowercase() to 0L)
+                else -> listOf(stateClip(act, clips.keys) to 0L)
             }
             val started = System.nanoTime()
             while (true) {

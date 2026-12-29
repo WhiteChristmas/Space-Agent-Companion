@@ -12,6 +12,9 @@ import com.example.picospatialdemo.pa7f3c912.domain.model.SpeakerRole
 import com.example.picospatialdemo.pa7f3c912.domain.model.VoiceBridgeEvent
 import com.example.picospatialdemo.pa7f3c912.platform.VoiceAudioEngine
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Event
+import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
+import com.example.picospatialdemo.pa7f3c912.ui.voice.tapResponses
+import com.example.picospatialdemo.pa7f3c912.ui.voice.components.stateClip
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.example.picospatialdemo.pa7f3c912.ui.voice.idleCycle
@@ -451,6 +454,33 @@ class VoiceViewModelTest {
         assertTrue(lightSummary(intArrayOf(-1,0,0), 3).contains("左侧"))
         assertTrue(lightSummary(IntArray(12), 3).contains("偏暗"))
         assertTrue(lightSummary(IntArray(12) { -1 }, 3).contains("明亮"))
+    }
+
+    @Test
+    fun roleChangeEndsOldGestureAndFeelingButKeepsTheDraft() = runTest {
+        runCurrent()
+        fakeRepo.emit(VoiceBridgeEvent.Transcript(SpeakerRole.USER, "奶蛙，你真可爱！"))
+        runCurrent()
+        viewModel.onEvent(Event.DraftTextChanged("还没发送"))
+        viewModel.onEvent(Event.PlayMoves(listOf(PetMove.wave, PetMove.hug), loop = true))
+        runCurrent()
+        assertEquals(Feeling.BASHFUL, viewModel.uiState.value.feeling)
+        assertEquals(PetMove.wave, viewModel.uiState.value.preview?.move)
+        viewModel.onEvent(Event.ChangeRole(CompanionRole.DRAGON))
+        advanceTimeBy(6000)
+        assertNull(viewModel.uiState.value.preview)
+        assertEquals(Feeling.CALM, viewModel.uiState.value.feeling)
+        assertEquals("还没发送", viewModel.uiState.value.draftText)
+    }
+
+    @Test
+    fun localTapsUseDistinctRolesAndPartialRigsKeepTheirIdleClip() {
+        assertTrue(CompanionRole.NAIWA.tapResponses().isEmpty())
+        assertEquals(PetMove.shake, CompanionRole.WHALE.tapResponses().first().second)
+        assertEquals(listOf(PetMove.fly, PetMove.shy, PetMove.think),
+            CompanionRole.DRAGON.tapResponses().map { it.second })
+        assertEquals("idle", stateClip(Act.WORK, setOf("idle", "talk")))
+        assertEquals("work", stateClip(Act.WORK, setOf("idle", "work")))
     }
 
     @Test
