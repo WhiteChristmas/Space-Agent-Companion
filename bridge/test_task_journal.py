@@ -135,6 +135,36 @@ class TaskJournalTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(rec["startedAt"])
             self.assertNotIn("secret.txt", rec["summary"])
 
+    async def test_auto_allowed_workspace_tool_records_journal_without_type_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "journal.sqlite3"
+            journal = TaskJournal(db, root, boot_session="boot-1")
+            closed = asyncio.Event()
+            ws = AsyncMock(peer="192.0.2.1", close_code=None,
+                           remote_address=("192.0.2.1", 123), wait_closed=closed.wait, device_id="dev_a")
+            ui = Desktop("127.0.0.1")
+            execute = AsyncMock(side_effect=[
+                {"directory": ".", "entries": ["README.md"]},
+                {"path": "README.md", "content": "PRIVATE_CONTENT_SAMPLE"},
+            ])
+            with patch("desktop_host.publish"):
+                guarded = guarded_executor(ws, ui, execute)
+                session = AgentSession(ws, root, None, None, None, None, guarded, journal=journal)
+                r1 = await session._tool("list_workspace_files", {"relative_dir": "."})
+                r2 = await session._tool("read_workspace_file", {"relative_path": "README.md"})
+
+            self.assertEqual(["README.md"], r1["entries"])
+            self.assertEqual("PRIVATE_CONTENT_SAMPLE", r2["content"])
+            self.assertFalse(ui.approvals)
+            records = journal.list_recent(device_id="dev_a")
+            self.assertEqual(2, len(records))
+            for rec in records:
+                self.assertEqual("done", rec["status"])
+                self.assertIsNotNone(rec["startedAt"])
+                self.assertIsNone(rec["approvedAt"])
+                self.assertNotIn("PRIVATE_CONTENT_SAMPLE", rec["summary"])
+
     async def test_timeout_disconnect_and_pre_approval_cancel_leave_approved_and_started_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

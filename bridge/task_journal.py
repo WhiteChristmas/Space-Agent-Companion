@@ -195,23 +195,33 @@ class TaskJournal:
         tool_name: str,
         summary: str = "正在执行",
         *,
+        device_id: str = "",
+        character_id: str = "naiwa",
         process_pid: int | None = None,
     ) -> None:
         now = _utc_now()
         clean = sanitize_journal_summary(tool_name, summary)
         pid_val = int(process_pid) if isinstance(process_pid, int) and process_pid > 0 else None
+        created = _process_identity(pid_val) if pid_val else None
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
-                """UPDATE task_journal
-                   SET started_at=COALESCE(started_at, ?),
-                       process_created=CASE WHEN process_pid IS NULL THEN ? ELSE process_created END,
-                       process_pid=COALESCE(?, process_pid),
-                       summary=CASE WHEN ? != '' THEN ? ELSE summary END,
+                """INSERT INTO task_journal(
+                       task_id, scope, device_id, character_id, tool_name, summary,
+                       last_evidence, status, requested_at, approved_at, started_at, updated_at,
+                       process_pid, process_created, boot_session
+                   ) VALUES(?, ?, ?, ?, ?, ?, '', 'running', NULL, NULL, ?, ?, ?, ?, ?)
+                   ON CONFLICT(task_id) DO UPDATE SET
+                       started_at=COALESCE(task_journal.started_at, excluded.started_at),
+                       process_created=CASE
+                           WHEN task_journal.process_pid IS NULL THEN excluded.process_created
+                           ELSE task_journal.process_created
+                       END,
+                       process_pid=COALESCE(excluded.process_pid, task_journal.process_pid),
+                       summary=CASE WHEN excluded.summary != '' THEN excluded.summary ELSE task_journal.summary END,
                        status='running',
-                       updated_at=?,
-                       boot_session=?
-                   WHERE task_id=? AND scope=?""",
-                (now, _process_identity(pid_val) if pid_val else None, pid_val, clean, clean, now, self.boot_session, task_id, self.scope),
+                       updated_at=excluded.updated_at,
+                       boot_session=excluded.boot_session""",
+                (task_id, self.scope, device_id, character_id, tool_name, clean, now, now, pid_val, created, self.boot_session),
             )
 
     def record_outcome(

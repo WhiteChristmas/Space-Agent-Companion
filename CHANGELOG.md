@@ -4,6 +4,8 @@
 
 ## 未发布 · 语音连续性
 
+- **修复工作区自动放行工具时报错 `TypeError`**：`TaskJournal.record_started` 补齐 `device_id`/`character_id` 参数与 `INSERT ... ON CONFLICT DO UPDATE`，避免在默认「工作区放开」或「完全放开」模式下执行只读/命令工具时触发 `Agent turn failed: response (TypeError)`。
+
 - **Windows 客户端新增「模型与 API 密钥」设置与语音选项持久化**：控制中心「设置」页将「模型与 API 密钥」与「语音工作室」前置，支持直接填写/清除 `Gemini API Key`、模型名称及可选 OpenAI 兼容接口地址与密钥并即时热生效（配置 Gemini Key 后立即显示 `Gemini` 合成引擎）。密钥通过 Windows DPAPI 加密保存在 `%LOCALAPPDATA%\VRCompanion\api_keys.dpapi`，仅回显尾号，不写入环境变量或透传至子命令与头显；「语音工作室」所选引擎、音色与语速同步持久化。
 
 - 跨句测试新增前段剩余播放时长、后段首块到达耗时与两者差值。在 8 次本地长回复对照中，有一次大肥鱼短首句的后段首块晚到 283 毫秒，与播放端等待一致。测试只记录本地时间，未改正式语音服务和头显播放。
