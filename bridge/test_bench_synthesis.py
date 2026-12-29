@@ -5,6 +5,22 @@ from bench_synthesis import measure, summarize
 
 
 class OfflineSynthesisTests(unittest.IsolatedAsyncioTestCase):
+    async def test_verification_uses_complete_audio_and_ignores_punctuation(self):
+        async def neural(text, *, character):
+            for _ in range(2):
+                yield b"\x00\x10" * 1200
+
+        def recognize(samples):
+            self.assertEqual(len(samples), 1600)
+            return "测试！"
+
+        rows = [await measure(SimpleNamespace(neural=neural), "naiwa", text,
+                              recognizer=SimpleNamespace(recognize=recognize))
+                for text in ("测 试。", "别的")]
+        self.assertEqual([True, False], [row["exact_match"] for row in rows])
+        summary = summarize(rows)["cosy"]
+        self.assertEqual((2, 1), (summary["checked"], summary["matches"]))
+
     async def test_timing_keeps_full_stream_and_separates_fallback(self):
         speaker = SimpleNamespace()
 

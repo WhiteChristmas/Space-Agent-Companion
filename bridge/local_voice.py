@@ -25,6 +25,7 @@ def installed(engine):
 class LocalVoice:
     def __init__(self, *, checking=False):
         self.checking = checking
+        self.diagnostics = False
         self.lock = asyncio.Lock()
         self.process = self.engine = self.idle = None
         self.peak_mib = None
@@ -100,12 +101,14 @@ class LocalVoice:
             "PATH", "PATHEXT", "CUDA_PATH", "COMSPEC", "PROGRAMFILES", "PROGRAMDATA"}}
         env.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TRANSFORMERS_OFFLINE="1",
                    TOKENIZERS_PARALLELISM="false")
-        if engine == "cosy" and os.getenv("NAIWA_COSY_COMPACT") == "0":
-            env["NAIWA_COSY_COMPACT"] = "0"
+        if engine == "cosy":
+            for key in ("NAIWA_COSY_COMPACT", "NAIWA_COSY_GRAPH"):
+                if os.getenv(key) == "0":
+                    env[key] = "0"
         self.process = await asyncio.create_subprocess_exec(
             str(PYTHON), "-I", "-X", "utf8", str(WORKER), engine, cwd=ROOT, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=None if self.checking else asyncio.subprocess.DEVNULL,
+            stderr=None if self.checking or self.diagnostics else asyncio.subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.engine = engine
         return self.process

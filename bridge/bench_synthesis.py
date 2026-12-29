@@ -1,4 +1,5 @@
 """Offline, synthesis-only test. No audio devices, user input, tools or cloud calls."""
+import argparse
 import asyncio
 from collections import Counter
 from contextlib import aclosing, redirect_stdout
@@ -12,26 +13,37 @@ from speech import Speaker, trim_quiet_lead
 from voice_bench import BENCHMARK_SENTENCES, percentile
 
 
-async def measure(speaker, role, sentence, *, clock=perf_counter):
+async def measure(speaker, role, sentence, *, clock=perf_counter, recognizer=None):
     fallback = []
     speaker.on_fallback = fallback.append
     start = clock()
     first = None
     voiced = False
     duration = 0
+    pcm = bytearray()
     async with aclosing(speaker.neural(sentence, character=role)) as stream:
         async for block in stream:
             if first is None:
                 first = (clock() - start) * 1000
                 block = trim_quiet_lead(block)
             duration += len(block) / 48
+            if recognizer is not None:
+                pcm.extend(block)
             samples = np.frombuffer(block, dtype="<i2")
             voiced |= bool(np.any((samples > 180) | (samples < -180)))
     engine = "windows_fallback" if fallback else "cosy"
     if not voiced:
         return {"engine": engine, "failure": "silent"}
-    return {"engine": engine, "first_ms": round(first, 2),
-            "done_ms": round((clock() - start) * 1000, 2), "audio_ms": round(duration, 2)}
+    row = {"engine": engine, "first_ms": round(first, 2),
+           "done_ms": round((clock() - start) * 1000, 2), "audio_ms": round(duration, 2)}
+    if recognizer is not None:
+        signal = np.frombuffer(pcm, dtype="<i2").astype(float) / 32768
+        samples = np.interp(np.arange(0, len(signal), 1.5), np.arange(len(signal)), signal)
+        heard = recognizer.recognize(samples.astype(np.float32))
+        def clean(text):
+            return "".join(c for c in text if c.isalnum())
+        row["exact_match"] = clean(heard) == clean(sentence)
+    return row
 
 
 def summarize(rows):
@@ -43,12 +55,21 @@ def summarize(rows):
             values = [r["first_ms"] for r in valid]
             report[engine] = dict(count=len(valid), median_ms=percentile(values, .5),
                                   p95_ms=percentile(values, .95))
+            checks = [r["exact_match"] for r in valid if "exact_match" in r]
+            if checks:
+                report[engine].update(checked=len(checks), matches=sum(checks))
     return report
 
 
-async def main():
+async def main(verify=False):
+    recognizer = None
+    if verify:
+        from speech import Recognizer
+        with redirect_stdout(sys.stderr):
+            recognizer = Recognizer()
     speaker = Speaker(None)
     speaker.provider = "cosy"
+    speaker.gpu.diagnostics = verify
     try:
         start = perf_counter()
         speaker.gpu.configure("cosy")
@@ -63,7 +84,7 @@ async def main():
                     async with asyncio.timeout(90):
                         # Keep fallback diagnostics outside the numeric JSONL stream.
                         with redirect_stdout(sys.stderr):
-                            row = await measure(speaker, role, sentence)
+                            row = await measure(speaker, role, sentence, recognizer=recognizer)
                 except TimeoutError:
                     row = {"failure": "timeout"}
                 except Exception as exc:
@@ -76,4 +97,6 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", action="store_true", help="Check speech with local SenseVoice and show worker diagnostics")
+    asyncio.run(main(parser.parse_args().verify))

@@ -157,6 +157,10 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 ### CosyVoice 3 本机复测
 
+对比解码速度时，先在 PowerShell 设置 `$env:NAIWA_COSY_GRAPH="0"`，运行 `uv run --project bridge python bridge/bench_synthesis.py --verify`。再改为 `"1"` 并重复命令。结束时恢复原环境变量。需安装本机 SenseVoice。检查标准错误中的 `CosyVoice CUDA graph verified`，确认加速已启用。默认在支持的 Qwen2 SDPA 半精度模型上尝试加速，启动时对比两个连续位置的隐藏状态。自检失败时使用常规解码。批量输入或提示与最大生成长度之和超过 1024 个 token 时，单次请求走常规路径。
+
+`--verify` 在计时结束后将每句完整音频从 24 kHz 转为 16 kHz 交给本机识别，比较保留字母、数字和汉字的文本。按实际引擎查看 `matches` 和 `checked`，用 `exact_match=false` 的句子编号查找需复听的原文。识别差异可能来自合成或识别，需另听音色、停顿和杂音。
+
 在仓库根目录执行 `uv run --project bridge python bridge/bench_synthesis.py`。需安装本地 CosyVoice 3，预留显存。工具用独立进程预热一次，将 20 句固定文本逐句交给三个角色朗读。仅在内存中处理音频，不连接头显、不调用对话模型、不执行文本中的指令。缺少角色参考音时尝试 Windows 本地语音。控制台输出按角色和实际引擎分开的统计，诊断信息走标准错误。
 
 `first_ms` 是请求到首块 PCM 的时间，`done_ms` 是同一起点到合成结束的时间，`audio_ms` 是生成的音频长度。静音、异常和超时单列，不纳入中位数与 P95。首块可能含静音。此处的 `local_synthesis` 结果不能用于 08c 设备验收。设备验收表另列停顿检测、识别、模型首句、合成、发送和播放六个阶段的中位数与 P95。

@@ -54,6 +54,94 @@ def compact_cosy_weights(model, torch):
     torch.cuda.empty_cache()
 
 
+class CosyDecodeGraph:
+    """Replay the pinned Qwen2 backbone's single-token step on one serial worker."""
+    capacity = 1024
+
+    def __init__(self, encoder, torch):
+        from transformers import StaticCache
+
+        self.torch = torch
+        self.model = encoder.model.model
+        config = self.model.config
+        if config.model_type != "qwen2" or config._attn_implementation != "sdpa":
+            raise ValueError("Unsupported speech backbone")
+        device = self.model.device
+        self.cache = StaticCache(config, 1, self.capacity, device, torch.float16)
+        self.input = torch.zeros((1, 1, config.hidden_size), device=device)
+        self.position = torch.zeros(1, dtype=torch.long, device=device)
+        self.graph = torch.cuda.CUDAGraph()
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream), torch.inference_mode(), torch.autocast(
+            "cuda", dtype=torch.float16, cache_enabled=False
+        ):
+            for _ in range(3):
+                self.forward(self.input, self.position)
+            with torch.cuda.graph(self.graph, stream=stream):
+                self.output = self.forward(self.input, self.position)
+            self.verify()
+        torch.cuda.current_stream().wait_stream(stream)
+
+    def forward(self, xs, positions):
+        # CosyVoice consumes only the hidden state, never the text vocabulary logits.
+        return self.model(inputs_embeds=xs, cache_position=positions, past_key_values=self.cache,
+                          use_cache=True, return_dict=True).last_hidden_state
+
+    def step(self, xs, masks, cache=None):
+        if cache is None:
+            self.cache.reset()
+            length = xs.size(1)
+            return self.forward(xs, self.torch.arange(length, device=xs.device)), length
+        self.position.fill_(cache)
+        self.input.copy_(xs)
+        self.graph.replay()
+        return self.output, cache + 1
+
+    def verify(self):
+        # Exercise two successive positions against uncached causal inference.
+        probe = self.model.embed_tokens.weight[:6].float().unsqueeze(0)
+        expected = self.model(inputs_embeds=probe, use_cache=False).last_hidden_state
+        _, pos = self.step(probe[:, :4], None)
+        for i in (4, 5):
+            actual, pos = self.step(probe[:, i:i+1], None, pos)
+            similarity = self.torch.nn.functional.cosine_similarity(
+                actual.float(), expected[:, i:i+1].float(), dim=-1)
+            if not similarity.item() > .999:
+                raise ValueError("Speech decoder verification failed")
+
+    def install(self, lm):
+        original = lm.inference_wrapper
+        encoder = lm.llm
+        default_step = encoder.forward_one_step
+
+        def decode(lm_input, sampling, min_len, max_len, uuid):
+            # Include the reference, prompt and worst-case generation in the bound.
+            if lm_input.size(0) != 1 or lm_input.size(1) + max_len > self.capacity:
+                print("CosyVoice standard decoding for request outside graph limits", file=sys.stderr, flush=True)
+                yield from original(lm_input, sampling, min_len, max_len, uuid)
+                return
+            encoder.forward_one_step = self.step
+            try:
+                yield from original(lm_input, sampling, min_len, max_len, uuid)
+            finally:
+                encoder.forward_one_step = default_step
+
+        lm.inference_wrapper = decode
+
+
+def enable_cosy_graph(model, torch):
+    if not model.fp16 or os.getenv("NAIWA_COSY_GRAPH", "1") == "0":
+        return False
+    try:
+        lm = model.model.llm
+        CosyDecodeGraph(lm.llm, torch).install(lm)
+        return True
+    except Exception as exc:
+        print(f"CosyVoice using standard decoding ({type(exc).__name__})", file=sys.stderr, flush=True)
+        return False
+
+
 def read_requests(lines, requests):
     """The parent serializes requests, but a cancel can arrive during inference."""
     active_id = cancelled = None
@@ -117,6 +205,8 @@ def load(engine, cancelled=lambda: False):
         from cosyvoice.cli.cosyvoice import CosyVoice3
         model = CosyVoice3(str(ROOT / "FunAudioLLM"), fp16=True)
         compact_cosy_weights(model, torch)
+        if enable_cosy_graph(model, torch):
+            print("CosyVoice CUDA graph verified", file=sys.stderr, flush=True)
         interruptible_cosy(model.model, torch, cancelled)
         generate = cosy_generator(model)
     else:
