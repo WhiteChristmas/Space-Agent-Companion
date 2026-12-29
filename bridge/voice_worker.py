@@ -2,7 +2,9 @@
 import json
 import os
 from pathlib import Path
+import queue
 import sys
+import threading
 
 ROOT = Path(__file__).resolve().parent / "models" / "voices"
 SIGNATURE = ROOT.parents[2] / "app/src/main/assets/naiwa-gaga.wav"
@@ -52,7 +54,47 @@ def compact_cosy_weights(model, torch):
     torch.cuda.empty_cache()
 
 
-def load(engine):
+def read_requests(lines, requests):
+    """The parent serializes requests, but a cancel can arrive during inference."""
+    active_id = cancelled = None
+    try:
+        for line in lines:
+            request = json.loads(line)
+            if "cancel" in request:
+                if cancelled is not None and active_id is not None and request["cancel"] == active_id:
+                    cancelled.set()
+                continue
+            active_id = request.get("id")
+            cancelled = threading.Event()
+            requests.put((request, cancelled))
+    finally:
+        requests.put(None)
+
+
+def interruptible_cosy(backend, torch, cancelled):
+    """Let the pinned CosyVoice producer finish normally and release its per-turn state."""
+    infer = backend.llm.inference
+    render = backend.token2wav
+
+    def tokens(*args, **kwargs):
+        if not cancelled():
+            for token in infer(*args, **kwargs):
+                if cancelled():
+                    break
+                yield token
+
+    def audio(*args, **kwargs):
+        if cancelled():
+            # The upstream finalizer always renders once, even for zero tokens.
+            # Its RTF calculation requires a nonzero length. Never send this sample.
+            return torch.zeros(1, 1)
+        return render(*args, **kwargs)
+
+    backend.llm.inference = tokens
+    backend.token2wav = audio
+
+
+def load(engine, cancelled=lambda: False):
     import torch
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA unavailable")
@@ -75,6 +117,7 @@ def load(engine):
         from cosyvoice.cli.cosyvoice import CosyVoice3
         model = CosyVoice3(str(ROOT / "FunAudioLLM"), fp16=True)
         compact_cosy_weights(model, torch)
+        interruptible_cosy(model.model, torch, cancelled)
         generate = cosy_generator(model)
     else:
         raise ValueError("Unknown engine")
@@ -87,11 +130,17 @@ def main():
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     import numpy as np
     import torch
-    generate = load(sys.argv[1])
-    for line in sys.stdin.buffer:
-        request = json.loads(line)
+    cancelled = threading.Event()
+    generate = load(sys.argv[1], lambda: cancelled.is_set())
+    requests = queue.Queue()
+    threading.Thread(target=read_requests, args=(sys.stdin.buffer, requests), daemon=True).start()
+    while (item := requests.get()) is not None:
+        request, cancelled = item
         torch.cuda.reset_peak_memory_stats()
-        for samples, rate in generate(request["text"], request["preset"]):
+        blocks = () if cancelled.is_set() else generate(request["text"], request["preset"])
+        for samples, rate in blocks:
+            if cancelled.is_set():
+                continue  # Drain the model's cleanup path without emitting stale PCM.
             if rate != 24000 or not np.isfinite(samples).all():
                 raise ValueError("Invalid audio")
             if not len(samples):

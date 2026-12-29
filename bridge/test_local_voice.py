@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import queue
 from contextlib import aclosing, asynccontextmanager, nullcontext
 from types import SimpleNamespace
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from local_voice import LocalVoice, MAX_BYTES
 from commands import NAIWA_INTRO
-from voice_worker import compact_cosy_weights
+from voice_worker import compact_cosy_weights, interruptible_cosy, read_requests
 from speech import Speaker, play_reply
 from setup_voice import verify_line
 from server import serve
@@ -20,6 +21,53 @@ def frame(size):
 
 
 class VoicePipeTests(unittest.IsolatedAsyncioTestCase):
+    def test_cancel_is_scoped_to_one_inference(self):
+        requests = queue.Queue()
+        read_requests([b'{"id":1}', b'{"cancel":1}', b'{"id":2}', b'{"cancel":1}'], requests)
+        self.assertTrue(requests.get_nowait()[1].is_set())
+        self.assertFalse(requests.get_nowait()[1].is_set())
+        self.assertIsNone(requests.get_nowait())
+
+    def test_cancel_stops_tokens_and_skips_render_until_next_request(self):
+        flag = asyncio.Event()
+        render = Mock(return_value="real")
+        backend = SimpleNamespace(llm=SimpleNamespace(inference=lambda: iter([1, 2, 3])),
+                                  token2wav=render)
+        torch = Mock()
+        interruptible_cosy(backend, torch, flag.is_set)
+        tokens = backend.llm.inference()
+        self.assertEqual(next(tokens), 1)
+        flag.set()
+        self.assertEqual(list(tokens), [])
+        self.assertEqual(list(backend.llm.inference()), [])
+        self.assertIs(backend.token2wav(), torch.zeros.return_value)
+        flag.clear()
+        self.assertEqual(list(backend.llm.inference()), [1, 2, 3])
+        self.assertEqual(backend.token2wav(), "real")
+        render.assert_called_once()
+
+    async def test_resident_cancel_before_first_pcm_keeps_worker(self):
+        self.gpu.resident = True
+        sent = asyncio.Event()
+        self.proc.stdin.drain.side_effect = sent.set
+        turn = asyncio.create_task(anext(self.gpu.chunks("cosy", "上一句")))
+        await asyncio.wait_for(sent.wait(), 2)
+        turn.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await turn
+        request, cancel = [json.loads(c.args[0]) for c in self.proc.stdin.write.call_args_list]
+        self.assertEqual(cancel, {"cancel": request["id"]})
+        self.pipe.feed_data(frame(0) + frame(5) + frame(2) + b"xy" + frame(0) + frame(6))
+        self.assertEqual([x async for x in self.gpu.chunks("cosy", "下一句")], [b"xy"])
+        self.proc.kill.assert_not_called()
+
+    async def test_empty_resident_response_still_fails_without_cancel(self):
+        self.gpu.resident = True
+        self.pipe.feed_data(frame(0) + frame(5))
+        with self.assertRaisesRegex(ValueError, "Empty speech"):
+            await anext(self.gpu.chunks("cosy", "正常请求"))
+        self.proc.kill.assert_called_once()
+
     def test_compact_limits_conversion_to_linear_projections(self):
         class Linear:
             half = Mock()

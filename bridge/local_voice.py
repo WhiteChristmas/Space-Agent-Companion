@@ -31,6 +31,7 @@ class LocalVoice:
         self.resident = False
         self.intro = None
         self.pending = set()
+        self.request_seq = 0
 
     def _track(self, coro):
         task = asyncio.create_task(coro)
@@ -123,12 +124,16 @@ class LocalVoice:
         # Each request has its own bounded-by-MAX_BYTES stream. A detached
         # reader must finish the frame trailer before the next writer starts.
         queue = asyncio.Queue()
+        self.request_seq += 1
+        request_id = self.request_seq
         started = asyncio.Event()
+        abandoned = asyncio.Event()
 
         async def read():
             try:
-                async for data in self._frames("cosy", text, preset, started):
-                    queue.put_nowait(data)
+                async for data in self._frames("cosy", text, preset, started, request_id, abandoned):
+                    if not abandoned.is_set():
+                        queue.put_nowait(data)
             except Exception as exc:
                 queue.put_nowait(exc)
             finally:
@@ -144,10 +149,17 @@ class LocalVoice:
             if not started.is_set():
                 task.cancel()  # No request sent. Don't synthesize an abandoned turn.
             elif not task.done():
+                abandoned.set()
+                if self.process and self.process.returncode is None:
+                    try:
+                        self.process.stdin.write(json.dumps({"cancel": request_id}).encode() + b"\n")
+                    except (OSError, RuntimeError):
+                        # The reader owns teardown if the worker has already exited.
+                        pass
                 deadline = asyncio.get_running_loop().call_later(10, task.cancel)
                 task.add_done_callback(lambda _: deadline.cancel())
 
-    async def _frames(self, engine, text, preset, started=None):
+    async def _frames(self, engine, text, preset, started=None, request_id=None, abandoned=None):
         valid = ("naiwa", "whale", "dragon") if engine == "cosy" else PRESETS
         if engine not in ENGINES or preset not in valid or not 0 < len(text) <= 500:
             raise ValueError("Invalid synthesis request")
@@ -158,14 +170,17 @@ class LocalVoice:
                 proc = await self._open(engine)
                 if started is not None:
                     started.set()
-                proc.stdin.write(json.dumps(dict(text=text, preset=preset)).encode() + b"\n")
+                request = dict(text=text, preset=preset)
+                if request_id is not None:
+                    request["id"] = request_id
+                proc.stdin.write(json.dumps(request).encode() + b"\n")
                 await proc.stdin.drain()
                 total = 0
                 while True:
                     async with asyncio.timeout(90 if not total else 30):
                         size = int.from_bytes(await proc.stdout.readexactly(4), "little")
                         if not size:
-                            if not total:
+                            if not total and not (abandoned and abandoned.is_set()):
                                 raise ValueError("Empty speech")
                             self.peak_mib = int.from_bytes(await proc.stdout.readexactly(4), "little")
                             complete = True
