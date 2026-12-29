@@ -4,6 +4,7 @@ import {rigDragon} from "./dragon_rig.mjs"
 import {portraitShading} from "./portrait_shading.mjs"
 import {applyWhaleClothMaterial} from "./cloth_material.mjs"
 import {rebuildWhaleLegs} from "./whale_legs.mjs"
+import {addWhaleEyelids} from "./whale_eyelids.mjs"
 import {readFileSync,writeFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {MeshoptSimplifier as opt} from "../build/portraits/node_modules/meshoptimizer/index.js"
@@ -38,7 +39,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     attributes[5*i+3]=uv[2*i]
     attributes[5*i+4]=uv[2*i+1]
   }
-  const simplifyBudget=role==="whale"?budget-6000:budget
+  const simplifyBudget=role==="whale"?budget-7000:budget
   const [indices,err]=opt.simplifyWithAttributes(faces,pos,3,attributes,5,[1,1,1,.4,.4],null,simplifyBudget*3,.03,["RegularizeLight","PreserveFolds"])
   if(indices.length>simplifyBudget*3)throw Error("Triangle budget exceeded: "+indices.length/3)
   const [remap,count]=opt.compactMesh(indices)
@@ -81,15 +82,17 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     if(idx===3)uvOut=out
     if(role!=="whale")store(idx,out)
   }
-  let workIndices=indices, stockingIndices=null, legTags=null
+  let workIndices=indices, stockingIndices=null, eyelidIndices=null, legTags=null
   if(role==="whale"){
     const rebuilt=rebuildWhaleLegs(positions,rotatedNormals,uvOut,indices)
-    positions=rebuilt.positions
-    rotatedNormals=rebuilt.normals
-    uvOut=rebuilt.uv
+    const withLids=addWhaleEyelids(rebuilt.positions,rebuilt.normals,rebuilt.uv,rebuilt.legTags)
+    positions=withLids.positions
+    rotatedNormals=withLids.normals
+    uvOut=withLids.uv
     workIndices=rebuilt.indices
     stockingIndices=rebuilt.stockingIndices
-    legTags=rebuilt.legTags
+    eyelidIndices=withLids.eyelidIndices
+    legTags=withLids.legTags
     const vCount=positions.length/3
     for(const [idx,arr,size] of [[1,positions,3],[2,rotatedNormals,3],[3,uvOut,2]]){
       const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x)
@@ -135,7 +138,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     return doc.accessors.push({bufferView,type,count:data.length/width,componentType:data instanceof Uint16Array?5123:5126})-1
   },legTags)
   if(role==="whale"){
-    applyWhaleClothMaterial(doc,workIndices,clothMask,desktop,store,appendView,stockingIndices)
+    applyWhaleClothMaterial(doc,workIndices,clothMask,desktop,store,appendView,stockingIndices,eyelidIndices)
   }
   doc.buffers[0].byteLength=offset
   doc.asset.copyright="AI Girls 3D / ZipZipPipe"+(role==="whale"?" / 上善无形 / CC BY-NC-SA 4.0":" / noncommercial local display")

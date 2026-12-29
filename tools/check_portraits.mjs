@@ -16,7 +16,7 @@ for(const role of ["whale","dragon"]){
     assert.equal(b.readUInt32LE(8),b.length)
     const prims=doc.meshes[0].primitives
     const prim=prims[0],attr=prim.attributes
-    assert.equal(prims.length,role==="whale"?3:1)
+    assert.equal(prims.length,role==="whale"?4:1)
     for(const p of prims){
       assert.deepEqual(p.attributes,attr)
     }
@@ -53,11 +53,11 @@ for(const role of ["whale","dragon"]){
       if(Math.abs(x+(role==="whale" ? .026 : 0))<.06&&y>.806&&y<.899&&z>.055)face++
       assert.ok(Math.abs(Math.hypot(normals.readFloatLE(p),normals.readFloatLE(p+4),normals.readFloatLE(p+8))-1)<.005)
     }
-    assert.equal(names.length,36)
+    assert.equal(names.length,role==="whale"?37:36)
     {
       const skin=doc.skins[doc.nodes[0].skin]
       const bones=skin.joints.map(i=>doc.nodes[i].name)
-      assert.equal(bones.length,role==="whale"?32:17)
+      assert.equal(bones.length,role==="whale"?39:17)
       const pupils=["pupilL","pupilR"]
       const head=doc.nodes[skin.joints[bones.indexOf("Head")]]
       for(const name of pupils)assert.ok(head.children.includes(skin.joints[bones.indexOf(name)]))
@@ -90,18 +90,21 @@ for(const role of ["whale","dragon"]){
       bones.forEach((name,i)=>assert.ok(name==="LipWidth"||mass[i]>1,"unbound "+name))
       for(const anim of doc.animations){
         const jaw=anim.name==="jawLevel"
+        const blink=anim.name==="blinkLevel"
         const gaze=["gazeLevel","gazePitch"].includes(anim.name)
         if(gaze)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),pupils)
-        assert.equal(anim.channels.length,gaze?2:role==="dragon"?(jaw?1:15):jaw?5:30)
+        if(blink)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),["EyelidL","EyelidR"])
+        assert.equal(anim.channels.length,gaze?2:blink?2:role==="dragon"?(jaw?1:15):jaw?5:35)
         if(role==="whale"&&anim.name==="idle"){
           const targets=new Map(anim.channels.map(c=>[doc.nodes[c.target.node].name,c.target.path]))
           assert.equal(targets.get("Root"),"translation")
-          for(const leg of ["LeftThigh","LeftShin","LeftFoot","RightThigh","RightShin","RightFoot"]){
-            assert.equal(targets.get(leg),"rotation","idle missing rest track for "+leg)
+          for(const b of ["Spine","Chest","BackHairL","BackHairR","LeftFingers","RightFingers","LeftThigh","LeftShin","LeftFoot","RightThigh","RightShin","RightFoot"]){
+            assert.equal(targets.get(b),"rotation","idle missing rest track for "+b)
           }
         }
         for(const {target,sampler} of anim.channels){
           if(jaw)assert.ok((role==="whale"?["LipWidth","UpperLip","LowerLip","LeftCorner","RightCorner"]:["Lip"]).includes(doc.nodes[target.node].name))
+          if(blink)assert.equal(target.path,"scale")
           if(gaze)assert.equal(target.path,anim.name==="gazeLevel"?"translation":"rotation")
           const out=doc.accessors[anim.samplers[sampler].output]
           const values=bytes(out.bufferView),width=target.path==="rotation"?4:3
@@ -112,6 +115,8 @@ for(const role of ["whale","dragon"]){
               const bind=target.path==="rotation"?[0,0,0,1]:doc.nodes[target.node].translation
               assert.ok(Math.abs(neutral-bind[j])<1e-6)
               if(j===0)assert.ok(Math.abs(last-first)>.001)
+            }else if(blink){
+              if(j===1)assert.ok(last>first,"blinkLevel must open->close on Y scale")
             }else if(!jaw)assert.ok(Math.abs(first-last)<1e-5,anim.name+" discontinuity")
             else if(j===(doc.nodes[target.node].name==="LipWidth"?0:1))assert.ok(last>first)
           }
@@ -133,6 +138,11 @@ for(const role of ["whale","dragon"]){
       assert.equal(stock.pbrMetallicRoughness.metallicFactor,0)
       assert.ok(stock.pbrMetallicRoughness.roughnessFactor>.6&&stock.pbrMetallicRoughness.roughnessFactor<=1)
       assert.ok(stock.extensions?.KHR_materials_sheen)
+      const lid=doc.materials[prims[3].material]
+      assert.equal(lid.name,"WhaleEyelid")
+      assert.equal(lid.doubleSided,true)
+      assert.equal(lid.pbrMetallicRoughness.metallicFactor,0)
+      assert.equal(lid.pbrMetallicRoughness.roughnessFactor,1)
     }
     if(target==="headset"){
       // Fixed sampling boxes for the two pinned source models.

@@ -1,6 +1,7 @@
 // Procedural complete full-length legs + closed pelvis/undershort dome for the
 // whale portrait. Replaces the coarse, truncated dark-baked leg stubs while
 // keeping 100% of the original Mary Jane shoes and gold ankle straps (y <= 0.066).
+// Includes collar capping and non-manifold fin pruning for clean watertight topology.
 
 const CX = -0.025
 const CUT_Y = 0.066
@@ -54,7 +55,7 @@ function buildRingYs() {
   pushRange(0.052, 0.200, 14, true)   // 15 rings (shin/calf)
   pushRange(0.200, 0.310, 16, false)  // 16 rings (dense knee bend ~0.007 spacing)
   pushRange(0.310, 0.460, 15, false)  // 15 rings (thigh/hip)
-  return ys // 46 rings total
+  return ys
 }
 
 function accumulateFaceNormal(pos, nrm, a, b, c) {
@@ -69,6 +70,90 @@ function accumulateFaceNormal(pos, nrm, a, b, c) {
     nrm[3 * idx + 1] += ny
     nrm[3 * idx + 2] += nz
   }
+}
+
+// Weld vertices by 0.01 mm key to match manifold topology checks accurately.
+function buildWeldMap(positions, count) {
+  const map = new Map()
+  const vMap = new Int32Array(count)
+  let next = 0
+  for (let i = 0; i < count; i++) {
+    const k = `${Math.round(positions[3 * i] * 1e5)},${Math.round(positions[3 * i + 1] * 1e5)},${Math.round(positions[3 * i + 2] * 1e5)}`
+    let id = map.get(k)
+    if (id === undefined) { id = next++; map.set(k, id) }
+    vMap[i] = id
+  }
+  return vMap
+}
+
+// Remove degenerate and non-manifold fin triangles produced by mesh simplification.
+function pruneNonManifold(kept, origPos, vMap) {
+  const edgeCount = new Map()
+  const out = []
+  let dropped = 0
+  const key = (p, q) => (p < q ? p * 1e7 + q : q * 1e7 + p)
+  for (let i = 0; i < kept.length; i += 3) {
+    const a = kept[i], b = kept[i + 1], c = kept[i + 2]
+    const wa = vMap[a], wb = vMap[b], wc = vMap[c]
+    if (wa === wb || wb === wc || wc === wa) { dropped++; continue }
+    // Drop near-zero area slivers
+    const ux = origPos[3 * b] - origPos[3 * a], uy = origPos[3 * b + 1] - origPos[3 * a + 1], uz = origPos[3 * b + 2] - origPos[3 * a + 2]
+    const vx = origPos[3 * c] - origPos[3 * a], vy = origPos[3 * c + 1] - origPos[3 * a + 1], vz = origPos[3 * c + 2] - origPos[3 * a + 2]
+    const area2 = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+    if (area2 < 1e-10) { dropped++; continue }
+    const e0 = key(wa, wb), e1 = key(wb, wc), e2 = key(wc, wa)
+    if ((edgeCount.get(e0) || 0) >= 2 || (edgeCount.get(e1) || 0) >= 2 || (edgeCount.get(e2) || 0) >= 2) {
+      dropped++
+      continue
+    }
+    edgeCount.set(e0, (edgeCount.get(e0) || 0) + 1)
+    edgeCount.set(e1, (edgeCount.get(e1) || 0) + 1)
+    edgeCount.set(e2, (edgeCount.get(e2) || 0) + 1)
+    out.push(a, b, c)
+  }
+  return { out, dropped }
+}
+
+// Cap any open boundary edges left on the kept mesh (e.g. shoe collars) by fanning
+// each closed boundary loop to its centroid so the combined character stays watertight.
+function collectBoundaryCaps(kept, origPos, vMap) {
+  const edgeMap = new Map()
+  const key = (p, q) => (p < q ? p * 1e7 + q : q * 1e7 + p)
+  for (let i = 0; i < kept.length; i += 3) {
+    const tri = [kept[i], kept[i + 1], kept[i + 2]]
+    const wtri = [vMap[tri[0]], vMap[tri[1]], vMap[tri[2]]]
+    for (let e = 0; e < 3; e++) {
+      const a = tri[e], b = tri[(e + 1) % 3]
+      const wa = wtri[e], wb = wtri[(e + 1) % 3]
+      const ek = key(wa, wb)
+      let entry = edgeMap.get(ek)
+      if (!entry) { entry = { count: 0, a, b, wa, wb }; edgeMap.set(ek, entry) }
+      entry.count++
+    }
+  }
+  // Build directed adjacency for boundary edges (count === 1), reversed so cap winds outward.
+  const outEdges = new Map()
+  for (const entry of edgeMap.values()) {
+    if (entry.count !== 1) continue
+    const list = outEdges.get(entry.wb) || []
+    list.push(entry)
+    outEdges.set(entry.wb, list)
+  }
+  const visited = new Set()
+  const loops = []
+  for (const entry of edgeMap.values()) {
+    if (entry.count !== 1 || visited.has(entry)) continue
+    const loop = []
+    let cur = entry
+    while (cur && !visited.has(cur)) {
+      visited.add(cur)
+      loop.push(cur)
+      const nexts = (outEdges.get(cur.wa) || []).filter(x => !visited.has(x))
+      cur = nexts[0] || null
+    }
+    if (loop.length >= 2) loops.push(loop)
+  }
+  return loops
 }
 
 export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
@@ -97,7 +182,7 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
   }
 
   // Keep every non-leg triangle, and keep shoe triangles (maxY <= CUT_Y) on leg components.
-  const kept = []
+  const rawKept = []
   let removed = 0
   for (let i = 0; i < origIndices.length; i += 3) {
     const a = origIndices[i], b = origIndices[i + 1], c = origIndices[i + 2]
@@ -106,8 +191,15 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
       removed++
       continue
     }
-    kept.push(a, b, c)
+    rawKept.push(a, b, c)
   }
+
+  // Clean non-manifold fin triangles produced by meshoptimizer simplification.
+  const vMap = buildWeldMap(origPos, origCount)
+  const { out: kept, dropped: nonManifoldDropped } = pruneNonManifold(rawKept, origPos, vMap)
+
+  // Detect any open boundary loops (e.g. cut shoe collars) so we can cap them inside the ankle.
+  const boundaryLoops = collectBoundaryCaps(kept, origPos, vMap)
 
   const newPos = []
   const newUv = []
@@ -120,6 +212,32 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
     newUv.push(u, v)
     newTags.push(tag)
     return nextIdx++
+  }
+
+  // Cap open loops on the kept mesh (shoe collars -> white stocking, tiny pinholes -> body).
+  let cappedEdges = 0
+  for (const loop of boundaryLoops) {
+    let sx = 0, sy = 0, sz = 0, su = 0, sv = 0
+    for (const e of loop) {
+      sx += origPos[3 * e.a]; sy += origPos[3 * e.a + 1]; sz += origPos[3 * e.a + 2]
+      su += origUv[2 * e.a]; sv += origUv[2 * e.a + 1]
+    }
+    const cxL = sx / loop.length, cyL = sy / loop.length, czL = sz / loop.length
+    const isShoe = cyL < 0.12
+    const tag = isShoe ? (cxL < CX ? -1 : 1) : 0
+    if (isShoe) {
+      const centerIdx = pushVert(cxL, cyL, czL, 0.5, 0.02, tag)
+      for (const e of loop) {
+        stockTris.push(centerIdx, e.b, e.a)
+        cappedEdges++
+      }
+    } else if (loop.length <= 24) {
+      const centerIdx = pushVert(cxL, cyL, czL, su / loop.length, sv / loop.length, 0)
+      for (const e of loop) {
+        kept.push(centerIdx, e.b, e.a)
+        cappedEdges++
+      }
+    }
   }
 
   const RAD = 28
@@ -161,6 +279,15 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
     for (let j = 0; j < RAD; j++) {
       const j1 = (j + 1) % RAD
       stockTris.push(botCenter, botRing[j1], botRing[j])
+    }
+    // Close top cap tucked inside the pelvis dome (outward normal +Y).
+    const lastR = ringYs.length - 1
+    const [dxTop, czTop] = sampleProfile(ringYs[lastR])
+    const topCenter = pushVert(CX + side * Math.abs(dxTop), ringYs[lastR], czTop, 0.5, 1, side)
+    const topRing = rings[lastR]
+    for (let j = 0; j < RAD; j++) {
+      const j1 = (j + 1) % RAD
+      stockTris.push(topCenter, topRing[j], topRing[j1])
     }
   }
 
@@ -235,7 +362,8 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
   const stockingIndices = Uint32Array.from(stockTris)
   const keptIndices = Uint32Array.from(kept)
   console.log(
-    "whale legs rebuilt: removed", removed, "stub tris, added",
+    "whale legs rebuilt: removed", removed, "stub tris, pruned", nonManifoldDropped,
+    "non-manifold tris, capped", cappedEdges, "collar edges, added",
     totalCount - origCount, "verts /", stockingIndices.length / 3, "white-stocking tris",
   )
   return { positions, normals, uv, indices: keptIndices, stockingIndices, legTags }

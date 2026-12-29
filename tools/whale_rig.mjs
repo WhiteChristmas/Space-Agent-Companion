@@ -1,25 +1,58 @@
 import {portraitRig,profiles,rot} from "./portrait_rig.mjs"
 import {seatRig} from "./whale_seat.mjs"
+import {EYELID_PIVOTS} from "./whale_eyelids.mjs"
+
+// Helper: accumulate bone weights multiplicatively, then keep top-4 normalized to 1.0.
+function writeTop4(i, map, joints, weights) {
+  const entries = []
+  for (const [id, w] of map) {
+    if (w > 1e-6) entries.push([id, w])
+  }
+  if (!entries.length) {
+    joints.set([0, 0, 0, 0], 4 * i)
+    weights.set([1, 0, 0, 0], 4 * i)
+    return
+  }
+  entries.sort((a, b) => b[1] - a[1])
+  const top = entries.slice(0, 4)
+  let sum = 0
+  for (const [, w] of top) sum += w
+  const k = 4 * i
+  for (let s = 0; s < 4; s++) {
+    if (s < top.length) {
+      joints[k + s] = top[s][0]
+      weights[k + s] = top[s][1] / sum
+    } else {
+      joints[k + s] = 0
+      weights[k + s] = 0
+    }
+  }
+}
+
 // Skeleton calibrated to the supplied front view. Coordinates are normalized by standing height.
 export function rigWhale(doc, xyz, indices, add, legTags=null){
   const {bone,bind,clip,eyes}=portraitRig(doc,add)
   const root=bone("Root",null,-.026,.43,.04)
-  const chest=bone("Chest",root,-.026,.55,.04)
+  const spine=bone("Spine",root,-.026,.51,.04)
+  const chest=bone("Chest",spine,-.026,.62,.04)
   const head=bone("Head",chest,-.026,.78,.04)
   const tail=bone("Fluke",root,.05,.39,-.13)
+  const backHairL=bone("BackHairL",chest,-.095,.73,-.075)
+  const backHairR=bone("BackHairR",chest,.045,.73,-.075)
   const left=bone("LeftSleeve",chest,-.11,.715,.05)
   const leftElbow=bone("LeftElbow",left,-.136,.605,.058)
   const leftHand=bone("LeftHand",leftElbow,-.195,.515,.059)
+  const leftFingers=bone("LeftFingers",leftHand,-.214,.490,.058)
   const right=bone("RightSleeve",chest,.056,.715,.05)
   const rightElbow=bone("RightElbow",right,.085,.605,.062)
   const rightHand=bone("RightHand",rightElbow,.145,.515,.059)
+  const rightFingers=bone("RightFingers",rightHand,.164,.490,.058)
   // The mouth is painted into a continuous surface. Scale around the lip seam
   // so that closing does not move the chin or pull the corners apart.
   const width=bone("LipWidth",head,-.027,.831,.096)
   const lips=["UpperLip","LowerLip","LeftCorner","RightCorner"].map(
     name=>bone(name,width,-.027,.831,.096))
-  // Narrow at a small opening, broaden near full voice. This is an
-  // amplitude-driven approximation, not phoneme detection.
+  // Narrow at a small opening, broaden near full voice.
   const lipTracks=amount=>[
     [width,"scale",(t,u)=>{
       const a=amount(t,u)
@@ -31,9 +64,12 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
     }])
   ]
   const ahoge=bone("Ahoge",head,-.035,.955,.085)
+  const eyelidL=bone("EyelidL",head,...EYELID_PIVOTS.left)
+  const eyelidR=bone("EyelidR",head,...EYELID_PIVOTS.right)
   const seat=seatRig(xyz,indices,bone,root,legTags)
   const count=xyz.length/3,joints=new Uint16Array(count*4),weights=new Float32Array(count*4)
   const ramp=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3-2*t)}
+
   // Follow connected surfaces below the elbow. Spatial thresholds alone pull
   // fingers towards the skirt and stretch the cuff across unrelated triangles.
   const parents=Uint32Array.from({length:count},(_,i)=>i)
@@ -54,67 +90,125 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
     const u=Math.abs(xyz[3*i]+.026),y=xyz[3*i+1],z=xyz[3*i+2]
     if(y>.46&&y<.55&&u>.176&&z>.023)sleeves.add(find(i))
   }
+
   const clothMask=new Uint8Array(count)
+  const acc=new Map()
+  const addW=(id,w)=>{if(w>1e-6)acc.set(id,(acc.get(id)||0)+w)}
+  const scaleAcc=factor=>{
+    if(factor>=1)return
+    if(factor<=0){acc.clear();return}
+    for(const [id,w] of acc)acc.set(id,w*factor)
+  }
+
   for(let i=0;i<count;i++){
+    const tag=legTags?legTags[i]:0
+    if(tag===3){joints.set([eyelidL,0,0,0],4*i);weights.set([1,0,0,0],4*i);continue}
+    if(tag===4){joints.set([eyelidR,0,0,0],4*i);weights.set([1,0,0,0],4*i);continue}
+    if(seat.legSkin(i,joints,weights))continue
+
     const x=xyz[3*i], y=xyz[3*i+1], z=xyz[3*i+2], u=Math.abs(x+.026)
-    const fluke=ramp(.38,.46,y)*ramp(.06,.145,x)*ramp(-.045,-.1,z)*ramp(.6,.51,y)
-    const upper=ramp(.05+.29*(.70-y),.079+.29*(.70-y),u)*ramp(.013,.035,z)*ramp(.75,.665,y)
+    // Smooth wide-ramp overlay factors (ZERO hard cliffs across waist, tail, shoulder, or wrist).
+    const fluke=ramp(.36,.46,y)*ramp(.055,.145,x)*ramp(-.035,-.105,z)*ramp(.61,.50,y)
+    const upper=ramp(.042+.28*(.70-y),.092+.28*(.70-y),u)*ramp(.013,.038,z)*ramp(.76,.65,y)
     const blend=ramp(.565,.617,y)
     const arm=blend*upper+(1-blend)*Number(sleeves.has(find(i)))
-    const neck=ramp(.753,.807,y)
+    const backHair=ramp(-.035,-.075,z)*ramp(.535,.585,y)*ramp(.815,.765,y)*(1-arm)*(1-fluke)
     const dx=x+.027
-    const lip=ramp(.024,.011,Math.abs(dx))*ramp(.016,.007,Math.abs(y-.831))*ramp(.072,.086,z)
-    const torso=ramp(.34,.57,y)
-    if(seat.skin(i,joints,weights,arm,fluke)){
-      if(seat.isCloth(i))clothMask[i]=1
-      continue
-    }
-    if((!legTags||legTags[i]===0)&&y>=.55&&y<.69&&z>.028&&Math.abs(x+.025)<.085&&arm<.25&&fluke===0)clothMask[i]=1
-    if(fluke>0){
-      joints.set([tail,chest,root,0],4*i)
-      weights.set([fluke,(1-fluke)*torso,(1-fluke)*(1-torso),0],4*i)
-    }else if(lip>0){
-      const corner=ramp(.004,.011,Math.abs(dx))
-      const upper=ramp(.829,.833,y)
-      joints.set([head,lips[0],lips[1],lips[dx<0?2:3]],4*i)
-      weights.set([1-lip,lip*(1-corner)*upper,lip*(1-corner)*(1-upper),lip*corner],4*i)
-    }else if(neck>0){
+    const lip=ramp(.026,.011,Math.abs(dx))*ramp(.017,.007,Math.abs(y-.831))*ramp(.072,.086,z)
+
+    // 1. Base continuous skirt + spine/chest/head/ahoge chain
+    acc.clear()
+    const {entries:skEntries,skirtW,rem}=seat.skirtWeights(x,y,z)
+    for(const [id,w] of skEntries)addW(id,w)
+    if(rem>0){
+      const sBlend=ramp(.43,.55,y)
+      const cBlend=ramp(.51,.67,y)
+      const neck=ramp(.735,.805,y)
       const ahogeW=ramp(.952,.972,y)
-      joints.set([head,chest,0,ahoge],4*i)
-      weights.set([neck*(1-ahogeW),1-neck,0,neck*ahogeW],4*i)
-    }else{
-      if(arm>0){
-        if(y>=.55){
-          const fore=ramp(.625,.575,y)
-          joints.set([x<-.026?left:right,x<-.026?leftElbow:rightElbow,chest,root],4*i)
-          weights.set([arm*(1-fore),arm*fore,(1-arm)*torso,(1-arm)*(1-torso)],4*i)
-        }else{
-          const wrist=ramp(.530,.500,y)
-          joints.set([x<-.026?leftElbow:rightElbow,x<-.026?leftHand:rightHand,chest,root],4*i)
-          weights.set([arm*(1-wrist),arm*wrist,(1-arm)*torso,(1-arm)*(1-torso)],4*i)
-        }
-      }else{
-        joints.set([chest,root,0,0],4*i)
-        weights.set([torso,1-torso,0,0],4*i)
-      }
+      addW(root,rem*(1-sBlend))
+      addW(spine,rem*sBlend*(1-cBlend))
+      const torsoUpper=rem*sBlend*cBlend
+      addW(chest,torsoUpper*(1-neck))
+      const headTotal=torsoUpper*neck
+      addW(head,headTotal*(1-ahogeW))
+      addW(ahoge,headTotal*ahogeW)
+    }
+
+    // 2. Multiplicative tail overlay (smoothly blends Fluke into Root/SkirtRight/Spine)
+    if(fluke>0){
+      scaleAcc(1-fluke)
+      addW(tail,fluke)
+    }
+
+    // 3. Multiplicative back-hair secondary sway overlay
+    if(backHair>0){
+      scaleAcc(1-backHair)
+      const hr=ramp(-.045,-.005,x)
+      addW(backHairL,backHair*(1-hr))
+      addW(backHairR,backHair*hr)
+    }
+
+    // 4. Multiplicative arm chain (Sleeve -> Elbow -> Hand -> Fingers)
+    if(arm>0){
+      scaleAcc(1-arm)
+      const isLeft=x<-.026
+      const sId=isLeft?left:right
+      const eId=isLeft?leftElbow:rightElbow
+      const hId=isLeft?leftHand:rightHand
+      const fId=isLeft?leftFingers:rightFingers
+      const fore=ramp(.645,.555,y)
+      const wrist=ramp(.545,.485,y)
+      const fing=ramp(.502,.474,y)
+      const wSleeve=1-fore
+      const wElbow=fore*(1-wrist)
+      const wHand=fore*wrist*(1-fing)
+      const wFing=fore*wrist*fing
+      addW(sId,arm*wSleeve)
+      addW(eId,arm*wElbow)
+      addW(hId,arm*wHand)
+      addW(fId,arm*wFing)
+    }
+
+    // 5. Multiplicative painted lip overlay
+    if(lip>0){
+      scaleAcc(1-lip)
+      const corner=ramp(.004,.011,Math.abs(dx))
+      const up=ramp(.829,.833,y)
+      addW(lips[0],lip*(1-corner)*up)
+      addW(lips[1],lip*(1-corner)*(1-up))
+      addW(lips[dx<0?2:3],lip*corner)
+    }
+
+    writeTop4(i,acc,joints,weights)
+
+    if(tag===0&&((skirtW>.05&&arm<.25&&fluke<.25&&backHair<.25)||(y>=.52&&y<.69&&z>.028&&Math.abs(x+.025)<.085&&arm<.25&&fluke===0))){
+      clothMask[i]=1
     }
   }
+
   const gaze=eyes("whale",head,xyz,joints,weights)
   bind(joints,weights)
   const {sin,cos}=Math
+
   for(const [name,duration,pitch,turn,tilt,swing,lift,tailMul=1,ahogeAmp=6,asymmetric=true] of profiles){
     const beat=t=>(1-cos(t))*.5
     const perk=name==="think"||name==="puzzle"||name==="surprise"||name==="shake"
+    const torsoX=t=>name==="bow"?10*beat(t):1.8*sin(t)
+    const torsoY=t=>name==="shake"?5*sin(2*t):2.3*sin(t)
+    const torsoZ=t=>Math.min(swing*.45,4.2)*sin(t)
+    const hairTurn=t=>name==="shake"?turn*.35*sin(2*t-.55):turn*.22*sin(t-.55)
+    const hairPitch=name==="bow"?5.5:1.4
+    const fingOpen=name==="wave"||name==="hello"||name==="cheer"
     clip(name,duration,[
-      [chest,"rotation",t=>rot(
-        name==="bow"?10*beat(t):1.8*sin(t),
-        name==="shake"?5*sin(2*t):2.3*sin(t),
-        Math.min(swing*.45,4.2)*sin(t))],
+      [spine,"rotation",t=>rot(torsoX(t)*.45,torsoY(t)*.45,torsoZ(t)*.45)],
+      [chest,"rotation",t=>rot(torsoX(t)*.55,torsoY(t)*.55,torsoZ(t)*.55)],
       [head,"rotation",t=>rot(
         pitch*beat(t),
         name==="shake"?turn*sin(2*t):turn*sin(t),
         tilt*beat(t))],
       [tail,"rotation",t=>rot(3*tailMul*sin(2*t),12*tailMul*sin(t),10*tailMul*sin(t)-3*tailMul*sin(2*t))],
+      [backHairL,"rotation",t=>rot(hairPitch*beat(t),hairTurn(t),2.2*sin(t-.5)-Math.min(3,swing*.2)*sin(t-.4))],
+      [backHairR,"rotation",t=>rot(hairPitch*beat(t),hairTurn(t),2.2*sin(t-.5)+Math.min(3,swing*.2)*sin(t-.4))],
       [left,"rotation",t=>rot(
         -(asymmetric?lift:lift*.88)*beat(t),
         0,
@@ -133,6 +227,8 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
         (name==="wave"||name==="hello"?18+10*sin(3*t):Math.min(12,swing*.45))*beat(t))],
       [leftHand,"rotation",t=>rot(5*beat(t),0,-4*beat(t))],
       [rightHand,"rotation",t=>rot(5*beat(t),0,(name==="wave"||name==="hello"?12*sin(3*t):4)*beat(t))],
+      [leftFingers,"rotation",t=>rot(0,0,(fingOpen?4:12)*beat(t))],
+      [rightFingers,"rotation",t=>rot(0,0,-(fingOpen?4:12)*beat(t))],
       [ahoge,"rotation",t=>rot(
         perk?ahogeAmp*sin(2*t):ahogeAmp*.7*sin(t),
         ahogeAmp*.35*sin(t),
@@ -146,16 +242,29 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
       })
     ])
   }
+
   clip("sitSeiza",10,[
     ...seat.tracks(),
+    [spine,"rotation",(t,u)=>{
+      const p=u<.5?ramp(.02,.22,u):ramp(.92,.75,u)
+      return rot((4*p+1.2*sin(2*t))*.45,1.5*.45*sin(t),1.4*.45*sin(2*t))
+    }],
     [chest,"rotation",(t,u)=>{
       const p=u<.5?ramp(.02,.22,u):ramp(.92,.75,u)
-      return rot(4*p+1.2*sin(2*t),1.5*sin(t),1.4*sin(2*t))
+      return rot((4*p+1.2*sin(2*t))*.55,1.5*.55*sin(t),1.4*.55*sin(2*t))
     }],
     [head,"rotation",t=>rot(2*sin(3*t),6*sin(2*t),3*sin(t))],
     [tail,"rotation",(t,u)=>{
       const p=u<.5?ramp(.02,.22,u):ramp(.92,.75,u)
       return rot(-22*p+3*sin(2*t),14*sin(2*t),8*sin(2*t))
+    }],
+    [backHairL,"rotation",(t,u)=>{
+      const p=u<.5?ramp(.02,.22,u):ramp(.92,.75,u)
+      return rot(6*p+1.2*sin(2*t-.5),1.5*sin(2*t-.5),1.5*sin(t-.4))
+    }],
+    [backHairR,"rotation",(t,u)=>{
+      const p=u<.5?ramp(.02,.22,u):ramp(.92,.75,u)
+      return rot(6*p+1.2*sin(2*t-.5),1.5*sin(2*t-.5),1.5*sin(t-.4))
     }],
     ...[left,right].map((id,i)=>{
       const s=i?1:-1
@@ -178,10 +287,21 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
         return rot(14*p,-s*10*p,-s*6*p)
       }]
     }),
+    ...[leftFingers,rightFingers].map((id,i)=>{
+      const s=i?1:-1
+      return [id,"rotation",(_,u)=>{
+        const p=u<.5?ramp(.01,.20,u):ramp(.92,.75,u)
+        return rot(10*p,0,-s*22*p)
+      }]
+    }),
     [ahoge,"rotation",t=>rot(0,0,5*sin(4*t))],
     ...lipTracks(()=>.05)
   ])
   clip("jawLevel",1,lipTracks((_,u)=>u))
+  clip("blinkLevel",1,[
+    [eyelidL,"scale",(_,u)=>[1,.04+.96*u,1]],
+    [eyelidR,"scale",(_,u)=>[1,.04+.96*u,1]],
+  ])
   gaze()
   return clothMask
 }

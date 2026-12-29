@@ -77,7 +77,7 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     if (/^(Left|Right)(Shin|Foot)$/.test(n)) return n.startsWith("Left") ? "Left" : "Right"
     if (/^(Left|Right)Thigh$/.test(n)) return n.startsWith("Left") ? "LeftKnee" : "RightKnee"
     if (/^(Skirt|Hem)/.test(n)) return "Dress"
-    if (/^(Left|Right)(Elbow|Hand)$/.test(n) && w > 0.4 && y < 0.56) return "Hand"
+    if (/^(Left|Right)(Elbow|Hand|Fingers)$/.test(n) && w > 0.4 && y < 0.56) return "Hand"
   }
   for (let i = 0; i < ids.length; i += 3) {
     let g = group(ids[i])
@@ -158,8 +158,110 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     }
   }
   console.log(file, "floorMin=", floorMin.toFixed(4), "issues=", issues.length)
+
+  // --- W-P0-4 Regression Gate 1: Topology check (body/cloth/stocking primitives) ---
+  const vCount = rest.length / 3
+  const weldMap = new Map()
+  const vWeld = new Int32Array(vCount)
+  let uniqV = 0
+  for (let i = 0; i < vCount; i++) {
+    const k = `${Math.round(rest[3 * i] * 1e5)},${Math.round(rest[3 * i + 1] * 1e5)},${Math.round(rest[3 * i + 2] * 1e5)}`
+    let id = weldMap.get(k)
+    if (id === undefined) { id = uniqV++; weldMap.set(k, id) }
+    vWeld[i] = id
+  }
+  const edgeCnt = new Map()
+  const bodyStockIds = idParts.slice(0, 3) // exclude open eyelid crescent shells
+  for (const part of bodyStockIds) {
+    for (let i = 0; i < part.length; i += 3) {
+      const w0 = vWeld[part[i]], w1 = vWeld[part[i + 1]], w2 = vWeld[part[i + 2]]
+      for (const [p, q] of [[w0, w1], [w1, w2], [w2, w0]]) {
+        if (p === q) continue
+        const ek = p < q ? p * 1e7 + q : q * 1e7 + p
+        edgeCnt.set(ek, (edgeCnt.get(ek) || 0) + 1)
+      }
+    }
+  }
+  let boundaryEdges = 0, nonManifoldEdges = 0
+  for (const c of edgeCnt.values()) {
+    if (c === 1) boundaryEdges++
+    else if (c > 2) nonManifoldEdges++
+  }
+  console.log(file, "topology:", { boundaryEdges, nonManifoldEdges })
+  // Original source has 0 open/non-manifold edges; after simplification fin pruning
+  // and shoe/pinhole capping, keep non-manifold <= 6 and residual boundary <= 150.
+  if (nonManifoldEdges > 6 || boundaryEdges > 150) {
+    issues.push(`${file} topology boundary=${boundaryEdges} nonManifold=${nonManifoldEdges}`)
+  }
+
+  // --- W-P0-4 Regression Gate 2: Static weight continuity across Spine/Chest/Root/Skirt/Fluke ---
+  const domBone = i => {
+    let best = 0
+    for (let k = 1; k < 4; k++) if (W[4 * i + k] > W[4 * i + best]) best = k
+    return bones[J[4 * i + best]]
+  }
+  const weightL1 = (u, v) => {
+    const m = new Map()
+    for (let k = 0; k < 4; k++) {
+      if (W[4 * u + k] > 0) m.set(J[4 * u + k], (m.get(J[4 * u + k]) || 0) + W[4 * u + k])
+      if (W[4 * v + k] > 0) m.set(J[4 * v + k], (m.get(J[4 * v + k]) || 0) - W[4 * v + k])
+    }
+    let s = 0; for (const d of m.values()) s += Math.abs(d)
+    return s * 0.5
+  }
+  const torsoRe = /^(Root|Spine|Chest|Skirt|Hem|Fluke)/
+  const skipStaticRe = /^(pupil|UpperLip|LowerLip|LeftCorner|RightCorner|LipWidth|Eyelid|Ahoge)/
+  let jumpCount = 0, maxTorsoJump = 0
+  for (const part of bodyStockIds) {
+    for (let i = 0; i < part.length; i += 3) {
+      for (const [u, v] of [[part[i], part[i + 1]], [part[i + 1], part[i + 2]], [part[i + 2], part[i]]]) {
+        const bu = domBone(u), bv = domBone(v)
+        if (skipStaticRe.test(bu) || skipStaticRe.test(bv)) continue
+        if (!torsoRe.test(bu) || !torsoRe.test(bv)) continue
+        const len = Math.hypot(rest[3 * u] - rest[3 * v], rest[3 * u + 1] - rest[3 * v + 1], rest[3 * u + 2] - rest[3 * v + 2])
+        if (len >= 0.03) continue
+        const d = weightL1(u, v)
+        if (d > maxTorsoJump) maxTorsoJump = d
+        if (d > 0.60) jumpCount++
+      }
+    }
+  }
+  console.log(file, "torso weight jump:", { maxTorsoJump: +maxTorsoJump.toFixed(3), jumpCount })
+  if (jumpCount > 0 || maxTorsoJump > 0.55) {
+    issues.push(`${file} static torso weight jump > 0.60: ${jumpCount} edges (max=${maxTorsoJump.toFixed(3)})`)
+  }
+
+  // --- W-P0-4 Regression Gate 3: Dynamic edge stretch check (shake/bow/dance/wave/sitSeiza) ---
+  const skipStretchRe = /^(UpperLip|LowerLip|LeftCorner|RightCorner|LipWidth|Eyelid|pupil)/
+  const stretchReport = {}
+  for (const [cName, frac] of [["shake", 0.125], ["bow", 0.5], ["dance", 0.25], ["wave", 0.5], ["sitSeiza", 0.5]]) {
+    const anim = j.animations.find(x => x.name === cName)
+    const fCount = j.accessors[anim.samplers[0].input].count
+    const fr = Math.min(fCount - 1, Math.round(frac * (fCount - 1)))
+    xyz.set(rest)
+    pose(j, a, arr, xyz, cName, fr)
+    let worst = 1, worstInfo = ""
+    for (const part of bodyStockIds) {
+      for (let i = 0; i < part.length; i += 3) {
+        for (const [u, v] of [[part[i], part[i + 1]], [part[i + 1], part[i + 2]], [part[i + 2], part[i]]]) {
+          const bu = domBone(u), bv = domBone(v)
+          if (skipStretchRe.test(bu) || skipStretchRe.test(bv)) continue
+          const rLen = Math.hypot(rest[3 * u] - rest[3 * v], rest[3 * u + 1] - rest[3 * v + 1], rest[3 * u + 2] - rest[3 * v + 2])
+          if (rLen < 0.0015) continue
+          const pLen = Math.hypot(xyz[3 * u] - xyz[3 * v], xyz[3 * u + 1] - xyz[3 * v + 1], xyz[3 * u + 2] - xyz[3 * v + 2])
+          const ratio = pLen / rLen
+          if (ratio > worst) { worst = ratio; worstInfo = `${bu}<->${bv} y=${((rest[3*u+1]+rest[3*v+1])*0.5).toFixed(3)}` }
+        }
+      }
+    }
+    stretchReport[cName] = +worst.toFixed(2)
+    const maxAllowed = cName === "sitSeiza" ? 3.5 : 2.5
+    if (worst > maxAllowed) issues.push(`${file} stretch ${cName}@${frac} = ${worst.toFixed(2)}x > ${maxAllowed}x (${worstInfo})`)
+  }
+  console.log(file, "max edge stretch:", stretchReport)
+
   if (issues.length) {
-    for (const s of issues.slice(0, 8)) console.error("  ", s)
+    for (const s of issues.slice(0, 12)) console.error("  ", s)
     process.exitCode = 1
   }
 }

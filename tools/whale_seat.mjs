@@ -48,58 +48,69 @@ export function seatRig(xyz,indices,bone,root,legTags=null){
     return {s,thigh,shin,foot}
   })
 
-  const clothVerts=new Uint8Array(n)
-
-  function skin(i,joints,weights,arm,tail){
-    const x=xyz[i*3],y=xyz[i*3+1],z=xyz[i*3+2]
+  // Disconnected leg/pelvis shells ONLY. Never intercepts torso/tail/arm vertices.
+  function legSkin(i,joints,weights){
+    const y=xyz[i*3+1]
     const tag=legTags?legTags[i]:0
     if(tag===2){
-      // Pelvis / undershort dome rides cleanly with Root (never classified as skirt cloth).
       joints.set([root,0,0,0],4*i)
       weights.set([1,0,0,0],4*i)
       return true
     }
     const side=(tag===-1||tag===1)?tag:feet.get(find(i))
-    if(side){
-      const {thigh,shin,foot}=legs[Number(side>0)]
-      const hipW=ramp(.455,.365,y)
-      const kneeW=ramp(.295,.215,y)
-      const ankleW=ramp(.085,.045,y)
-      const wFoot=kneeW*ankleW
-      const wShin=kneeW*(1-ankleW)
-      const wThigh=(1-kneeW)*hipW
-      const wRoot=(1-kneeW)*(1-hipW)
-      joints.set([foot,shin,thigh,root],4*i)
-      weights.set([wFoot,wShin,wThigh,wRoot],4*i)
-      return true
-    }
-    if(y>=.58||arm>0||tail>0)return false
+    if(!side)return false
+    const {thigh,shin,foot}=legs[Number(side>0)]
+    const hipW=ramp(.455,.365,y)
+    const kneeW=ramp(.295,.215,y)
+    const ankleW=ramp(.095,.040,y)
+    const wFoot=kneeW*ankleW
+    const wShin=kneeW*(1-ankleW)
+    const wThigh=(1-kneeW)*hipW
+    const wRoot=(1-kneeW)*(1-hipW)
+    joints.set([foot,shin,thigh,root],4*i)
+    weights.set([wFoot,wShin,wThigh,wRoot],4*i)
+    return true
+  }
+
+  // Continuous C1 radial skirt contribution + remaining torso fraction `rem`.
+  // Zero hard cliffs at waist (y=0.53) or tail root!
+  function skirtWeights(x,y,z){
+    if(y>=.53)return {entries:[],skirtW:0,rem:1}
     const ang=Math.atan2(x-cx,z-cz) // 0=+Z Front, +pi/2=+X Right, +-pi=-Z Back, -pi/2=-X Left
     const sector=((ang/(Math.PI/2))%4+4)%4
     const q0=Math.floor(sector)%4
     const q1=(q0+1)%4
     const frac=sector-Math.floor(sector)
-    // Raised-cosine C1 radial blend keeps quadrant transitions crease-free.
     const w1=.5-.5*Math.cos(Math.PI*frac)
     const w0=1-w1
-    const skirtW=ramp(.58,.45,y)
+    const skirtW=ramp(.53,.44,y)
     const hemW=ramp(.35,.23,y)
-    if(y>=.45){
-      joints.set([skirts[q0],skirts[q1],root,0],4*i)
-      weights.set([skirtW*w0,skirtW*w1,1-skirtW,0],4*i)
-    }else{
-      joints.set([skirts[q0],skirts[q1],hems[q0],hems[q1]],4*i)
-      weights.set([(1-hemW)*w0,(1-hemW)*w1,hemW*w0,hemW*w1],4*i)
+    if(y<.44){
+      return {
+        entries:[
+          [skirts[q0],(1-hemW)*w0],
+          [skirts[q1],(1-hemW)*w1],
+          [hems[q0],hemW*w0],
+          [hems[q1],hemW*w1],
+        ],
+        skirtW:1,
+        rem:0,
+      }
     }
-    clothVerts[i]=1
-    return true
+    return {
+      entries:[
+        [skirts[q0],skirtW*w0],
+        [skirts[q1],skirtW*w1],
+      ],
+      skirtW,
+      rem:1-skirtW,
+    }
   }
 
   function tracks(){
     const {sin}=Math
     // Asymmetric kneel-down (u < 0.5) and stand-up (u >= 0.5):
-    // when standing up, legs straighten and hips rise FIRST/TOGETHER,
-    // and the skirt drapes down LAST so legs never stay bent under a lowered skirt.
+    // hips rise FIRST, legs unbend NEXT, and the skirt drapes down LAST.
     const leg=u=>u<.5?ramp(.02,.20,u):ramp(.92,.78,u)
     const footPose=u=>u<.5?ramp(.06,.22,u):ramp(.89,.76,u)
     const drop=u=>u<.5?ramp(.10,.24,u):ramp(.86,.72,u)
@@ -109,30 +120,19 @@ export function seatRig(xyz,indices,bone,root,legTags=null){
     const skirtPose=u=>u<.5?ramp(.02,.22,u):ramp(.95,.82,u)
     const hem=u=>u<.5?ramp(.06,.24,u):ramp(.95,.80,u)
     return [
-      [root,"translation",(_,u)=>[-.026,.43+.032*lift(u)-.224*drop(u),.04]],
-      [skirts[0],"rotation",(t,u)=>{const p=skirtPose(u);return rot(-22*p+.8*p*sin(2*t),0,0)}],
-      [hems[0],"rotation",(t,u)=>{const h=hem(u);return rot(-36*h-.6*h*sin(2*t),0,0)}],
-      [skirts[1],"rotation",(t,u)=>{const p=skirtPose(u);return rot(0,0,26*p+.6*p*sin(2*t))}],
-      [hems[1],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,36*h)}],
-      [skirts[2],"rotation",(_,u)=>{const p=skirtPose(u);return rot(26*p,0,0)}],
-      [hems[2],"rotation",(_,u)=>{const h=hem(u);return rot(35*h,0,0)}],
-      [skirts[3],"rotation",(t,u)=>{const p=skirtPose(u);return rot(0,0,-26*p-.6*p*sin(2*t))}],
-      [hems[3],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,-36*h)}],
+      [root,"translation",(_,u)=>[-.026,.43+.032*lift(u)-.210*drop(u),.04]],
+      [skirts[0],"rotation",(t,u)=>{const p=skirtPose(u);return rot(-20*p+.8*p*sin(2*t),0,0)}],
+      [hems[0],"rotation",(t,u)=>{const h=hem(u);return rot(-28*h-.6*h*sin(2*t),0,0)}],
+      [skirts[1],"rotation",(t,u)=>{const p=skirtPose(u);return rot(0,0,22*p+.6*p*sin(2*t))}],
+      [hems[1],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,28*h)}],
+      [skirts[2],"rotation",(_,u)=>{const p=skirtPose(u);return rot(22*p,0,0)}],
+      [hems[2],"rotation",(_,u)=>{const h=hem(u);return rot(27*h,0,0)}],
+      [skirts[3],"rotation",(t,u)=>{const p=skirtPose(u);return rot(0,0,-22*p-.6*p*sin(2*t))}],
+      [hems[3],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,-28*h)}],
       ...legs.flatMap(({s,thigh,shin,foot})=>[
-        // Knees angle softly forward/down; calves fold cleanly BACK under hips
-        // with gentle outward separation so stockings and shoes never intersect.
-        [thigh,"rotation",(_,u)=>{
-          const p=leg(u)
-          return rot(-24*p,0,s*6.5*p)
-        }],
-        [shin,"rotation",(_,u)=>{
-          const p=leg(u)
-          return rot(116*p,-s*8.5*p,0)
-        }],
-        [foot,"rotation",(_,u)=>{
-          const fp=footPose(u)
-          return rot(72*fp,-s*4*fp,0)
-        }],
+        [thigh,"rotation",(_,u)=>{const p=leg(u);return rot(-24*p,0,s*6.5*p)}],
+        [shin,"rotation",(_,u)=>{const p=leg(u);return rot(116*p,-s*8.5*p,0)}],
+        [foot,"rotation",(_,u)=>{const fp=footPose(u);return rot(72*fp,-s*4*fp,0)}],
       ])
     ]
   }
@@ -168,5 +168,5 @@ export function seatRig(xyz,indices,bone,root,legTags=null){
     ]
   }
 
-  return {skin,tracks,standTracks,swayTracks,isCloth:i=>clothVerts[i]===1}
+  return {legSkin,skirtWeights,tracks,standTracks,swayTracks}
 }

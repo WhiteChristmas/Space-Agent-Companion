@@ -202,8 +202,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
 
     if (!suppressGaze(act, action ?: bodyClip)) {
         GazeLayer(display, player, modelKey, "gazeLevel", 3, gazeX)
-        // Portraits use the spare eyelid layer for vertical gaze.
-        GazeLayer(display, player, modelKey, "gazePitch", 2, gazeY)
+        // Use blendLayer 4 so vertical gaze never collides with blinkLevel (blendLayer 2).
+        GazeLayer(display, player, modelKey, "gazePitch", 4, gazeY)
     }
 }
 
@@ -214,7 +214,6 @@ private fun GazeLayer(display: StateFlow<Boolean>, player: RigPlayer, modelKey: 
     MotionEffect(display, modelKey, clipName) {
         try {
             val resources = player.getAnimationResources()
-            if (slot == 2 && resources.any { it.getName() == "blinkLevel" }) return@MotionEffect
             val clip = resources.firstOrNull { it.getName() == clipName } ?: return@MotionEffect
             val layer = player.playAnimation(clip, AnimationPlayConfig(
                 transitionDuration = 0f, blendLayer = slot, blendWeight = 1f,

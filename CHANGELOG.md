@@ -2,6 +2,13 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 大肥鱼权重撕裂全修、3D 眨眼眼睑、手指/后发骨骼与拓扑门禁
+
+- **消除腰部/尾根/肩腕撕裂**（[whale_seat.mjs](tools/whale_seat.mjs)、[whale_rig.mjs](tools/whale_rig.mjs)）：新增 `Spine` 中间脊柱骨，取消硬 `if/else` 截断，重构为统一 C1 连续权重累加器（乘法叠加尾鳍、后发、手臂与口型）。实测 `shake` 最大边拉伸由 `15.15× → 2.14×`、`bow` `23.29× → 1.99×`、`dance` `9.34× → 2.09×`、`wave` `3.02× → 2.21×`、`sitSeiza` `54.95× → 3.07×`；躯干权重跳变 `>0.60` 边数降至 **`0`**（桌面 `max=0.364`，头显 `max=0.493`）。
+- **新增 3D 弧形上眼睑与 4 层面部动画**（[whale_eyelids.mjs](tools/whale_eyelids.mjs)、[cloth_material.mjs](tools/cloth_material.mjs)、[PlayPet.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/PlayPet.kt)、[Avatar.jsx](desktop/Avatar.jsx)）：为大肥鱼新增 `EyelidL`/`EyelidR` 曲面网格与 `WhaleEyelid` 睫毛材质（`blinkLevel`），头显将 `gazePitch` 迁至 `blendLayer=4` 实现 `jawLevel`/`blinkLevel`/`gazeLevel`/`gazePitch` 四层同步，桌面同步接入自然周期眨眼与暗部烘焙柔和提亮。
+- **后发二级晃动与手指屈曲**：新增 `BackHairL`/`BackHairR` 骨骼（相位滞后晃动）与 `LeftFingers`/`RightFingers` 骨骼（站立微屈、跪坐轻拢、挥手张开），总计 **39 骨骼、37 段动画、4 材质**。
+- **拓扑修补与永久回归门禁**（[whale_legs.mjs](tools/whale_legs.mjs)、[check_whale_seat.mjs](tools/check_whale_seat.mjs)、[check_portraits.mjs](tools/check_portraits.mjs)）：清理非流形鳍面并封盖鞋口与小孔（`nonManifoldEdges` `161 → 4 / 0`）；将拓扑、静态权重连续性与 5 动作动态边拉伸断言固化入离线校验脚本，双端 `floorMin=0.0000`、`issues=0` 全部通过。
+
 ## 未发布 · 大肥鱼日式跪坐、完整白丝双腿、8 骨骼布裙与布料材质
 
 - 大肥鱼本地肖像将旧版盘腿坐替换为**日式跪坐（正座 `sitSeiza`）**：使用父子三段腿骨（`Thigh → Shin → Foot`）与左右肘、腕关节（`LeftElbow`/`RightElbow`/`LeftHand`/`RightHand`，共 32 骨骼），全部 32 段站立动作补齐 `Root` 与 6 根腿骨的复位轨道（**30 通道**），防止跨片段切换或中断时腿部残留跪姿。

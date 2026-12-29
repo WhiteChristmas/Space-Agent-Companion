@@ -11,10 +11,11 @@ function portraitMaterial(source,renderer,modelFile){
   const {map}=source
   const isCloth=source.name==="WhaleCloth"
   const isStocking=source.name==="WhaleStocking"
-  const matType=isStocking?2.0:isCloth?1.0:0.0
+  const isEyelid=source.name==="WhaleEyelid"
+  const matType=isEyelid?3.0:isStocking?2.0:isCloth?1.0:0.0
   if(map)map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
   const material=new THREE.MeshLambertMaterial({map,side:isStocking?THREE.FrontSide:THREE.DoubleSide})
-  material.customProgramCacheKey=()=>isStocking?"whale-portrait-stocking":isCloth?"whale-portrait-cloth":"whale-portrait-body"
+  material.customProgramCacheKey=()=>isEyelid?"whale-portrait-eyelid":isStocking?"whale-portrait-stocking":isCloth?"whale-portrait-cloth":"whale-portrait-body"
   material.onBeforeCompile=shader=>{
     // Ease the shadows across the painted eyes and nose. Measure the two
     // supplied portraits in bind space so the mask follows head movement.
@@ -33,7 +34,10 @@ function portraitMaterial(source,renderer,modelFile){
       vec3 paint=diffuseColor.rgb;
       float luma=dot(paint,vec3(0.2126,0.7152,0.0722));
       paint=mix(vec3(luma),paint,1.105);
-      if(uMatType>1.5){
+      if(uMatType>2.5){
+        // 3D eyelid shell matches the soft face lighting with zero dark outline.
+        outgoingLight=max(paint,vec3(0.0))*vec3(0.98);
+      }else if(uMatType>1.5){
         // Silky matte white stockings: soft peach skin warmth at facing center,
         // crisp snow-white grazing nylon sheen with zero dark outline.
         float stockLit=smoothstep(-0.22,0.68,keyDot);
@@ -60,9 +64,12 @@ function portraitMaterial(source,renderer,modelFile){
         vec3 sheen=sheenTint*(fres*(0.24+0.14*clothLit));
         outgoingLight=max(paint,vec3(0.0))*clothLight+sheen*max(0.08,luma*0.42);
       }else{
+        // Gently lift baked crevice dark blotches (armpit/waist) without washing out colors.
+        float crevice=smoothstep(0.08,0.015,luma)*(1.0-faceMask)*0.25;
+        vec3 lifted=mix(paint,pow(max(paint,vec3(0.0001)),vec3(0.88)),crevice);
         vec3 light=mix(vec3(0.61,0.65,0.79),vec3(0.995,0.98,1.0),lit);
         vec3 shade=mix(light*(1.0-0.26*edge),vec3(0.98),0.8*faceMask);
-        outgoingLight=max(paint,vec3(0.0))*shade;
+        outgoingLight=max(lifted,vec3(0.0))*shade;
       }
       #include <opaque_fragment>
     `)
@@ -87,7 +94,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
     const rim=new THREE.DirectionalLight(0xe1ddff,2)
     rim.position.set(-4,3,-3);scene.add(rim)
     let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0,eyeX=0,eyeY=0
-    let head,horizontal,vertical
+    let head,horizontal,vertical,blinker
+    let nextBlink=performance.now()+2800, blinkStart=-1
     const headBase=new THREE.Quaternion(),turn=new THREE.Quaternion(),angles=new THREE.Euler()
     function fit(){
       const width=el.clientWidth,height=el.clientHeight
@@ -116,6 +124,25 @@ export function Avatar({pet,modelFile,onPortrait}) {
       eyeY+=(focus.y-eyeY)*fast
       if(horizontal)horizontal.time=(1+eyeX)*.5
       if(vertical)vertical.time=(1+eyeY)*.5
+      if(blinker){
+        const clipName=active?.getClip().name
+        if(clipName==="sleep"||clipName==="wink"){
+          blinker.time=0
+          blinkStart=-1
+        }else{
+          if(blinkStart<0&&t>=nextBlink){
+            blinkStart=t
+            nextBlink=t+2600+Math.random()*2600
+          }
+          if(blinkStart>=0){
+            const elapsed=t-blinkStart
+            if(elapsed<50)blinker.time=elapsed/50
+            else if(elapsed<90)blinker.time=1
+            else if(elapsed<180)blinker.time=1-(elapsed-90)/90
+            else{blinker.time=0;blinkStart=-1}
+          }else blinker.time=0
+        }
+      }
       mixer.update(dt);last=t
       const alpha=1-Math.exp(-dt/0.16)
       curX+=(focus.x-curX)*alpha
@@ -167,6 +194,13 @@ export function Avatar({pet,modelFile,onPortrait}) {
       }
       horizontal=gazeLayer("gazeLevel")
       vertical=gazeLayer("gazePitch")
+      const blinkClip=g.animations.find(a=>a.name==="blinkLevel")
+      if(blinkClip){
+        blinker=mixer.clipAction(blinkClip)
+        blinker.time=0
+        blinker.paused=true
+        blinker.play()
+      }
       const canSit=g.animations.some(a=>a.name==="sitSeiza")
       let hasSat=false
       act.current=(name,once=false)=>{
