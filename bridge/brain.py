@@ -45,12 +45,17 @@ def model_failure(exc):
 
 
 class Brain:
-    def __init__(self, client, system: str, declarations):
+    def __init__(self, client, system: str, declarations, *, endpoint=None, api_key=None, model=None):
         self.client = client
         self.system = system
-        self.endpoint = os.getenv("NAIWA_LLM_URL", "").strip()
-        self.model = os.getenv("NAIWA_LLM_MODEL", "").strip() or "gemini-3.1-flash-lite"
+        self.endpoint = (os.getenv("NAIWA_LLM_URL", "") if endpoint is None else endpoint).strip()
+        self.api_key = api_key
+        self.model = (os.getenv("NAIWA_LLM_MODEL", "") if model is None else model).strip() or "gemini-3.1-flash-lite"
         self.tools = [d.model_copy(update={"behavior": None}) for d in declarations]
+
+    def _auth_headers(self) -> dict[str, str]:
+        key = self.api_key if self.api_key is not None else os.getenv("NAIWA_LLM_KEY", "")
+        return {"Authorization": f"Bearer {key}"} if key else {}
 
     async def describe(self, jpeg: bytes, question: str) -> str:
         """Single image turn without tool declarations, saved facts or chat history."""
@@ -60,8 +65,7 @@ class Brain:
         async with asyncio.timeout(40):
             if self.endpoint:
                 encoded = base64.b64encode(jpeg).decode("ascii")
-                key = os.getenv("NAIWA_LLM_KEY", "")
-                headers = {"Authorization": f"Bearer {key}"} if key else {}
+                headers = self._auth_headers()
                 messages = [{"role": "system", "content": system}, {"role": "user", "content": [
                     {"type": "text", "text": question},
                     {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + encoded}},
@@ -142,8 +146,7 @@ class Brain:
             tools.append({"type": "function", "function": {
                 "name": tool.name, "description": tool.description, "parameters": schema,
             }})
-        key = os.getenv("NAIWA_LLM_KEY", "")
-        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        headers = self._auth_headers()
         async with httpx.AsyncClient(timeout=60, headers=headers) as http:
             for _ in range(5):
                 res = await http.post(self.endpoint, json={"model": self.model, "messages": messages, "tools": tools})

@@ -207,6 +207,7 @@ class Speaker:
         if self.preset not in PRESETS:
             self.preset = "vivian"
         self.speed = 1.0
+        self.gemini_voice: str | None = None
         self.on_fallback = None
 
         if self.provider == "gemini" and client is None:
@@ -260,7 +261,8 @@ class Speaker:
         tone = voice_tone(text)
         if not local and self.provider == "gemini" and self.client:
             try:
-                voice = types.PrebuiltVoiceConfig(voice_name=profile["gemini"])
+                voice_name = (self.gemini_voice or profile["gemini"]) if character == "naiwa" else profile["gemini"]
+                voice = types.PrebuiltVoiceConfig(voice_name=voice_name)
                 async with asyncio.timeout(12):
                     result = await self.client.aio.models.generate_content(
                         model=os.getenv("NAIWA_TTS_MODEL", "gemini-3.8-flash-tts"),

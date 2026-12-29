@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from server import BRIDGE_DIR, DEFAULT_WORKSPACE, serve
 from codex_detect import detect_codex
+from credentials import DpapiCredentialsStore
 from workspace_tools import TOOL_POLICIES, WORKSPACE_TOOLS, is_allowed_by_policy, is_sensitive_workspace_path
 from local_voice import ENGINES, PRESETS, PREVIEW, installed
 from speech import Speaker, prepare_pcm_for_playback, windows_speech, character_voice, voice_tone
@@ -119,16 +120,41 @@ class ObservedSocket:
 
 
 class Desktop:
-    def __init__(self, host, *, policy_file: Path | None = None, default_policy: str | None = None):
+    def __init__(self, host, *, policy_file: Path | None = None, default_policy: str | None = None,
+                 credentials: DpapiCredentialsStore | None = None):
         self.host = host
         self.runtime = None
         self.preview = None
         self.approvals = {}
         self.pairing = None
+        self.credentials = credentials
+        self._tls = False
+        self._fingerprint = ""
         self.policy_file = Path(policy_file) if policy_file is not None else None
         self.tool_policy = self._initial_tool_policy(default_policy)
         self.timing_exporter = TimingExporter()
         self._bg_tasks = set()
+
+    def _credentials_summary(self) -> dict:
+        if self.credentials is not None:
+            return self.credentials.public_summary()
+        from credentials import mask_key
+        gemini = os.getenv("GEMINI_API_KEY", "").strip()
+        llm_key = os.getenv("NAIWA_LLM_KEY", "").strip()
+        llm_url = os.getenv("NAIWA_LLM_URL", "").strip()
+        llm_model = os.getenv("NAIWA_LLM_MODEL", "").strip() or "gemini-3.1-flash-lite"
+        return {
+            "geminiKeySet": bool(gemini),
+            "geminiKeySource": "env" if gemini else "none",
+            "geminiKeyHint": mask_key(gemini),
+            "llmKeySet": bool(llm_key),
+            "llmKeySource": "env" if llm_key else "none",
+            "llmKeyHint": mask_key(llm_key),
+            "llmUrl": llm_url,
+            "llmUrlSource": "env" if llm_url else "none",
+            "llmModel": llm_model,
+            "stored": False,
+        }
 
     def _initial_tool_policy(self, default_policy: str | None) -> str:
         if default_policy in TOOL_POLICIES:
@@ -238,18 +264,23 @@ class Desktop:
             publish(type="timing_export_state", state=self.timing_exporter.status())
         publish(type="offline", peer=ws.peer, connectionId=ws.connection_id)
 
-    def listening(self, runtime, *, tls=False, fingerprint=""):
+    def listening(self, runtime, *, tls=None, fingerprint=None):
         self.runtime = runtime
+        if tls is not None:
+            self._tls = bool(tls)
+        if fingerprint is not None:
+            self._fingerprint = fingerprint or ""
         if runtime:
             runtime.jobs.cli = cli_line
             runtime.speaker.on_fallback = lambda engine: publish(
                 type="warning", message=f"{engine} 合成失败，本句改用 Windows 语音。")
             runtime.jobs.observer = lambda job: publish(
                 type="tool", name="run_codex_task", id=job.key, summary=job.summary, status=job.status)
-        scheme = "wss://" if tls else "ws://"
+        scheme = "wss://" if self._tls else "ws://"
         codex_info = detect_codex().to_dict()
+        preset = (getattr(runtime.speaker, "gemini_voice", None) if runtime else None) or os.getenv("NAIWA_VOICE", "").strip() or "Puck"
         publish(type="listening", address=scheme + self.host + ":8765",
-                tls=bool(tls), fingerprint=fingerprint or "",
+                tls=bool(self._tls), fingerprint=self._fingerprint,
                 model=(runtime.brain.model if runtime.brain else "本地指令") if runtime else "Gemini Live",
                 asr=("SenseVoice" if runtime.recognizer else "仅文字") if runtime else "Gemini Live",
                 voice=runtime.speaker.provider if runtime else "Gemini Live",
@@ -260,9 +291,10 @@ class Desktop:
                 qwenPresets=PRESETS,
                 qwenVoice=getattr(runtime.speaker, "preset", "vivian") if runtime else None,
                 speed=getattr(runtime.speaker, "speed", 1.0) if runtime else 1.0,
-                preset=os.getenv("NAIWA_VOICE", "").strip() or "Puck",
+                preset=preset,
                 toolPolicy=self.tool_policy,
-                allowWorkspaceReads=self.allow_workspace_reads)
+                allowWorkspaceReads=self.allow_workspace_reads,
+                credentials=self._credentials_summary())
         self.publish_devices()
         if runtime is not None and getattr(runtime, "journal", None) is not None:
             publish(type="task_history", items=runtime.journal.list_recent())
@@ -370,6 +402,61 @@ class Desktop:
             except (ValueError, TypeError) as exc:
                 publish(type="warning", message=str(exc))
             return
+        if kind == "save_credentials":
+            if self.credentials is None:
+                publish(type="warning", message="当前运行模式不支持保存密钥。")
+                return
+            changes = {}
+            if data.get("clearGeminiKey") is True:
+                changes["gemini_api_key"] = ""
+            elif isinstance(data.get("geminiApiKey"), str) and data["geminiApiKey"].strip():
+                val = data["geminiApiKey"].strip()
+                if len(val) > 512 or not val.isprintable():
+                    publish(type="warning", message="Gemini API Key 格式无效。")
+                    return
+                changes["gemini_api_key"] = val
+            if data.get("clearLlmKey") is True:
+                changes["llm_key"] = ""
+            elif isinstance(data.get("llmKey"), str) and data["llmKey"].strip():
+                val = data["llmKey"].strip()
+                if len(val) > 512 or not val.isprintable():
+                    publish(type="warning", message="兼容接口 Key 格式无效。")
+                    return
+                changes["llm_key"] = val
+            if isinstance(data.get("llmUrl"), str):
+                url = data["llmUrl"].strip()
+                if len(url) > 512 or (url and not url.isprintable()):
+                    publish(type="warning", message="兼容接口地址格式无效。")
+                    return
+                changes["llm_url"] = url
+            if isinstance(data.get("llmModel"), str):
+                model = data["llmModel"].strip()
+                if model and (len(model) > 128 or not model.isprintable()):
+                    publish(type="warning", message="模型名称格式无效。")
+                    return
+                changes["llm_model"] = model
+            try:
+                self.credentials.update(**changes)
+            except ValueError as exc:
+                publish(type="warning", message=str(exc))
+                return
+            resolved = self.credentials.resolve()
+            if self.runtime is not None and hasattr(self.runtime, "apply_credentials"):
+                client = None
+                if resolved["gemini_api_key"] and not getattr(self.runtime, "local_only", False):
+                    from google import genai
+                    client = genai.Client(api_key=resolved["gemini_api_key"], http_options={"api_version": "v1beta"})
+                self.runtime.apply_credentials(
+                    client=client,
+                    llm_url=resolved["llm_url"],
+                    llm_key=resolved["llm_key"],
+                    llm_model=resolved["llm_model"],
+                )
+            publish(type="credentials_saved", credentials=resolved["summary"],
+                    message="密钥与模型设置已加密保存并即时生效。")
+            if self.runtime is not None:
+                self.listening(self.runtime)
+            return
         if not self.runtime:
             return
         if kind == "cancel":
@@ -445,12 +532,25 @@ class Desktop:
                 return
             if isinstance(speaker, Speaker):
                 speaker.gpu.configure(speaker.provider)
+            saved_tune = {}
+            if provider in ("off", "windows", "qwen", "cosy", "gemini"):
+                saved_tune["tts_provider"] = speaker.provider
+            if data.get("qwenVoice") in PRESETS:
+                saved_tune["qwen_voice"] = speaker.preset
+            if data.get("speed") in ("0.9", "1", "1.1", "1.2"):
+                saved_tune["speed"] = speaker.speed
             for key, value in (("preset", data.get("preset")), ("model", data.get("model"))):
                 if isinstance(value, str) and 0 < len(value.strip()) <= 128 and value.isprintable():
                     if key == "preset":
-                        os.environ["NAIWA_VOICE"] = value.strip()
+                        if hasattr(speaker, "gemini_voice"):
+                            speaker.gemini_voice = value.strip()
+                        saved_tune["gemini_voice"] = value.strip()
                     elif self.runtime.brain:
                         self.runtime.brain.model = value.strip()
+                        saved_tune["llm_model"] = value.strip()
+            if self.credentials is not None and saved_tune:
+                with contextlib.suppress(ValueError):
+                    self.credentials.update(**saved_tune)
             self.listening(self.runtime)
         elif kind in ("facts", "remember", "forget", "edit_fact", "share",
                       "share_preview", "share_confirm", "share_revoke"):
@@ -523,9 +623,10 @@ class Desktop:
 
 async def main():
     load_dotenv(BRIDGE_DIR / ".env")
-    desktop = Desktop(sys.argv[1], policy_file=BRIDGE_DIR / "data" / "tool_policy.json")
+    creds = DpapiCredentialsStore()
+    desktop = Desktop(sys.argv[1], policy_file=BRIDGE_DIR / "data" / "tool_policy.json", credentials=creds)
     workspace = Path(os.getenv("PICO_WORKSPACE_ROOT", str(DEFAULT_WORKSPACE))).resolve()
-    service = asyncio.create_task(serve(desktop.host, 8765, workspace, desktop))
+    service = asyncio.create_task(serve(desktop.host, 8765, workspace, desktop, credentials=creds))
 
     loop = asyncio.get_running_loop()
     lines = asyncio.Queue()

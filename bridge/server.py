@@ -519,7 +519,7 @@ async def authenticate_connection(ws: ServerConnection, pairing: PairingManager,
 
 
 async def serve(host: str, port: int, workspace: Path, desktop=None, pairing: PairingManager | None = None,
-                *, tls: bool | None = None, tls_store=None) -> None:
+                *, tls: bool | None = None, tls_store=None, credentials=None) -> None:
     load_dotenv(BRIDGE_DIR / ".env")
     mode = os.getenv("NAIWA_MODE", "agent").lower()
     if mode not in ("agent", "local", "live"):
@@ -527,11 +527,13 @@ async def serve(host: str, port: int, workspace: Path, desktop=None, pairing: Pa
     use_tls = (os.getenv("VR_TLS", "1") != "0") if tls is None else bool(tls)
     if not use_tls and host not in ("127.0.0.1", "::1"):
         raise ValueError("TLS is required outside numeric loopback addresses")
+    resolved = credentials.resolve() if credentials is not None else None
+    gemini_key = resolved["gemini_api_key"] if resolved is not None else os.getenv("GEMINI_API_KEY", "").strip()
     client = None
-    if mode != "local" and os.getenv("GEMINI_API_KEY", "").strip():
-        client = genai.Client(http_options={"api_version": "v1beta"})
+    if mode != "local" and gemini_key:
+        client = genai.Client(api_key=gemini_key, http_options={"api_version": "v1beta"})
     if client is None and mode == "live":
-        raise SystemExit("Live mode requires GEMINI_API_KEY in bridge/.env")
+        raise SystemExit("Live mode requires GEMINI_API_KEY in bridge/.env or desktop settings")
     identity = load_or_create_identity(store=tls_store, host=host) if use_tls else None
     ssl_ctx = build_server_ssl_context(identity) if identity is not None else None
     cert_fp = identity.fingerprint if identity is not None else ""
@@ -541,8 +543,19 @@ async def serve(host: str, port: int, workspace: Path, desktop=None, pairing: Pa
         desktop.bind_pairing(pairing)
     install_extensions()
     if mode != "live":
+        extra = {}
+        if resolved is not None:
+            extra = dict(
+                llm_url=resolved["llm_url"],
+                llm_key=resolved["llm_key"],
+                llm_model=resolved["llm_model"],
+                tts_provider=resolved["tts_provider"],
+                gemini_voice=resolved["gemini_voice"],
+                qwen_voice=resolved["qwen_voice"],
+                speed=resolved["speed"],
+            )
         runtime = AgentRuntime(workspace, BRIDGE_DIR / "data" / "naiwa.sqlite3",
-                               client, SYSTEM_INSTRUCTION, local_only=mode == "local")
+                               client, SYSTEM_INSTRUCTION, local_only=mode == "local", **extra)
         log_event(runtime.description())
 
     async def on_connect(ws: ServerConnection) -> None:

@@ -46,8 +46,48 @@ function VoiceStudio({service,preview,update}){
     </form>
     <p role="status">{busy?"正在生成并在电脑上播放，首次加载模型需要一些时间。":preview?.error||
       (preview?`${voices[preview.voice]} · 首段 ${preview.first} ms · 合成 ${preview.total} ms · 音频 ${preview.seconds} 秒${preview.peak?" · 模型峰值 "+preview.peak+" MiB":""}`:
-      voice==="cosy"?"使用本地参考音频，支持流式播放。":voice==="qwen"?"按句生成。试听不会修改头显的对话设置。":"仅本次服务生效。重启后恢复配置文件中的设置。")}</p>
+      voice==="cosy"?"使用本地参考音频，支持流式播放。":voice==="qwen"?"按句生成。试听不会修改头显的对话设置。":"已保存的引擎与音色选择会在重启后保持生效。")}</p>
     {(!ready("qwen")||!ready("cosy"))&&<p>本地模型需单独安装。请查看 README 中的 Voice Studio。</p>}
+  </section>
+}
+function CredentialsPanel({online,credentials,status,onClearStatus}){
+  const [geminiKey,setGeminiKey]=useState("")
+  const [llmUrl,setLlmUrl]=useState(credentials?.llmUrl||"")
+  const [llmKey,setLlmKey]=useState("")
+  const [llmModel,setLlmModel]=useState(credentials?.llmModel||"gemini-3.1-flash-lite")
+  useEffect(()=>{
+    setLlmUrl(credentials?.llmUrl||"")
+    setLlmModel(credentials?.llmModel||"gemini-3.1-flash-lite")
+  },[credentials?.llmUrl,credentials?.llmModel])
+  const srcLabel=s=>s==="desktop"?"（本机加密）":s==="env"?"（来自 bridge/.env）":""
+  const geminiSummary=credentials?.geminiKeySet?`已配置 ${credentials.geminiKeyHint||""}${srcLabel(credentials.geminiKeySource)}`:"未配置"
+  const llmSummary=credentials?.llmKeySet?`已配置 ${credentials.llmKeyHint||""}${srcLabel(credentials.llmKeySource)}`:"未配置"
+  function save(e){
+    e.preventDefault()
+    if(!online)return
+    onClearStatus()
+    send("save_credentials",{
+      geminiApiKey:geminiKey,
+      llmUrl,
+      llmKey,
+      llmModel,
+    })
+    setGeminiKey("")
+    setLlmKey("")
+  }
+  return <section><h3>模型与 API 密钥</h3>
+    <p>Gemini Key：{geminiSummary} · 兼容接口 Key：{llmSummary}</p>
+    <form className="prefs" onSubmit={save}>
+      <label>Gemini API Key<input type="password" autoComplete="off" maxLength={512} value={geminiKey} disabled={!online} onChange={e=>setGeminiKey(e.target.value)} placeholder="留空则保持当前密钥不变"/></label>
+      <label>模型名称<input maxLength={128} value={llmModel} disabled={!online} onChange={e=>setLlmModel(e.target.value)} placeholder="gemini-3.1-flash-lite"/></label>
+      <label>兼容接口 URL（可选）<input maxLength={512} value={llmUrl} disabled={!online} onChange={e=>setLlmUrl(e.target.value)} placeholder="https://.../v1/chat/completions"/></label>
+      <label>兼容接口 Key（可选）<input type="password" autoComplete="off" maxLength={512} value={llmKey} disabled={!online} onChange={e=>setLlmKey(e.target.value)} placeholder="留空则保持当前密钥不变"/></label>
+      <button className="primary" disabled={!online}>保存并生效</button>
+      {credentials?.geminiKeySource==="desktop"&&<button type="button" disabled={!online} onClick={()=>{if(confirm("清除本机保存的 Gemini API Key？"))send("save_credentials",{clearGeminiKey:true})}}>清除 Gemini Key</button>}
+      {credentials?.llmKeySource==="desktop"&&<button type="button" disabled={!online} onClick={()=>{if(confirm("清除本机保存的兼容接口 Key？"))send("save_credentials",{clearLlmKey:true})}}>清除兼容 Key</button>}
+    </form>
+    {status&&<p role="status">{status}</p>}
+    <p>密钥使用 Windows 系统 DPAPI 加密保存于本机用户目录，不写入仓库，也不向头显或子命令透传。配置 Gemini Key 后，下方「语音工作室」会显示 Gemini 引擎。</p>
   </section>
 }
 const names={run_codex_task:"Codex 任务",run_dev_command:"电脑命令",local_time:"查询时间",read_workspace_file:"读取文件",list_workspace_files:"查看目录",open_on_pc:"打开应用"}
@@ -109,6 +149,8 @@ function App(){
     send("check_codex",{reqId})
   }
   const [proactive,setProactive]=useState({enabled:false,quietStart:"22:00",quietEnd:"08:00",dailyLimit:2,minIntervalSec:3600,snoozedUntil:0})
+  const [credentials,setCredentials]=useState(null)
+  const [credStatus,setCredStatus]=useState("")
   const [timingExport,setTimingExport]=useState({enabled:false,mode:"warm",nextSentence:1,armed:null,recordedCount:0,eventCount:0,counts:{cold:0,warm:0,barge_in:0},lastExportPath:null})
   const [toolPolicy,setToolPolicy]=useState("workspace")
   function changeToolPolicy(mode){
@@ -156,7 +198,12 @@ function App(){
         case "starting": measure(null);update(null);W("");setCodexState(old=>reduceCodexState(old,e));S(e);break
         case "listening":
           if(["strict","workspace","full"].includes(e.toolPolicy))setToolPolicy(e.toolPolicy)
+          if(e.credentials)setCredentials(e.credentials)
           S(e);setCodexState(old=>reduceCodexState(old,e));log("已监听 "+e.address);break
+        case "credentials_saved":
+          if(e.credentials)setCredentials(e.credentials)
+          if(e.message)setCredStatus(e.message)
+          break
         case "tool_policy":
           if(["strict","workspace","full"].includes(e.mode))setToolPolicy(e.mode)
           break
@@ -347,6 +394,8 @@ function App(){
       </div></div>
       <p>{policyDescriptions[toolPolicy]} 设置会保存在本机，重启后生效。</p>
      </section>
+     <CredentialsPanel online={online} credentials={credentials} status={credStatus} onClearStatus={()=>setCredStatus("")}/>
+     {service.memory&&<VoiceStudio key={[service.voice,service.preset,service.speed,service.qwenVoice,service.gemini].join()} service={service} preview={preview} update={update}/>}
      <section><h3>Codex CLI <button disabled={!online||codexState.checking} onClick={checkCodex}>{codexState.checking?"检测中…":"重新检测"}</button></h3>
       {!online?<p>启动服务后检测本机 Codex CLI 路径与版本。</p>:
        codexState.checking?<p>正在只读探测 Codex CLI 版本号…</p>:
@@ -399,16 +448,6 @@ function App(){
       {timingExport.armed&&<p>待采集：{timingExport.armed.mode} 第 {timingExport.armed.sentence} 句</p>}
       {timingExport.lastExportPath&&<p>上次成功导出至 <code dir="ltr">{timingExport.lastExportPath}</code>。再次导出会自动编号，保留旧文件。</p>}
      </section>
-     {service.memory&&<VoiceStudio key={[service.voice,service.preset,service.speed,service.qwenVoice].join()} service={service} preview={preview} update={update}/>}
-     {service.configurable&&<section><h3>语言模型</h3>
-       <form className="prefs" key={service.model} onSubmit={e=>{
-         e.preventDefault();send("tune",Object.fromEntries(new FormData(e.target)))
-       }}>
-         <label>模型名称<input required maxLength={128} name="model" defaultValue={service.model}/></label>
-         <button className="primary">应用</button>
-       </form>
-       <p>仅本次服务生效。重启后恢复配置文件中的设置。</p>
-     </section>}
      <section><h3>运行日志</h3><pre>{logs.join("\n")||"暂无记录"}</pre></section></>}
    </main></>
 }
