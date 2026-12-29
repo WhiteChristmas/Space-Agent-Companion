@@ -30,6 +30,8 @@ class AcceptanceTests(unittest.TestCase):
         text = render(self.record, events)
         self.assertNotIn("private", text)
         self.assertIn("| 热启动 | 20 | 0 | 0 | 1420.0 | 1420.0 | 5.0 | 100.0 |", text)
+        self.assertIn("| 热启动 | 100.0 / 100.0 | 300.0 / 300.0 | 500.0 / 500.0 | "
+                      "400.0 / 400.0 | 20.0 / 20.0 | 100.0 / 100.0 |", text)
         self.assertIn("热启动中位数 ≤ 3 秒 · 待验", text)
         events.pop()
         self.assertIn("热启动第 20 句 · 缺少播放回执", render(self.record, events))
@@ -50,6 +52,8 @@ class AcceptanceTests(unittest.TestCase):
     def test_reject_synthetic_unstructured_and_invalid_metrics(self):
         with self.assertRaises(ValueError):
             render(self.record, [{"source": "synthetic"}])
+        with self.assertRaises(ValueError):
+            render(self.record, [{"source": "local_synthesis"}])
         for key, value in [("设备型号", "private-host"), ("系统版本", "email@example.com"),
                            (METRICS[0], float("nan")), (METRICS[1], True), ("提交", "private-token")]:
             with self.subTest(field=key), self.assertRaises(ValueError):

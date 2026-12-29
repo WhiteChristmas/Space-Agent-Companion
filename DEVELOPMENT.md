@@ -157,6 +157,10 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 ### CosyVoice 3 本机复测
 
+在仓库根目录执行 `uv run --project bridge python bridge/bench_synthesis.py`。需安装本地 CosyVoice 3，预留显存。工具用独立进程预热一次，将 20 句固定文本逐句交给三个角色朗读。仅在内存中处理音频，不连接头显、不调用对话模型、不执行文本中的指令。缺少角色参考音时尝试 Windows 本地语音。控制台输出按角色和实际引擎分开的统计，诊断信息走标准错误。
+
+`first_ms` 是请求到首块 PCM 的时间，`done_ms` 是同一起点到合成结束的时间，`audio_ms` 是生成的音频长度。静音、异常和超时单列，不纳入中位数与 P95。首块可能含静音。此处的 `local_synthesis` 结果不能用于 08c 设备验收。设备验收表另列停顿检测、识别、模型首句、合成、发送和播放六个阶段的中位数与 P95。
+
 检查首段静音时，用奶蛙和大肥鱼各生成“请把蓝色的书放在桌子上。”“今天出门记得带雨伞。”“先坐下来喝杯茶吧。”。对同一次合成只将首块交给 `speech.trim_quiet_lead`，拼接未经处理的后续块。24 kHz PCM16 单声道每 48 字节为 1 毫秒。对照原始与处理后长度，以 SenseVoice 复听并另验首字清晰度。减少的时长仅表示音频前导部分变化，不能计作 GPU 推理提速。
 
 本机已安装 CosyVoice 3 和 SenseVoice 且显存充足时，在仓库根目录运行 `uv run --project bridge python bridge/bench_interrupt.py`。工具使用独立常驻进程和固定句子，全程不启用麦克风、不播放或保存录音。没有模型时可在 `bridge` 下运行 `uv run python -m unittest test_bench_interrupt` 测试流程。

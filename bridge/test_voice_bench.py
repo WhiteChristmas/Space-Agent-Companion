@@ -41,6 +41,8 @@ class FakeSocket:
                 self.captured["audio_turns"].append(event["turn_id"])
             return
         self.captured["frames"].append(payload)
+        if "first_frame" in self.captured:
+            self.captured["first_frame"].set()
 
 
 class VoiceBenchTests(unittest.IsolatedAsyncioTestCase):
@@ -133,6 +135,35 @@ class VoiceBenchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(940.0, summary["warm"]["p95_ms"])
         self.assertTrue(summary["warm_target_met"])
         self.assertEqual(1660.0, summary["cold"]["median_ms"])
+
+    async def test_offline_probe_counts_old_pcm_during_cancellation(self):
+        def factory(mode):
+            captured = {"audio_turns": [], "frames": []}
+
+            class LeakyAgent:
+                turn_seq = 0
+
+                async def respond(self, text, endpoint_ms):
+                    self.turn_seq += 1
+                    if mode == "barge_in" and self.turn_seq == 1:
+                        captured["first_frame"].set()
+                        try:
+                            await asyncio.Future()
+                        finally:
+                            captured["frames"].append(b"old")
+
+                async def interrupt(self):
+                    self.turn.cancel()
+                    await asyncio.gather(self.turn, return_exceptions=True)
+
+                async def _handle_playback_ack(self, ack):
+                    pass
+
+            return LeakyAgent(), captured
+
+        with patch("voice_bench.BENCHMARK_SENTENCES", ("测试",)):
+            report = await run_offline_benchmark(factory)
+        self.assertEqual(report["stale_audio_detected"], 1)
 
     async def test_offline_20_sentence_benchmark_has_zero_stale_audio_and_tracks_playback_ack(self):
         with tempfile.TemporaryDirectory() as tmp:

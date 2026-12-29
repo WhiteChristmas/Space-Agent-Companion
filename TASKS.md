@@ -39,6 +39,8 @@ adb -s emulator-5554 shell am instrument -w -e class "$pkg.MotionSmokeTest#portr
 - [x] 体验 04–05 · 区分基础工具自检和 Codex 作业，核对审批、断线与最终结果。（桌面任务页区分“连接自检”与“只读 Codex 示例”，CLI 缺失时提供前往设置检测入口；`cli.mjs` 新增 `cancelling` 状态与 `taskActionHint` 明确操作方，已在 `cli.test.mjs` 覆盖。真实 Codex CLI 审批/断线/长静默体验仍待授权后联调。）
 - [x] 体验 06–08 · 说明预览范围、静态角色反馈和首次连接的下一步。（桌面角色页拆分“电脑本地预览”与“头显当前对话角色”并保留署名与说明；静态龙娘补充无动作仍保留状态/字幕说明，单测验证从可动大肥鱼切换不继承动作；概览接入 `connectionSummary` 统一单一步骤指引并警示回环预览地址。）
 - [ ] 体验 09 · 与 08c 共用真机语音记录。已通过[标记与暂停测试](bridge/test_timing_export.py)和[双连接乱序回执测试](bridge/test_desktop.py)。待按三个场景分别测量首声、打断残音与句尾杂音。
+- [x] 08c 离线准备 · [三角色各 20 句](DEVELOPMENT.md#cosyvoice-3-本机复测)已测。奶蛙与大肥鱼使用 CosyVoice，GPT 龙娘回退到 Windows。模拟打断已改用真实任务取消路径，验收表按阶段列出中位数和 P95。
+- [ ] 08c 音色核对 · GPT 龙娘使用已获授权的专属参考音后，重新检查 20 句是否仍发生回退。保留 Windows 回退结果供排查。
 
 <a id="trial-600"></a>
 ## 2026-12-27 · 6.0.0 试用

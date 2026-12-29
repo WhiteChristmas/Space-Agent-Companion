@@ -211,20 +211,30 @@ async def run_offline_benchmark(
         for sentence in BENCHMARK_SENTENCES:
             agent, captured = agent_factory(mode)
             if mode == "barge_in":
-                # Kick off a prior turn, interrupt it, and verify zero old frames leak into the new turn.
-                prior = asyncio.create_task(agent.respond(text="上一句需要被打断", endpoint_ms=120))
-                await asyncio.sleep(0.01)
-                await agent.interrupt()
-                await asyncio.gather(prior, return_exceptions=True)
+                # Use the same task slot as the live receive loop. Interrupt only
+                # after audio starts, and don't erase frames produced during cancel.
+                captured["first_frame"] = asyncio.Event()
+                agent.turn = asyncio.create_task(agent.respond(text="上一句需要被打断", endpoint_ms=120))
+                prior = agent.turn
+                try:
+                    await asyncio.wait_for(captured["first_frame"].wait(), 2)
+                    captured["frames"].clear()
+                    captured["audio_turns"].clear()
+                    await agent.interrupt()
+                    if not prior.cancelled():
+                        raise RuntimeError("Prior turn was not interrupted during playback")
+                finally:
+                    if not prior.done():
+                        prior.cancel()
+                    await asyncio.gather(prior, return_exceptions=True)
                 old_turn_id = agent.turn_seq
-                captured["audio_turns"].clear()
-                captured["frames_after_interrupt"] = []
+                stale = bool(captured["frames"])
 
             captured["last_timing"] = None
             await agent.respond(text=sentence, endpoint_ms=150 if mode != "cold" else 220)
             turn_id = agent.turn_seq
             if mode == "barge_in":
-                if any(t <= old_turn_id for t in captured["audio_turns"]):
+                if stale or any(t <= old_turn_id for t in captured["audio_turns"]):
                     stale_audio_detected += 1
 
             # Synthesize headset playback_ack using the exact captured turn_id.

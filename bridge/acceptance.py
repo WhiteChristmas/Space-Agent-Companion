@@ -69,12 +69,12 @@ def render(record: dict, events: list[dict]) -> str:
                 raise ValueError(field)
         lines.append(f"| {field} | {value if value is not None else PENDING} |")
 
-    if any(event.get("source") == "synthetic" or event.get("audioSource") == "synthetic"
-           for event in events):
-        raise ValueError("模拟数据不能用于设备验收")
+    if any(event.get(key) in ("synthetic", "local_synthesis")
+           for event in events for key in ("source", "audioSource")):
+        raise ValueError("模拟和本地合成数据不能用于设备验收")
     report = device_report(events)
     lines.extend(["", "## 语音延迟", "", "音轨进度估计，单位为毫秒。实际听感需单独核对。", "",
-                  "| 场景 | 成功 | 漏测 | 失败 | 中位数 | P95 | 首包中位数 | 播放中位数 |",
+                  "| 场景 | 成功 | 漏测 | 失败 | 中位数 | P95 | 头显收包中位数 | 音轨播放中位数 |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- |"])
     details = []
     for mode, label in MODES.items():
@@ -99,6 +99,17 @@ def render(record: dict, events: list[dict]) -> str:
     lines.extend(["", f"热启动中位数 ≤ 3 秒 · {target}", "", *details, ""])
     if not comparable:
         lines.extend(["需核对实机和构建、补齐环境、确认已预热且没有引擎回退。", ""])
+    if any(report[mode]["count"] for mode in MODES):
+        lines.extend(["### 各阶段耗时", "",
+                      "仅统计成功样本，单位为毫秒。每格依次列出中位数和 P95。头显收包与写入偏移已包含在音轨播放中。", "",
+                      "| 场景 | 停顿检测 | 语音识别 | 模型首句 | 合成首包 | 发送 | 音轨播放 |",
+                      "| --- | --- | --- | --- | --- | --- | --- |"])
+        for mode, label in MODES.items():
+            if report[mode]["count"]:
+                cells = [f'{stage["median_ms"]} / {stage["p95_ms"]}'
+                         for stage in report[mode]["stages"].values()]
+                lines.append("| " + " | ".join([label, *cells]) + " |")
+        lines.append("")
     lines.extend(["## 体验核对", ""])
     for item in CHECKS:
         state = record.get("体验", {}).get(item, PENDING)
