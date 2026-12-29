@@ -72,6 +72,75 @@ class MotionSmokeTest {
         }
     }
 
+    @Test fun offlineRoleHandoff() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("handoff") == "yes")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as SpatialApplication
+        assertTrue("Local animated portraits required", app.assets.list("").orEmpty().toSet()
+            .containsAll(listOf("dragon-portrait.glb", "whale-portrait.glb")))
+        assertTrue("Wake the display before switching roles", app.getSystemService(PowerManager::class.java)?.isInteractive == true)
+        val vm = app.voiceViewModel
+        val original = vm.uiState.value
+        fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }
+        fun tap(role: CompanionRole, move: PetMove) {
+            send(Event.OfflineTap(role))
+            val preview = vm.uiState.value.preview
+            assertEquals(move, preview?.move)
+            assertFalse(preview?.tapLine.isNullOrBlank())
+        }
+        fun switchTo(role: CompanionRole) {
+            send(Event.ChangeRole(role))
+            assertEquals(role, vm.uiState.value.role)
+            assertNull(vm.uiState.value.preview)
+            assertEquals("offline QA", vm.uiState.value.draftText)
+        }
+        try {
+            send(Event.DraftTextChanged("offline QA"))
+            switchTo(CompanionRole.DRAGON)
+            app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            awaitPlayback("Playing idle (34 clips)")
+            tap(CompanionRole.DRAGON, PetMove.fly)
+            awaitPlayback("Playing fly (34 clips)")
+            send(Event.StopMoves)
+            assertNull(vm.uiState.value.preview)
+            tap(CompanionRole.DRAGON, PetMove.shy)
+            send(Event.StopMoves)
+            tap(CompanionRole.DRAGON, PetMove.think)
+            switchTo(CompanionRole.WHALE)
+            send(Event.OfflineTap(CompanionRole.DRAGON))
+            assertNull(vm.uiState.value.preview)
+            awaitPlayback("Playing idle (33 clips)")
+            tap(CompanionRole.WHALE, PetMove.shake)
+            awaitPlayback("Playing shake (33 clips)")
+            switchTo(CompanionRole.NAIWA)
+            // The bundled rig includes idle and jawLevel in addition to the moves.
+            awaitPlayback("Playing idle (${PetMove.entries.size + 2} clips)")
+        } finally {
+            send(Event.StopMoves)
+            send(Event.ChangeRole(original.role))
+            send(Event.ChangeIdleStyle(original.idleStyle))
+            send(Event.DraftTextChanged(original.draftText))
+        }
+    }
+
+    private fun rigLog(): String {
+        val log = ProcessBuilder("logcat", "-d", "--pid=${android.os.Process.myPid()}",
+            "-s", "NaiwaRig:D").start()
+        val result = log.inputStream.bufferedReader().use { it.readText() }
+        assertEquals(0, log.waitFor())
+        return result
+    }
+
+    private fun awaitPlayback(marker: String) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 90000
+        while (true) {
+            val result = rigLog()
+            if (marker in result) return
+            assertTrue("Missing $marker", android.os.SystemClock.elapsedRealtime() < deadline)
+            Thread.sleep(200)
+        }
+    }
+
     /** Offline scene for spatial screenshots. Role changes here bypass preference writes. */
     @Test fun portraitPreview() {
         val id = InstrumentationRegistry.getArguments().getString("portrait")
@@ -85,13 +154,6 @@ class MotionSmokeTest {
         val vm = app.voiceViewModel
         val original = vm.uiState.value
         fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }
-        fun rigLog(): String {
-            val log = ProcessBuilder("logcat", "-d", "--pid=${android.os.Process.myPid()}",
-                "-s", "NaiwaRig:D").start()
-            val result = log.inputStream.bufferedReader().use { it.readText() }
-            assertEquals(0, log.waitFor())
-            return result
-        }
         try {
             send(Event.ChangeRole(role))
             app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -105,11 +167,7 @@ class MotionSmokeTest {
                 "dragon" -> 34
                 else -> 33
             } + " clips)"
-            val deadline = android.os.SystemClock.elapsedRealtime() + 90000
-            while (marker !in rigLog()) {
-                assertTrue("No portrait load for $id", android.os.SystemClock.elapsedRealtime() < deadline)
-                Thread.sleep(1000)
-            }
+            awaitPlayback(marker)
             Thread.sleep(1000)
             assertEquals(role, vm.uiState.value.role)
             assertEquals(move, vm.uiState.value.preview?.move)
@@ -195,8 +253,9 @@ class MotionSmokeTest {
         fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }
         app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         Thread.sleep(5000)
-        val saved = vm.uiState.value.outfit
+        val saved = vm.uiState.value
         try {
+            send(Event.ChangeRole(CompanionRole.NAIWA))
             send(Event.ChangeOutfit(Outfit(Headwear.CAP, true)))
             send(Event.PlayMoves(listOf(PetMove.wave, PetMove.clap, PetMove.hug)))
             Thread.sleep(2900)
@@ -257,9 +316,12 @@ class MotionSmokeTest {
                 assertTrue("Expected mouth to close between bursts", quietAfterSpeech)
             }
         } finally {
-            send(Event.ChangeOutfit(saved))
-            send(Event.StopMoves)
             send(Event.DisconnectClicked)
+            send(Event.ServerAddressChanged(saved.serverAddress))
+            send(Event.StopMoves)
+            send(Event.ChangeOutfit(saved.outfit))
+            send(Event.ChangeRole(saved.role))
+            send(Event.ChangeIdleStyle(saved.idleStyle))
         }
     }
 }

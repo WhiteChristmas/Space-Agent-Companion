@@ -176,8 +176,15 @@ fun MascotStage(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                // Perspective puts the front hem closer to the viewer than the dock.
-                .padding(bottom = if (avatar == portrait) 56.dp else 0.dp),
+                // Keep the same model height while clearing the whale's animated fringe.
+                .padding(
+                    top = if (avatar == "whale-portrait.glb") 24.dp else 0.dp,
+                    bottom = when (avatar) {
+                        "whale-portrait.glb" -> 32.dp
+                        portrait -> 56.dp
+                        else -> 0.dp
+                    },
+                ),
         )
 
         MascotFootDock(
