@@ -14,7 +14,12 @@ for(const role of ["whale","dragon"]){
     const end=20+b.readUInt32LE(12)
     const doc=JSON.parse(b.toString("utf8",20,end))
     assert.equal(b.readUInt32LE(8),b.length)
-    const prim=doc.meshes[0].primitives[0],attr=prim.attributes
+    const prims=doc.meshes[0].primitives
+    const prim=prims[0],attr=prim.attributes
+    assert.equal(prims.length,role==="whale"?2:1)
+    for(const p of prims){
+      assert.deepEqual(p.attributes,attr)
+    }
     function bytes(i){
       const v=doc.bufferViews[i],start=end+8+(v.byteOffset||0)
       assert.ok(start+v.byteLength<=b.length)
@@ -26,14 +31,20 @@ for(const role of ["whale","dragon"]){
     clips??=names
     assert.equal(map,texture)
     assert.deepEqual(names,clips)
-    const pos=doc.accessors[attr.POSITION],idx=doc.accessors[prim.indices]
-    assert.equal(idx.componentType,5125)
-    assert.ok(idx.count%3===0&&idx.count<=limit*3)
-    const data=bytes(idx.bufferView)
-    let max=0
-    for(let i=0;i<idx.count;i++)max=Math.max(max,data.readUInt32LE(4*i))
-    assert.equal(max,idx.max[0])
-    assert.ok(max<pos.count)
+    const pos=doc.accessors[attr.POSITION]
+    let triTotal=0
+    for(const p of prims){
+      const idx=doc.accessors[p.indices]
+      assert.equal(idx.componentType,5125)
+      assert.ok(idx.count%3===0)
+      const data=bytes(idx.bufferView)
+      let max=0
+      for(let i=0;i<idx.count;i++)max=Math.max(max,data.readUInt32LE(4*i))
+      assert.equal(max,idx.max[0])
+      assert.ok(max<pos.count)
+      triTotal+=idx.count/3
+    }
+    assert.ok(triTotal<=limit)
     const xyz=bytes(pos.bufferView),normals=bytes(doc.accessors[attr.NORMAL].bufferView)
     let face=0
     for(let i=0;i<pos.count;i++){
@@ -46,7 +57,7 @@ for(const role of ["whale","dragon"]){
     {
       const skin=doc.skins[doc.nodes[0].skin]
       const bones=skin.joints.map(i=>doc.nodes[i].name)
-      assert.equal(bones.length,role==="whale"?20:17)
+      assert.equal(bones.length,role==="whale"?30:17)
       const pupils=["pupilL","pupilR"]
       const head=doc.nodes[skin.joints[bones.indexOf("Head")]]
       for(const name of pupils)assert.ok(head.children.includes(skin.joints[bones.indexOf(name)]))
@@ -81,7 +92,7 @@ for(const role of ["whale","dragon"]){
         const jaw=anim.name==="jawLevel"
         const gaze=["gazeLevel","gazePitch"].includes(anim.name)
         if(gaze)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),pupils)
-        assert.equal(anim.channels.length,gaze?2:role==="dragon"?(jaw?1:15):jaw?5:anim.name==="sitCross"?19:11)
+        assert.equal(anim.channels.length,gaze?2:role==="dragon"?(jaw?1:15):jaw?5:anim.name==="sitSeiza"?28:21)
         for(const {target,sampler} of anim.channels){
           if(jaw)assert.ok((role==="whale"?["LipWidth","UpperLip","LowerLip","LeftCorner","RightCorner"]:["Lip"]).includes(doc.nodes[target.node].name))
           if(gaze)assert.equal(target.path,anim.name==="gazeLevel"?"translation":"rotation")
@@ -100,12 +111,25 @@ for(const role of ["whale","dragon"]){
         }
       }
     }
+    if(role==="whale"){
+      const cloth=doc.materials[prims[1].material]
+      assert.equal(cloth.name,"WhaleCloth")
+      assert.equal(cloth.doubleSided,true)
+      assert.equal(cloth.pbrMetallicRoughness.roughnessFactor,1)
+      assert.equal(cloth.pbrMetallicRoughness.metallicFactor,0)
+      assert.ok(cloth.normalTexture?.extensions?.KHR_texture_transform)
+      assert.ok(cloth.extensions?.KHR_materials_sheen)
+      assert.ok(doc.extensionsUsed?.includes("KHR_materials_sheen"))
+      assert.ok(doc.extensionsUsed?.includes("KHR_texture_transform"))
+    }
     if(target==="headset"){
       // Fixed sampling boxes for the two pinned source models.
       assert.ok(face>=(role==="whale" ? 4400 : 3600),role+" facial detail regression")
-      const m=doc.materials[prim.material],p=m.pbrMetallicRoughness
-      assert.equal(m.emissiveTexture.index,p.baseColorTexture.index)
-      assert.ok(m.emissiveFactor.every((v,i)=>Math.abs(v+p.baseColorFactor[i]-1)<1e-6))
+      for(const p of prims){
+        const m=doc.materials[p.material],pbr=m.pbrMetallicRoughness
+        assert.equal(m.emissiveTexture.index,pbr.baseColorTexture.index)
+        assert.ok(m.emissiveFactor.every((v,i)=>Math.abs(v+pbr.baseColorFactor[i]-1)<1e-6))
+      }
       if(role==="dragon"){
         const color=doc.accessors[attr.COLOR_0]
         assert.equal(color.count,pos.count)
@@ -123,6 +147,6 @@ for(const role of ["whale","dragon"]){
         assert.ok(shaded>1000&&lit>1000,"missing light or shade")
       }
     }
-    console.log(role,target,{triangles:idx.count/3,faceVertices:face,clips:names.length})
+    console.log(role,target,{triangles:triTotal,faceVertices:face,clips:names.length,materials:doc.materials.length})
   }
 }

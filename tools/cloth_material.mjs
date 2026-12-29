@@ -1,0 +1,168 @@
+// Procedural woven cotton-twill cloth material and shared-vertex primitive split
+// for the whale maid dress, apron, and radial skirt.
+import {deflateSync} from "node:zlib"
+
+const CRC_TABLE=Uint32Array.from({length:256},(_,i)=>{
+  let c=i
+  for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1)
+  return c>>>0
+})
+
+function crc32(buf){
+  let c=0xffffffff
+  for(let i=0;i<buf.length;i++)c=CRC_TABLE[(c^buf[i])&0xff]^(c>>>8)
+  return (c^0xffffffff)>>>0
+}
+
+function pngChunk(type,data){
+  const len=Buffer.alloc(4)
+  len.writeUInt32BE(data.length,0)
+  const tag=Buffer.from(type,"ascii")
+  const crc=Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(Buffer.concat([tag,data])),0)
+  return Buffer.concat([len,tag,data,crc])
+}
+
+function buildTwillNormalPng(size=128){
+  // Seamless 2/2 cotton twill weave height field (16 threads per tile, 8px each).
+  const cell=8
+  const height=new Float32Array(size*size)
+  for(let y=0;y<size;y++){
+    const iy=Math.floor(y/cell)
+    const fy=(y%cell+.5)/cell
+    const weftCrown=Math.sin(Math.PI*fy)
+    for(let x=0;x<size;x++){
+      const ix=Math.floor(x/cell)
+      const fx=(x%cell+.5)/cell
+      const warpCrown=Math.sin(Math.PI*fx)
+      const phase=(ix+iy)&3
+      // Smooth 2-over-2 diagonal twill transition plus subtle fiber micro-grain.
+      const overWarp=phase<2?1:0
+      const base=overWarp?(0.34+0.66*warpCrown):(0.26+0.52*weftCrown)
+      const cross=(overWarp?weftCrown:warpCrown)*0.18
+      const grain=0.04*Math.sin(2*Math.PI*(x*3+y*5)/size)*Math.cos(2*Math.PI*(y*7-x*2)/size)
+      height[y*size+x]=base+cross+grain
+    }
+  }
+  const stride=1+size*3
+  const raw=Buffer.alloc(stride*size)
+  const strength=0.95
+  for(let y=0;y<size;y++){
+    const row=y*stride
+    raw[row]=0 // filter: None
+    const ym=(y-1+size)%size,yp=(y+1)%size
+    for(let x=0;x<size;x++){
+      const xm=(x-1+size)%size,xp=(x+1)%size
+      const dx=(height[y*size+xp]-height[y*size+xm])*strength
+      const dy=(height[yp*size+x]-height[ym*size+x])*strength
+      const inv=1/Math.hypot(dx,dy,1)
+      const nx=-dx*inv,ny=-dy*inv,nz=inv
+      const k=row+1+x*3
+      raw[k]=Math.max(0,Math.min(255,Math.round(128+nx*127)))
+      raw[k+1]=Math.max(0,Math.min(255,Math.round(128+ny*127)))
+      raw[k+2]=Math.max(0,Math.min(255,Math.round(128+nz*127)))
+    }
+  }
+  const ihdr=Buffer.alloc(13)
+  ihdr.writeUInt32BE(size,0)
+  ihdr.writeUInt32BE(size,4)
+  ihdr[8]=8 // bit depth
+  ihdr[9]=2 // RGB
+  ihdr[10]=0
+  ihdr[11]=0
+  ihdr[12]=0
+  return Buffer.concat([
+    Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),
+    pngChunk("IHDR",ihdr),
+    pngChunk("IDAT",deflateSync(raw,{level:9})),
+    pngChunk("IEND",Buffer.alloc(0)),
+  ])
+}
+
+export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appendView){
+  const body=[],cloth=[]
+  for(let i=0;i<indices.length;i+=3){
+    const a=indices[i],b=indices[i+1],c=indices[i+2]
+    const target=(clothMask[a]+clothMask[b]+clothMask[c])>=2?cloth:body
+    target.push(a,b,c)
+  }
+  const bodyIdx=Uint32Array.from(body)
+  const clothIdx=Uint32Array.from(cloth)
+  if(!clothIdx.length)throw Error("No cloth triangles selected for WhaleCloth material")
+
+  const minMax=arr=>{
+    let lo=Infinity,hi=-Infinity
+    for(let i=0;i<arr.length;i++){const v=arr[i];if(v<lo)lo=v;if(v>hi)hi=v}
+    return {min:[lo],max:[hi]}
+  }
+
+  // Reuse existing body index bufferView/accessor (view 4, accessor 3).
+  store(4,bodyIdx)
+  Object.assign(doc.accessors[3],{count:bodyIdx.length,...minMax(bodyIdx)})
+
+  // New cloth index accessor sharing vertex attribute accessors with primitives[0].
+  const clothIdxView=appendView(clothIdx,34963)
+  const clothIdxAccessor=doc.accessors.push({
+    bufferView:clothIdxView,
+    componentType:5125,
+    count:clothIdx.length,
+    type:"SCALAR",
+    ...minMax(clothIdx),
+  })-1
+
+  // Ensure repeat wrapping on the shared sampler for the tileable weave map.
+  doc.samplers[0]={magFilter:9729,minFilter:9987,wrapS:10497,wrapT:10497}
+
+  // Embed seamless 128x128 RGB twill normal map PNG.
+  const png=buildTwillNormalPng(128)
+  const pngView=appendView(png)
+  const imgIdx=doc.images.push({
+    name:"whale-cloth-weave-normal.png",
+    bufferView:pngView,
+    mimeType:"image/png",
+  })-1
+  const normalTexIdx=doc.textures.push({sampler:0,source:imgIdx})-1
+
+  const mat={
+    name:"WhaleCloth",
+    doubleSided:true,
+    pbrMetallicRoughness:{
+      baseColorTexture:{index:0},
+      metallicFactor:0,
+      roughnessFactor:1,
+      baseColorFactor:desktop?[1,1,1,1]:[.64,.64,.64,1],
+    },
+    normalTexture:{
+      index:normalTexIdx,
+      scale:.42,
+      extensions:{
+        KHR_texture_transform:{scale:[20,20]},
+      },
+    },
+    extensions:{
+      KHR_materials_sheen:{
+        sheenColorFactor:[.34,.38,.52],
+        sheenRoughnessFactor:.72,
+      },
+    },
+  }
+  if(!desktop){
+    mat.emissiveTexture={index:0}
+    mat.emissiveFactor=[.36,.36,.36]
+  }
+  const matIdx=doc.materials.push(mat)-1
+
+  const basePrim=doc.meshes[0].primitives[0]
+  doc.meshes[0].primitives.push({
+    attributes:{...basePrim.attributes},
+    indices:clothIdxAccessor,
+    material:matIdx,
+  })
+
+  const used=new Set(doc.extensionsUsed||[])
+  used.add("KHR_materials_sheen")
+  used.add("KHR_texture_transform")
+  doc.extensionsUsed=[...used]
+
+  console.log("whale cloth split:",bodyIdx.length/3,"body tris,",clothIdx.length/3,"cloth tris, normal PNG",png.length,"bytes")
+}

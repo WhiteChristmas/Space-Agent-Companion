@@ -9,27 +9,50 @@ const moods={speaking:"talk",listening:"listen",recognizing:"listen",thinking:"t
 // Lambert supplies the skinned, double-sided normal and the GLTF texture transform.
 function portraitMaterial(source,renderer,modelFile){
   const {map}=source
+  const isCloth=source.name==="WhaleCloth"
   if(map)map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
   const material=new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide})
+  material.customProgramCacheKey=()=>isCloth?"whale-portrait-cloth":"whale-portrait-body"
   material.onBeforeCompile=shader=>{
     // Ease the shadows across the painted eyes and nose. Measure the two
     // supplied portraits in bind space so the mask follows head movement.
     shader.uniforms.faceCenter={value:new THREE.Vector2(modelFile==="whale.glb"?-0.026:0,0.85)}
-    shader.vertexShader="uniform vec2 faceCenter; varying float faceMask;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+    shader.uniforms.uCloth={value:isCloth?1.0:0.0}
+    shader.vertexShader="uniform vec2 faceCenter; varying float faceMask; varying vec2 vClothUv;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
+      vClothUv=uv;
       vec2 offset=(position.xy-faceCenter)/vec2(0.064,0.055);
       faceMask=(1.0-smoothstep(0.5,1.0,length(offset)))*smoothstep(0.06,0.09,position.z);
     `)
-    shader.fragmentShader="varying float faceMask;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+    shader.fragmentShader="uniform float uCloth; varying float faceMask; varying vec2 vClothUv;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
       float keyDot=dot(normal,normalize(vec3(-0.46,0.54,0.78)));
       float lit=smoothstep(-0.12,0.55,keyDot);
       float edge=1.0-smoothstep(0.06,0.45,abs(normal.z));
       vec3 paint=diffuseColor.rgb;
       float luma=dot(paint,vec3(0.2126,0.7152,0.0722));
       paint=mix(vec3(luma),paint,1.105);
-      vec3 light=mix(vec3(0.61,0.65,0.79),vec3(0.995,0.98,1.0),lit);
-      vec3 shade=mix(light*(1.0-0.26*edge),vec3(0.98),0.8*faceMask);
-      outgoingLight=max(paint,vec3(0.0))*shade;
+      if(uCloth>0.5){
+        // Plush matte fabric: soft wrap diffuse, anti-aliased twill micro-weave,
+        // and subtle microfiber sheen on grazing folds.
+        float clothLit=smoothstep(-0.28,0.62,keyDot);
+        vec2 wuv=vClothUv*360.0;
+        vec2 fw=fwidth(wuv);
+        float weaveFade=1.0-smoothstep(0.45,1.6,max(fw.x,fw.y));
+        float cellPhase=mod(floor(wuv.x)+floor(wuv.y),4.0);
+        float warp=sin(3.14159265*fract(wuv.x));
+        float weft=sin(3.14159265*fract(wuv.y));
+        float weave=(cellPhase<2.0?mix(weft,warp,0.78):mix(warp,weft,0.78))*2.0-1.0;
+        paint*=(1.0+0.055*weave*weaveFade);
+        vec3 clothLight=mix(vec3(0.62,0.66,0.80),vec3(0.995,0.985,1.0),clothLit);
+        float fres=pow(1.0-clamp(abs(normal.z),0.0,1.0),2.4);
+        vec3 sheenTint=mix(vec3(0.48,0.52,0.68),vec3(0.96,0.96,1.0),clamp(luma*1.4,0.0,1.0));
+        vec3 sheen=sheenTint*(fres*(0.24+0.14*clothLit));
+        outgoingLight=max(paint,vec3(0.0))*clothLight+sheen*max(0.08,luma*0.42);
+      }else{
+        vec3 light=mix(vec3(0.61,0.65,0.79),vec3(0.995,0.98,1.0),lit);
+        vec3 shade=mix(light*(1.0-0.26*edge),vec3(0.98),0.8*faceMask);
+        outgoingLight=max(paint,vec3(0.0))*shade;
+      }
       #include <opaque_fragment>
     `)
   }
@@ -133,14 +156,14 @@ export function Avatar({pet,modelFile,onPortrait}) {
       }
       horizontal=gazeLayer("gazeLevel")
       vertical=gazeLayer("gazePitch")
-      const canSit=g.animations.some(a=>a.name==="sitCross")
+      const canSit=g.animations.some(a=>a.name==="sitSeiza")
       let hasSat=false
       act.current=(name,once=false)=>{
         clearTimeout(seatTimer)
         if(canSit&&name==="idle"&&!once){
           seatTimer=setTimeout(()=>{
             hasSat=true
-            act.current?.("sitCross",true)
+            act.current?.("sitSeiza",true)
           },hasSat?35000:2200)
         }
         const clip=g.animations.find(a=>a.name===name)||g.animations[0]

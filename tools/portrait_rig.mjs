@@ -11,9 +11,12 @@ export function portraitRig(doc,add){
     return index
   }
   function bind(joints,weights){
-    const attr=doc.meshes[0].primitives[0].attributes
-    attr.JOINTS_0=add(joints,"VEC4",4)
-    attr.WEIGHTS_0=add(weights,"VEC4",4)
+    const jAcc=add(joints,"VEC4",4)
+    const wAcc=add(weights,"VEC4",4)
+    for(const prim of doc.meshes[0].primitives){
+      prim.attributes.JOINTS_0=jAcc
+      prim.attributes.WEIGHTS_0=wAcc
+    }
     doc.skins=[{joints:bones.map(b=>b.node),skeleton:bones[0].node,inverseBindMatrices:add(new Float32Array(inverse),"MAT4",16)}]
     nodes[0].skin=0
     nodes[0].children=[bones[0].node]

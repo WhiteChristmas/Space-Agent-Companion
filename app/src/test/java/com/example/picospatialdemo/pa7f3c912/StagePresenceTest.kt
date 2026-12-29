@@ -10,8 +10,8 @@ class StagePresenceTest {
 
     @Test fun seatedRestRequiresTheWhaleClipAndYieldsToQuietMode() {
         fun sits(role: CompanionRole, style: IdleStyle, round: Int, available: Set<String>) =
-            role.restRoutine(style, Feeling.CALM, 0L, round, available).contains("sitCross" to 10000L)
-        val seated = clips + "sitCross"
+            role.restRoutine(style, Feeling.CALM, 0L, round, available).contains("sitSeiza" to 10000L)
+        val seated = clips + "sitSeiza"
         for (role in CompanionRole.entries) {
             assertEquals(role == CompanionRole.WHALE, sits(role, IdleStyle.NORMAL, 0, seated))
             assertFalse(sits(role, IdleStyle.NORMAL, 1, seated))

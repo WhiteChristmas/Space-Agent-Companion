@@ -2,11 +2,12 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
-## 未发布 · 大肥鱼盘腿坐
+## 未发布 · 大肥鱼日式跪坐、8 骨骼径向布裙与布料材质
 
-- 大肥鱼本地肖像在头显和桌面待机时自动盘腿坐。左右脚错开收拢，裙摆提前展开。头显安静模式和旧模型沿用原有待机。
-- 本地大肥鱼和白龙娘新增瞳孔控制。大肥鱼上下唇、嘴角和嘴宽随开口程度变化，仍按音量近似，不识别音素。
-- 头显与桌面各 241 个采样姿势通过指定网格碰撞检查。Android 单测 89 项、Node 测试 24 项及两端构建通过。B3110 覆盖安装后摘要一致，日志确认播放 `sitCross`。待佩戴核对多角度观感、临时中断和近景表情。
+- 大肥鱼本地肖像将旧版盘腿坐替换为**日式跪坐（正座 `sitSeiza`）**：使用父子三段腿骨（`Thigh → Shin → Foot`）与左右肘关节（`LeftElbow`/`RightElbow`），双膝前倾、小腿与鞋自然向后折叠，所有 32 段站立动作同步加入自然屈肘。
+- 裙摆从 2 根缩放压扁骨骼升级为 **2 层 4 象限 8 骨骼径向布裙**（`SkirtFront/Right/Back/Left` + `HemFront/Right/Back/Left`），采用 C1 余弦径向混合，跪坐时纯旋转向外铺展垂落，全部 32 段站立动作加入相位滞后的轻柔裙摆晃动。
+- 大肥鱼裙摆与围裙独立拆分为共享顶点 `WhaleCloth` 布料材质（双面渲染、`roughness=1`、`metallic=0`）：头显端嵌入 128×128 无缝 2/2 斜纹棉布法线贴图（`KHR_texture_transform` 平铺）与微纤维绒面光泽（`KHR_materials_sheen`），保留 `baseColor + emissive = 1` 明暗匹配；桌面端 [Avatar.jsx](desktop/Avatar.jsx) 为 `WhaleCloth` 启用抗锯齿斜纹微织纹、柔和包裹漫反射与边缘微光泽，脸部、发丝、皮肤和尾鳍不受影响。
+- 验证：双端 `whale-portrait.glb` 与 `whale-desktop.glb` 通过 `check_portraits.mjs`（30 骨骼、36 段动画、2 材质；白龙娘 17 骨骼、1 材质未变）与 `check_whale_seat.mjs`（`floorMin = 0.0000`、**0 项碰撞与穿模**、全 241 帧采样）。多角度离屏渲染检查正面/侧视/背面/仰视/过渡帧与布料近景正常。`tools/project.test.mjs` 6/6、`desktop/cli.test.mjs` 17/17、`tools/test_build_outputs.py` 3/3、Android 单测与 `assembleDebug` 全部通过。Windows 控制中心已重建并重启（`:8765`）；`PB3110MGL9260015B` 覆盖安装并确认 `Loaded whale-portrait.glb` 零着色器/蒙皮报错。待佩戴真机核对实景布料光泽、动作打断与观感。
 
 ## 未发布 · 头显角色互动
 

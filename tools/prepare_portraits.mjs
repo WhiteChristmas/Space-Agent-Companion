@@ -2,6 +2,7 @@
 import {rigWhale} from "./whale_rig.mjs"
 import {rigDragon} from "./dragon_rig.mjs"
 import {portraitShading} from "./portrait_shading.mjs"
+import {applyWhaleClothMaterial} from "./cloth_material.mjs"
 import {readFileSync,writeFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {MeshoptSimplifier as opt} from "../build/portraits/node_modules/meshoptimizer/index.js"
@@ -45,9 +46,18 @@ for(const [name,[role,hash]] of Object.entries(sources)){
   let offset=texture.length+buffers[1].length
   function store(i,data){
     const bytes=Buffer.from(data.buffer,data.byteOffset,data.byteLength)
+    const pad=Buffer.alloc((-bytes.length)&3)
     Object.assign(views[i],{byteOffset:offset,byteLength:bytes.length})
     buffers.push(bytes)
-    offset+=bytes.length
+    if(pad.length)buffers.push(pad)
+    offset+=bytes.length+pad.length
+  }
+  function appendView(data,target){
+    const view={buffer:0}
+    if(target!==undefined)view.target=target
+    const idx=views.push(view)-1
+    store(idx,data)
+    return idx
   }
   let positions, rotatedNormals
   for(const [idx,src,size] of [[1,pos,3],[2,normals,3],[3,uv,2]]){
@@ -68,8 +78,10 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     if(idx===2)rotatedNormals=out
     store(idx,out)
   }
-  store(4,indices)
-  Object.assign(doc.accessors[3],{count:indices.length,min:[0],max:[count-1]})
+  if(role!=="whale"){
+    store(4,indices)
+    Object.assign(doc.accessors[3],{count:indices.length,min:[0],max:[count-1]})
+  }
   doc.samplers[0]={magFilter:9729,minFilter:9987}
   // Baked diffuse texture: avoid plastic specular highlights in spatial PBR.
   doc.materials[0].pbrMetallicRoughness.roughnessFactor=1
@@ -93,12 +105,13 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     }
   }
   const rig=role==="whale"?rigWhale:rigDragon
-  rig(doc,positions,indices,(data,type,width)=>{
-    const bufferView=views.length
-    views.push({buffer:0})
-    store(bufferView,data)
+  const clothMask=rig(doc,positions,indices,(data,type,width)=>{
+    const bufferView=appendView(data)
     return doc.accessors.push({bufferView,type,count:data.length/width,componentType:data instanceof Uint16Array?5123:5126})-1
   })
+  if(role==="whale"){
+    applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appendView)
+  }
   doc.buffers[0].byteLength=offset
   doc.asset.copyright="AI Girls 3D / ZipZipPipe"+(role==="whale"?" / 上善无形 / CC BY-NC-SA 4.0":" / noncommercial local display")
   doc.asset.extras={source:"https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md",change:"mesh simplification, front alignment, skin and animations"}

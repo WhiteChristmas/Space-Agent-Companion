@@ -4,7 +4,7 @@ const ramp=(a,b,x)=>{
   const t=Math.max(0,Math.min(1,(x-a)/(b-a)))
   return t*t*(3-2*t)
 }
-const cx=-.025
+const cx=-.025, cz=.04
 
 // Weld only for classification. Below the hips the two stockings, the apron
 // and the skirt are separate shells even where they overlap in projection.
@@ -17,66 +17,133 @@ export function seatRig(xyz,indices,bone,root){
   }
   const seen=new Map()
   for(let i=0;i<n;i++){
-    if(xyz[i*3+1]>.44)continue
+    if(xyz[i*3+1]>.45)continue
     const key=xyz.subarray(3*i,3*i+3).join(",")
     if(seen.has(key))parents[i]=seen.get(key)
     else seen.set(key,i)
   }
   for(let i=0;i<indices.length;i+=3){
     const a=indices[i],b=indices[i+1],c=indices[i+2]
-    if(Math.max(xyz[3*a+1],xyz[3*b+1],xyz[3*c+1])>.44)continue
+    if(Math.max(xyz[3*a+1],xyz[3*b+1],xyz[3*c+1])>.45)continue
     parents[find(a)]=find(b)
     parents[find(b)]=find(c)
   }
   const feet=new Map()
   for(let i=0;i<n;i++)if(xyz[i*3+1]<.09)feet.set(find(i),xyz[i*3]<cx?-1:1)
-  const skirt=bone("SeatedSkirt",root,cx,.625,.04)
-  const front=bone("SeatedApron",root,cx,.625,.04)
+
+  // 2-tier 4-quadrant radial cloth skirt: Front(+Z), Right(+X), Back(-Z), Left(-X).
+  const dirs=[[0,1],[1,0],[0,-1],[-1,0]]
+  const names=["Front","Right","Back","Left"]
+  const skirts=names.map((name,k)=>
+    bone("Skirt"+name,root,cx+dirs[k][0]*.055,.48,cz+dirs[k][1]*.055))
+  const hems=names.map((name,k)=>
+    bone("Hem"+name,skirts[k],cx+dirs[k][0]*.135,.30,cz+dirs[k][1]*.135))
+
+  // True parent-child 3-bone leg chains: Thigh -> Shin -> Foot.
   const legs=[-1,1].map(s=>{
     const side=s<0?"Left":"Right"
-    const thigh=bone(side+"Knee",root,cx+s*.03,.28,.072)
-    const shin=bone(side+"Shin",root,cx+s*.03,.055,.06)
-    return {s,thigh,shin}
+    const thigh=bone(side+"Thigh",root,cx+s*.035,.43,.072)
+    const shin=bone(side+"Shin",thigh,cx+s*.035,.255,.068)
+    const foot=bone(side+"Foot",shin,cx+s*.035,.055,.062)
+    return {s,thigh,shin,foot}
   })
+
+  const clothVerts=new Uint8Array(n)
+
   function skin(i,joints,weights,arm,tail){
-    const y=xyz[i*3+1],z=xyz[i*3+2]
+    const x=xyz[i*3],y=xyz[i*3+1],z=xyz[i*3+2]
     const side=feet.get(find(i))
     if(side){
-      const {thigh,shin}=legs[Number(side>0)]
-      const lower=ramp(.3,.234,y),upper=ramp(.44,.285,y)
-      joints.set([shin,thigh,root,0],4*i)
-      weights.set([lower,(1-lower)*upper,(1-lower)*(1-upper),0],4*i)
+      const {thigh,shin,foot}=legs[Number(side>0)]
+      const hipW=ramp(.45,.36,y)
+      const kneeW=ramp(.295,.215,y)
+      const ankleW=ramp(.085,.038,y)
+      const wFoot=kneeW*ankleW
+      const wShin=kneeW*(1-ankleW)
+      const wThigh=(1-kneeW)*hipW
+      const wRoot=(1-kneeW)*(1-hipW)
+      joints.set([foot,shin,thigh,root],4*i)
+      weights.set([wFoot,wShin,wThigh,wRoot],4*i)
       return true
     }
-    if(y>=.608||arm>0||tail>0)return false
-    const amount=ramp(.608,.49,y),apron=ramp(-.09,.078,z)
-    joints.set([skirt,front,root,0],4*i)
-    weights.set([amount*(1-apron),amount*apron,1-amount,0],4*i)
+    if(y>=.58||arm>0||tail>0)return false
+    const ang=Math.atan2(x-cx,z-cz) // 0=+Z Front, +pi/2=+X Right, +-pi=-Z Back, -pi/2=-X Left
+    const sector=((ang/(Math.PI/2))%4+4)%4
+    const q0=Math.floor(sector)%4
+    const q1=(q0+1)%4
+    const frac=sector-Math.floor(sector)
+    // Raised-cosine C1 radial blend keeps quadrant transitions crease-free.
+    const w1=.5-.5*Math.cos(Math.PI*frac)
+    const w0=1-w1
+    const skirtW=ramp(.58,.45,y)
+    const hemW=ramp(.35,.23,y)
+    if(y>=.45){
+      joints.set([skirts[q0],skirts[q1],root,0],4*i)
+      weights.set([skirtW*w0,skirtW*w1,1-skirtW,0],4*i)
+    }else{
+      joints.set([skirts[q0],skirts[q1],hems[q0],hems[q1]],4*i)
+      weights.set([(1-hemW)*w0,(1-hemW)*w1,hemW*w0,hemW*w1],4*i)
+    }
+    clothVerts[i]=1
     return true
   }
-  function tracks(){
-    const phase=u=>Math.min(u,1-u)
-    const pose=u=>ramp(.02,.23,phase(u))
-    const cloth=u=>ramp(0,.145,phase(u))
 
+  function tracks(){
+    const {sin}=Math
+    const phase=u=>Math.min(u,1-u)
+    const pose=u=>ramp(.02,.21,phase(u))
+    const hem=u=>ramp(.06,.23,phase(u))
+    const footPose=u=>ramp(.07,.24,phase(u))
+    // Slight rise onto the toes as the knees bend, then lower smoothly onto the
+    // shins so shoes stay strictly above y=0 on every transition frame.
+    const lift=u=>Math.sin(Math.PI*ramp(.0,.18,phase(u)))
+    const drop=u=>ramp(.11,.24,phase(u))
     return [
-      [root,"translation",(_,u)=>[-.026,.43-.304*pose(u),.04]],
-      [skirt,"scale",(_,u)=>[1+.22*cloth(u),1-.31*cloth(u),1+.04*cloth(u)]],
-      [front,"scale",(_,u)=>[1+.22*cloth(u),1-.592*cloth(u),1+.34*cloth(u)]],
-      ...legs.flatMap(({s,thigh,shin})=>[
-        [thigh,"translation",(_,u)=>[.001+s*(.03+.128*pose(u)),-.15+.106*pose(u),.032+.065*pose(u)]],
-        [shin,"translation",(_,u)=>{
-          // Offset the two ankles in depth before crossing the midline.
-          const p=pose(u),arc=Math.sin(Math.PI*p)
-          return [
-            .001+s*(.03-.084*p+.031*arc),
-            -.375+(s<0?.286:.332)*p+(s<0?.011:.023)*arc,
-            .02+(s<0?.117:.174)*p+(s<0?-.039:.045)*arc
-          ]
+      [root,"translation",(_,u)=>[-.026,.43+.032*lift(u)-.224*drop(u),.04]],
+      [skirts[0],"rotation",(t,u)=>{const p=pose(u);return rot(-22*p+.8*p*sin(2*t),0,0)}],
+      [hems[0],"rotation",(t,u)=>{const h=hem(u);return rot(-36*h-.6*h*sin(2*t),0,0)}],
+      [skirts[1],"rotation",(t,u)=>{const p=pose(u);return rot(0,0,26*p+.6*p*sin(2*t))}],
+      [hems[1],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,36*h)}],
+      [skirts[2],"rotation",(_,u)=>{const p=pose(u);return rot(26*p,0,0)}],
+      [hems[2],"rotation",(_,u)=>{const h=hem(u);return rot(35*h,0,0)}],
+      [skirts[3],"rotation",(t,u)=>{const p=pose(u);return rot(0,0,-26*p-.6*p*sin(2*t))}],
+      [hems[3],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,-36*h)}],
+      ...legs.flatMap(({s,thigh,shin,foot})=>[
+        // Knees angle softly forward/down; calves fold cleanly BACK under hips
+        // with gentle outward separation so stockings and shoes never intersect.
+        [thigh,"rotation",(_,u)=>{
+          const p=pose(u)
+          return rot(-24*p,0,s*6.5*p)
         }],
-        [shin,"rotation",(_,u)=>rot(0,s*24*pose(u),-s*(s<0?73:84)*pose(u))]
+        [shin,"rotation",(_,u)=>{
+          const p=pose(u)
+          return rot(116*p,-s*8.5*p,0)
+        }],
+        [foot,"rotation",(_,u)=>{
+          const fp=footPose(u)
+          return rot(72*fp,-s*4*fp,0)
+        }],
       ])
     ]
   }
-  return {skin,tracks}
+
+  function swayTracks(name,swing,lift){
+    const {sin,cos}=Math
+    const amp=Math.min(5.5,.9+swing*.28+lift*.08)
+    const beat=t=>(1-cos(t))*.5
+    const flare=name==="jump"?5.5:name==="dance"?2.8:0
+    const bowLift=name==="bow"?4.5:0
+    return [
+      [skirts[0],"rotation",t=>rot(amp*.55*sin(2*t-.4)-flare*.45*beat(t),0,0)],
+      [hems[0],"rotation",t=>rot(amp*.75*sin(2*t-.9)-flare*.65*beat(t),0,0)],
+      [skirts[1],"rotation",t=>rot(0,0,amp*sin(t-.45)+flare*beat(t))],
+      [hems[1],"rotation",t=>rot(0,0,amp*1.35*sin(t-.95)+flare*1.2*beat(t))],
+      [skirts[2],"rotation",t=>rot(amp*.55*sin(2*t-.4)+(flare*.55+bowLift)*beat(t),0,0)],
+      [hems[2],"rotation",t=>rot(amp*.75*sin(2*t-.9)+(flare*.75+bowLift*.65)*beat(t),0,0)],
+      [skirts[3],"rotation",t=>rot(0,0,amp*sin(t-.45)-flare*beat(t))],
+      [hems[3],"rotation",t=>rot(0,0,amp*1.35*sin(t-.95)-flare*1.2*beat(t))],
+    ]
+  }
+
+  return {skin,tracks,swayTracks,isCloth:i=>clothVerts[i]===1}
 }
