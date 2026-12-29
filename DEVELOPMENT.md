@@ -157,6 +157,8 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 ### CosyVoice 3 本机复测
 
+跨段测试在后台读取音频块时计时，避免将播放端取出预存数据的时间当成生成时间。`buffer_ms` 从收到前段合成结束标记算到本地播放时钟结束，包含尾部补零。`next_ms` 从同一标记算到读到后段首块。两者之差 `margin_ms` 为正表示后段提前就绪，为负表示音频供应晚于播放时钟。用负值的绝对值对照 `wait_ms` 检查是否还有调度等待。以上都不代表头显实际缓冲量。
+
 运行 `uv run --project bridge python bridge/bench_transitions.py --compare` 对比同一段文字在第一句或第二句后分段的效果。每个角色先用独立短句加载参考音，再按短、合并、合并、短的顺序运行。两组均使用实际预取和播放时钟，工作进程发生变化时中止。对照 `first_ms`（请求至首块）、`onset_ms`（首块等待加上前导低电平的估算值）和 `wait_ms`。两种方案的停顿位置不同，不能据单个分段边界推断整段听感。避免同时运行其他高负载任务。
 
 在仓库根目录执行 `uv run --project bridge python bridge/bench_transitions.py` 测长回复衔接。需要常驻 CosyVoice 和奶蛙、大肥鱼的本地音色。工具使用真实分句、预取和播放时钟，音频帧仅在内存中计数，缺少音色时不回退到 Windows。每个分段边界的 `wait_ms` 是前段播放结束到取到下一段的等待，`tail_ms` 和 `lead_ms` 分别是处理后前段尾部和后段开头绝对值不超过 180 的时长。三者相加得到估计停顿 `pause_ms`。该值包含自然停顿和淡出补零，未计网络、头显播放和段内缺口。

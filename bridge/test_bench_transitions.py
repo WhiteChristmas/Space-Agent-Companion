@@ -1,11 +1,36 @@
 import unittest
 from unittest.mock import patch
 
-from bench_transitions import CosyOnly, REPLY, layouts, measure
+from bench_transitions import CosyOnly, REPLY, TimedVoice, layouts, measure
 from voice_turns import speech_parts
 
 
 class TransitionsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_reader_timestamps_survive_prefetch_and_exclude_warmup(self):
+        speaker = CosyOnly(None)
+        reader = TimedVoice(iter([1, 1.2, 1.8, 2.1, 2.9, 3.2]).__next__)
+        reader.resident = True
+        speaker.gpu = reader
+        reader.starts.append(-2)
+        reader.ends.append(-1)
+
+        async def frames(*args, **kwargs):
+            yield b"\x00\x10" * 24
+            yield b"\x00\x20" * 24
+
+        async def play(part, send, *, first_in_turn):
+            await send(part.first)
+            async for frame in part.stream:
+                await send(frame)
+
+        with patch("local_voice.LocalVoice._frames", frames):
+            rows = await measure(speaker, "naiwa", parts=["一", "二", "三"], play=play,
+                                 clock=iter([1, 2, 2, 2.5, 2.9, 4]).__next__)
+        self.assertEqual([800, 400], [row["buffer_ms"] for row in rows])
+        self.assertEqual([600, 800], [row["next_ms"] for row in rows])
+        self.assertEqual([200, -400], [row["margin_ms"] for row in rows])
+        self.assertEqual([0, 400], [row["wait_ms"] for row in rows])
+
     def test_comparison_preserves_all_words_and_punctuation(self):
         choices = layouts()
         self.assertLess(len(choices["short"][0]), len(choices["merged"][0]))

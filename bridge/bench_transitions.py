@@ -7,6 +7,7 @@ from time import perf_counter
 
 import numpy as np
 
+from local_voice import LocalVoice
 from speech import Speaker, play_reply
 from voice_turns import _cosy_parts, synthesize_ahead
 
@@ -21,9 +22,39 @@ def layouts():
     return {"short": [first, second + third], "merged": [first + second, third]}
 
 
+class TimedVoice(LocalVoice):
+    """Observe the resident reader before playback drains its buffered frames."""
+    def __init__(self, clock=perf_counter):
+        super().__init__()
+        self.clock = clock
+        self.starts = []
+        self.ends = []
+
+    async def _frames(self, *args, **kwargs):
+        first = True
+        async with aclosing(super()._frames(*args, **kwargs)) as stream:
+            async for block in stream:
+                if first:
+                    self.starts.append(self.clock())
+                    first = False
+                yield block
+        self.ends.append(self.clock())
+
+    def boundary(self, index, finished):
+        done = self.ends[index]
+        following = self.starts[index + 1]
+        return dict(buffer_ms=round((finished - done) * 1000, 2),
+                    next_ms=round((following - done) * 1000, 2),
+                    margin_ms=round((finished - following) * 1000, 2))
+
+
 async def measure(speaker, role, *, clock=perf_counter, play=play_reply, parts=None, timing=None):
     previous = None
     results = []
+    reader = speaker.gpu
+    if isinstance(reader, TimedVoice):
+        reader.starts.clear()
+        reader.ends.clear()
     source = (synthesize_ahead(speaker, REPLY, True, character=role) if parts is None
               else _cosy_parts(speaker, parts, {"character": role}))
     if timing is not None:
@@ -57,6 +88,8 @@ async def measure(speaker, role, *, clock=perf_counter, play=play_reply, parts=N
                 lead = first / 24
                 results.append(dict(wait_ms=round(wait, 2), tail_ms=round(tail, 2),
                                     lead_ms=round(lead, 2), pause_ms=round(tail + wait + lead, 2)))
+                if isinstance(reader, TimedVoice):
+                    results[-1].update(reader.boundary(len(results) - 1, finished))
             previous = end, (total - last) / 24
     if not results:
         raise ValueError("Expected at least two speech segments")
@@ -85,6 +118,7 @@ async def compare(speaker, role):
 
 async def main(compare_layouts=False):
     speaker = CosyOnly(None)
+    speaker.gpu = TimedVoice()
     speaker.provider = "cosy"
     try:
         speaker.gpu.configure("cosy")
