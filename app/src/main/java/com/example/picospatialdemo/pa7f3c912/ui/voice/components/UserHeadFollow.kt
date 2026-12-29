@@ -47,7 +47,7 @@ internal fun findHeadJointName(jointNames: List<String>): String? =
  * If the runtime never mirrors non-identity rotation back to client TransformComponent,
  * activates entity-level LookAtComponent fallback after 1.5 s.
  */
-internal class UserHeadFollower {
+internal class UserHeadFollower(private val immediateEntityLookAt: Boolean = false) {
     var probeActive: Boolean = false
         private set
     private var probeWatchSec = 0f
@@ -81,7 +81,8 @@ internal class UserHeadFollower {
                 probeWatchSec += dt
             }
         }
-        val useFallback = enabled && !probeActive && probeWatchSec >= 1.5f
+        val useFallback = enabled && !suppressed && !probeActive &&
+            (immediateEntityLookAt || probeWatchSec >= 1.5f)
 
         val goalYaw: Float
         val goalPitch: Float

@@ -283,7 +283,6 @@ private fun MascotSubtitleArea(
 
 private class LoadedEntityRig(
     val containerEntity: Entity,
-    val viewerProbe: Entity,
     val lookAtPivot: Entity,
     val holderEntity: Entity,
     val modelEntity: Entity,
@@ -378,46 +377,38 @@ private fun MascotModelViewport(
         }
     }
 
-    // Per-frame viewer head/eye tracking in PostSystemUpdate (after built-in skeletal animation).
+    // Per-frame viewer LookAt + Head bone micro-turns in PostSystemUpdate (after built-in skeletal animation).
     val activeRig = loadedRig
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
             val scene = activeRig.skinnedMesh?.scene ?: activeRig.containerEntity.scene ?: return@MotionEffect
-            val follower = UserHeadFollower()
-            var loggedProbe = false
-            var loggedFallback = false
+            val follower = UserHeadFollower(immediateEntityLookAt = true)
+            var loggedLookAt = false
             var lookAtEnabled = false
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
-                val probeQuat = activeRig.viewerProbe.components[TransformComponent::class.java]?.quaternion
-                    ?: Quat.identity()
                 val suppressed = suppressGaze(currentAct.value, currentAction.value)
                 val userPose = follower.step(
                     dtSec = event.deltaTime,
-                    qx = probeQuat.x,
-                    qy = probeQuat.y,
-                    qz = probeQuat.z,
-                    qw = probeQuat.w,
+                    qx = 0f,
+                    qy = 0f,
+                    qz = 0f,
+                    qw = 1f,
                     enabled = currentFollow.value,
                     suppressed = suppressed,
                     fallbackYawDeg = currentEyeGaze.value.headYaw,
                     fallbackPitchDeg = currentEyeGaze.value.headPitch,
                 )
                 userGazeTarget = userPose.gazeTarget
-                if (com.example.picospatialdemo.pa7f3c912.BuildConfig.DEBUG) {
-                    if (!loggedProbe && userPose.probeActive) {
-                        loggedProbe = true
-                        android.util.Log.i("NaiwaRig", "Viewer probe active (headJoint=${activeRig.headJoint})")
-                    } else if (!loggedFallback && userPose.useEntityLookAtFallback) {
-                        loggedFallback = true
-                        android.util.Log.i("NaiwaRig", "Viewer fallback LookAt active (headJoint=${activeRig.headJoint})")
-                    }
-                }
                 val wantFallbackLookAt = userPose.useEntityLookAtFallback && currentFollow.value && !suppressed
                 if (wantFallbackLookAt != lookAtEnabled) {
                     lookAtEnabled = wantFallbackLookAt
                     val comp = activeRig.lookAtPivot.components[LookAtComponent::class.java]
                     if (wantFallbackLookAt) {
                         comp?.setViewerAsTarget()
+                        if (com.example.picospatialdemo.pa7f3c912.BuildConfig.DEBUG && !loggedLookAt) {
+                            loggedLookAt = true
+                            android.util.Log.i("NaiwaRig", "Viewer LookAt active (headJoint=${activeRig.headJoint}, baseYaw=$baseYaw)")
+                        }
                     } else {
                         comp?.clearTarget()
                         activeRig.lookAtPivot.components[TransformComponent::class.java]?.setQuaternion(Quat.identity())
@@ -453,7 +444,7 @@ private fun MascotModelViewport(
 
     val hasHeadJoint = activeRig?.headJoint != null
     val viewPitch = if (hasHeadJoint) pose.pitch else pose.pitch + eyeGaze.headPitch
-    val viewYaw = if (hasHeadJoint) baseYaw + pose.yaw else baseYaw + pose.yaw + eyeGaze.headYaw
+    val viewYaw = if (hasHeadJoint) pose.yaw else pose.yaw + eyeGaze.headYaw
 
     Box(
         modifier = modifier.stageInteraction(
@@ -481,7 +472,6 @@ private fun MascotModelViewport(
                             runCatching { rig.skinnedMesh?.components?.remove(SkeletonPoseComponent::class.java) }
                         }
                         runCatching { rig.containerEntity.destroy(recursively = true) }
-                        runCatching { rig.viewerProbe.destroy(recursively = true) }
                     }
                 }
             }
@@ -506,7 +496,6 @@ private fun MascotModelViewport(
                     var adopted = false
                     var model: Entity? = null
                     val container = Entity()
-                    val probe = Entity()
                     val pivot = Entity()
                     val holder = Entity()
                     try {
@@ -515,22 +504,15 @@ private fun MascotModelViewport(
                         }
                         if (!alive) return@SpatialView
                         val loadedModel = checkNotNull(model)
-                        probe.components.set(TransformComponent())
-                        probe.components.set(LookAtComponent().apply {
-                            alignLocalUpToWorldUp = true
-                            lookAtForwardDirection = LookAtForwardDirection.POSITIVE_Z
-                        })
-                        content.addEntity(probe)
-                        // setViewerAsTarget() requires the component to be attached to a live Entity.
-                        probe.components[LookAtComponent::class.java]?.setViewerAsTarget()
-
                         container.components.set(TransformComponent())
                         pivot.components.set(TransformComponent())
                         pivot.components.set(LookAtComponent().apply {
                             alignLocalUpToWorldUp = true
                             lookAtForwardDirection = LookAtForwardDirection.POSITIVE_Z
                         })
-                        holder.components.set(TransformComponent())
+                        holder.components.set(TransformComponent().apply {
+                            setEulerAngles(EulerAngles(pitch = 0f, yaw = baseYaw, roll = 0f))
+                        })
                         holder.addChild(loadedModel)
                         pivot.addChild(holder)
                         container.addChild(pivot)
@@ -582,7 +564,6 @@ private fun MascotModelViewport(
                         onMotion(availableGestures(clips))
                         loadedRig = LoadedEntityRig(
                             containerEntity = container,
-                            viewerProbe = probe,
                             lookAtPivot = pivot,
                             holderEntity = holder,
                             modelEntity = loadedModel,
@@ -607,7 +588,6 @@ private fun MascotModelViewport(
                     } finally {
                         if (!adopted) {
                             runCatching { container.destroy(recursively = true) }
-                            runCatching { probe.destroy(recursively = true) }
                             if (model?.hasParent() == false) {
                                 runCatching { model?.destroy(recursively = true) }
                             }

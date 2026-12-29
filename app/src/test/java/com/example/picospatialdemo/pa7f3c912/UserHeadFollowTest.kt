@@ -102,4 +102,17 @@ class UserHeadFollowTest {
         val off = follower.step(0.1f, 0f, 0f, 0f, 1f, enabled = false, suppressed = false, fallbackYawDeg = 5f)
         assertFalse(off.useEntityLookAtFallback)
     }
+
+    @Test fun immediateEntityLookAtActivatesOnFirstFrameAndRespectsSuppression() {
+        val follower = UserHeadFollower(immediateEntityLookAt = true)
+        val first = follower.step(0.016f, 0f, 0f, 0f, 1f, enabled = true, suppressed = false)
+        assertTrue(first.useEntityLookAtFallback)
+        assertFalse(first.probeActive)
+
+        val suppressed = follower.step(0.016f, 0f, 0f, 0f, 1f, enabled = true, suppressed = true)
+        assertFalse(suppressed.useEntityLookAtFallback)
+
+        val disabled = follower.step(0.016f, 0f, 0f, 0f, 1f, enabled = false, suppressed = false)
+        assertFalse(disabled.useEntityLookAtFallback)
+    }
 }
