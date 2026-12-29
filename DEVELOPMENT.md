@@ -157,6 +157,8 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 ### CosyVoice 3 本机复测
 
+排查首包已到但仍要等一会儿才出声时，查看每句的 `trimmed_ms`（首块已裁时长）、`lead_ms`（剩余前导低电平时长）与 `tail_ms`（末尾低电平时长）。工具按 24 kHz PCM16 跨块查找首个和末个绝对值超过 180 的采样点，不计句中停顿。按角色和实际引擎汇总中位数与 P95。测量位于播放淡入淡出之前，噪声和轻声都可能影响结果，不能据此判定杂音或直接裁掉低电平片段。
+
 对比解码速度时，先在 PowerShell 设置 `$env:NAIWA_COSY_GRAPH="0"`，运行 `uv run --project bridge python bridge/bench_synthesis.py --verify`。再改为 `"1"` 并重复命令。结束时恢复原环境变量。需安装本机 SenseVoice。检查标准错误中的 `CosyVoice CUDA graph verified`，确认加速已启用。默认在支持的 Qwen2 SDPA 半精度模型上尝试加速，启动时对比两个连续位置的隐藏状态。自检失败时使用常规解码。批量输入或提示与最大生成长度之和超过 1024 个 token 时，单次请求走常规路径。
 
 `--verify` 在计时结束后将每句完整音频从 24 kHz 转为 16 kHz 交给本机识别，比较保留字母、数字和汉字的文本。按实际引擎查看 `matches` 和 `checked`，用 `exact_match=false` 的句子编号查找需复听的原文。识别差异可能来自合成或识别，需另听音色、停顿和杂音。

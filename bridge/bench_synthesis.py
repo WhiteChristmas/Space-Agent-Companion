@@ -18,24 +18,35 @@ async def measure(speaker, role, sentence, *, clock=perf_counter, recognizer=Non
     speaker.on_fallback = fallback.append
     start = clock()
     first = None
-    voiced = False
-    duration = 0
+    onset = last = None
+    total = 0
+    removed = 0
     pcm = bytearray()
     async with aclosing(speaker.neural(sentence, character=role)) as stream:
         async for block in stream:
+            if not block:
+                continue
             if first is None:
                 first = (clock() - start) * 1000
+                original = len(block)
                 block = trim_quiet_lead(block)
-            duration += len(block) / 48
+                removed = (original - len(block)) / 48
             if recognizer is not None:
                 pcm.extend(block)
             samples = np.frombuffer(block, dtype="<i2")
-            voiced |= bool(np.any((samples > 180) | (samples < -180)))
+            active = (samples > 180) | (samples < -180)
+            if active.any():
+                if onset is None:
+                    onset = total + int(active.argmax())
+                last = total + len(samples) - int(active[::-1].argmax())
+            total += len(samples)
     engine = "windows_fallback" if fallback else "cosy"
-    if not voiced:
+    if onset is None:
         return {"engine": engine, "failure": "silent"}
     row = {"engine": engine, "first_ms": round(first, 2),
-           "done_ms": round((clock() - start) * 1000, 2), "audio_ms": round(duration, 2)}
+           "done_ms": round((clock() - start) * 1000, 2), "audio_ms": round(total / 24, 2),
+           "trimmed_ms": round(removed, 2), "lead_ms": round(onset / 24, 2),
+           "tail_ms": round((total - last) / 24, 2)}
     if recognizer is not None:
         signal = np.frombuffer(pcm, dtype="<i2").astype(float) / 32768
         samples = np.interp(np.arange(0, len(signal), 1.5), np.arange(len(signal)), signal)
@@ -55,6 +66,10 @@ def summarize(rows):
             values = [r["first_ms"] for r in valid]
             report[engine] = dict(count=len(valid), median_ms=percentile(values, .5),
                                   p95_ms=percentile(values, .95))
+            for field in ("lead_ms", "tail_ms", "trimmed_ms"):
+                times = [r[field] for r in valid if field in r]
+                if times:
+                    report[engine][field] = dict(median=percentile(times, .5), p95=percentile(times, .95))
             checks = [r["exact_match"] for r in valid if "exact_match" in r]
             if checks:
                 report[engine].update(checked=len(checks), matches=sum(checks))

@@ -38,8 +38,26 @@ class OfflineSynthesisTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(5000, rows[0]["done_ms"])
         summary = summarize(rows)
         self.assertEqual("local_synthesis", summary["source"])
-        self.assertEqual({"count": 2, "median_ms": 2500, "p95_ms": 2950}, summary["cosy"])
+        self.assertEqual(2, summary["cosy"]["count"])
+        self.assertEqual(2500, summary["cosy"]["median_ms"])
+        self.assertEqual(2950, summary["cosy"]["p95_ms"])
+        self.assertEqual({"median": 50, "p95": 50}, summary["cosy"]["lead_ms"])
+        self.assertEqual(0, summary["cosy"]["tail_ms"]["p95"])
         self.assertEqual(1000, summary["windows_fallback"]["median_ms"])
+
+    async def test_quiet_edges_across_blocks_ignore_internal_pauses(self):
+        async def neural(text, *, character):
+            yield b""
+            yield bytes(48 * 200) + b"\x00\x80" * 24
+            yield bytes(48 * 500)
+            yield b"\xb5\x00" * 24 + bytes(48 * 15)
+            yield bytes(48 * 40)
+
+        row = await measure(SimpleNamespace(neural=neural), "naiwa", "测试")
+        self.assertEqual(120, row["trimmed_ms"])
+        self.assertEqual(80, row["lead_ms"])
+        self.assertEqual(55, row["tail_ms"])
+        self.assertEqual(637, row["audio_ms"])
 
     async def test_empty_or_quiet_blocks_do_not_count_as_success(self):
         async def neural(text, *, character):
