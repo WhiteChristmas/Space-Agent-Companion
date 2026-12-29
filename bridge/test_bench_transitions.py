@@ -1,11 +1,37 @@
 import unittest
 from unittest.mock import patch
 
-from bench_transitions import CosyOnly, REPLY, measure
+from bench_transitions import CosyOnly, REPLY, layouts, measure
 from voice_turns import speech_parts
 
 
 class TransitionsTest(unittest.IsolatedAsyncioTestCase):
+    def test_comparison_preserves_all_words_and_punctuation(self):
+        choices = layouts()
+        self.assertLess(len(choices["short"][0]), len(choices["merged"][0]))
+        for parts in choices.values():
+            self.assertEqual(2, len(parts))
+            self.assertEqual(REPLY, "".join(parts))
+
+    async def test_preselected_split_times_first_audio_and_onset(self):
+        speaker = CosyOnly(None)
+        timing = {}
+        texts = []
+
+        async def chunks(engine, text, role):
+            texts.append(text)
+            yield bytes(48 * 20) + b"\x00\x10" * 24
+
+        async def play(part, send, *, first_in_turn):
+            await send(part.first)
+
+        parts = layouts()["merged"]
+        with patch.object(speaker.gpu, "chunks", chunks):
+            await measure(speaker, "naiwa", parts=parts, timing=timing, play=play,
+                          clock=iter([0, .75, 1, 1, 2]).__next__)
+        self.assertEqual(texts, parts)
+        self.assertEqual(timing, dict(first_ms=750, onset_ms=770))
+
     async def test_distinguishes_prefetch_wait_from_low_level_samples(self):
         speaker = CosyOnly(None)
         speaker.provider = "cosy"

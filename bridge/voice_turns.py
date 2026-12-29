@@ -85,9 +85,9 @@ def _split_spoken(text):
     return parts
 
 
-async def _cosy_parts(speaker, text, extra):
+async def _cosy_parts(speaker, parts, extra):
     """Prime only the next stream. The resident worker serializes GPU jobs."""
-    parts = iter(_split_spoken(text))
+    parts = iter(parts)
     first = next(parts, None)
     if not first:
         return
@@ -122,7 +122,7 @@ async def synthesize_ahead(speaker, reply, local, *, character="naiwa"):
         signature = character == "naiwa" and text.endswith(SIGNATURE)
         if signature:
             text = text.removesuffix(SIGNATURE).rstrip("，,。 ")
-        async with aclosing(_cosy_parts(speaker, text, extra)) as stream:
+        async with aclosing(_cosy_parts(speaker, _split_spoken(text), extra)) as stream:
             async for audio in stream:
                 yield audio
         if signature:

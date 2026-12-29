@@ -157,6 +157,8 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 ### CosyVoice 3 本机复测
 
+运行 `uv run --project bridge python bridge/bench_transitions.py --compare` 对比同一段文字在第一句或第二句后分段的效果。每个角色先用独立短句加载参考音，再按短、合并、合并、短的顺序运行。两组均使用实际预取和播放时钟，工作进程发生变化时中止。对照 `first_ms`（请求至首块）、`onset_ms`（首块等待加上前导低电平的估算值）和 `wait_ms`。两种方案的停顿位置不同，不能据单个分段边界推断整段听感。避免同时运行其他高负载任务。
+
 在仓库根目录执行 `uv run --project bridge python bridge/bench_transitions.py` 测长回复衔接。需要常驻 CosyVoice 和奶蛙、大肥鱼的本地音色。工具使用真实分句、预取和播放时钟，音频帧仅在内存中计数，缺少音色时不回退到 Windows。每个分段边界的 `wait_ms` 是前段播放结束到取到下一段的等待，`tail_ms` 和 `lead_ms` 分别是处理后前段尾部和后段开头绝对值不超过 180 的时长。三者相加得到估计停顿 `pause_ms`。该值包含自然停顿和淡出补零，未计网络、头显播放和段内缺口。
 
 检查合成是否跟得上播放时，查看 `bench_synthesis.py` 的 `blocks`、`gap_ms`（累计缺口）和 `max_gap_ms`（最长一次缺口）。估算假定收到首块立即播放，按裁剪后的 24 kHz 音频长度累积可播时长。下一块到达时若已耗尽缓冲，仅计入本次等待，并从该块重新计时。句内停顿仍属于可播放的音频。按角色和引擎查看 `streaming` 中的多块句数、出现缺口的句数、最长单次缺口和每句累计缺口的 P95。单块结果不参与，全部单块时省略此项。网络、头显缓冲及播放设备不在估算范围内。

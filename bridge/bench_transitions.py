@@ -1,4 +1,5 @@
 """Measure local multi-part speech with the real playback clock and a silent sink."""
+import argparse
 import asyncio
 from contextlib import aclosing
 import json
@@ -7,17 +8,27 @@ from time import perf_counter
 import numpy as np
 
 from speech import Speaker, play_reply
-from voice_turns import synthesize_ahead
+from voice_turns import _cosy_parts, synthesize_ahead
 
 
-REPLY = ("今天我们一起去海边散步吧。出发之前，记得带上水和一把小雨伞。"
-         "我们可以沿着海岸慢慢走，等太阳落山了再回家。")
+SENTENCES = ("今天我们一起去海边散步吧。", "出发之前，记得带上水和一把小雨伞。",
+             "我们可以沿着海岸慢慢走，等太阳落山了再回家。")
+REPLY = "".join(SENTENCES)
 
 
-async def measure(speaker, role, *, clock=perf_counter, play=play_reply):
+def layouts():
+    first, second, third = SENTENCES
+    return {"short": [first, second + third], "merged": [first + second, third]}
+
+
+async def measure(speaker, role, *, clock=perf_counter, play=play_reply, parts=None, timing=None):
     previous = None
     results = []
-    async with aclosing(synthesize_ahead(speaker, REPLY, True, character=role)) as stream:
+    source = (synthesize_ahead(speaker, REPLY, True, character=role) if parts is None
+              else _cosy_parts(speaker, parts, {"character": role}))
+    if timing is not None:
+        start = clock()
+    async with aclosing(source) as stream:
         async for part in stream:
             ready = clock()
             total = 0
@@ -37,6 +48,9 @@ async def measure(speaker, role, *, clock=perf_counter, play=play_reply):
             end = clock()
             if first is None:
                 raise ValueError("Silent speech segment")
+            if previous is None and timing is not None:
+                timing["first_ms"] = round((ready - start) * 1000, 2)
+                timing["onset_ms"] = round((ready - start) * 1000 + first / 24, 2)
             if previous is not None:
                 finished, tail = previous
                 wait = (ready - finished) * 1000
@@ -54,7 +68,22 @@ class CosyOnly(Speaker):
         return super().neural(text, character=character, strict=True)
 
 
-async def main():
+async def compare(speaker, role):
+    # Load the role's reference outside the timed runs.
+    async for _ in speaker.neural("我们出发吧。", character=role):
+        pass
+    worker = speaker.gpu.process
+    choices = layouts()
+    for index, name in enumerate(("short", "merged", "merged", "short"), 1):
+        timing = {}
+        async with asyncio.timeout(120):
+            rows = await measure(speaker, role, parts=choices[name], timing=timing)
+        if speaker.gpu.process is not worker:
+            raise RuntimeError("Voice worker restarted during comparison")
+        print(json.dumps(dict(role=role, run=index, layout=name, transitions=rows, **timing)), flush=True)
+
+
+async def main(compare_layouts=False):
     speaker = CosyOnly(None)
     speaker.provider = "cosy"
     try:
@@ -63,6 +92,9 @@ async def main():
             raise RuntimeError("This benchmark requires NAIWA_KEEP_WARM=1")
         await asyncio.gather(*tuple(speaker.gpu.pending))
         for role in ("naiwa", "whale"):
+            if compare_layouts:
+                await compare(speaker, role)
+                continue
             async with asyncio.timeout(120):
                 rows = await measure(speaker, role)
             print(json.dumps(dict(role=role, transitions=rows)), flush=True)
@@ -71,4 +103,6 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compare", action="store_true", help="Compare two split points on one warm worker")
+    asyncio.run(main(parser.parse_args().compare))
