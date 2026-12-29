@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from commands import NAIWA_INTRO
 
 ROOT = Path(__file__).resolve().parent / "models" / "voices"
 PYTHON = ROOT / "env" / "Scripts" / "python.exe"
@@ -28,6 +29,7 @@ class LocalVoice:
         self.process = self.engine = self.idle = None
         self.peak_mib = None
         self.resident = False
+        self.intro = None
         self.pending = set()
 
     def _track(self, coro):
@@ -50,8 +52,10 @@ class LocalVoice:
                     await self._stop()
             return
         try:
-            async for _ in self._frames("cosy", "你好。", "naiwa"):
-                pass
+            # Reuse only this fixed greeting. Never cache conversation text.
+            pcm = b"".join([block async for block in self._frames("cosy", NAIWA_INTRO, "naiwa")])
+            if self.resident and 48000 // 2 <= len(pcm) <= 48000 * 5:
+                self.intro = pcm
         except Exception as exc:
             print(f"CosyVoice warmup failed ({type(exc).__name__})", flush=True)
 
@@ -64,6 +68,7 @@ class LocalVoice:
         await self._stop()
 
     async def _stop(self):
+        self.intro = None
         if self.idle:
             self.idle.cancel()
             self.idle = None
@@ -94,6 +99,8 @@ class LocalVoice:
             "PATH", "PATHEXT", "CUDA_PATH", "COMSPEC", "PROGRAMFILES", "PROGRAMDATA"}}
         env.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TRANSFORMERS_OFFLINE="1",
                    TOKENIZERS_PARALLELISM="false")
+        if engine == "cosy" and os.getenv("NAIWA_COSY_COMPACT") == "0":
+            env["NAIWA_COSY_COMPACT"] = "0"
         self.process = await asyncio.create_subprocess_exec(
             str(PYTHON), "-I", "-X", "utf8", str(WORKER), engine, cwd=ROOT, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -110,6 +117,9 @@ class LocalVoice:
         return self._frames(engine, text, preset)
 
     async def _buffered(self, text, preset):
+        if preset == "naiwa" and text == NAIWA_INTRO and self.intro and self.resident:
+            yield self.intro
+            return
         # Each request has its own bounded-by-MAX_BYTES stream. A detached
         # reader must finish the frame trailer before the next writer starts.
         queue = asyncio.Queue()

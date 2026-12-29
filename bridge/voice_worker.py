@@ -40,6 +40,18 @@ def cosy_generator(model):
     return generate
 
 
+def compact_cosy_weights(model, torch):
+    """Keep only the speech LM's autocast projections resident in FP16."""
+    if not model.fp16 or os.getenv("NAIWA_COSY_COMPACT", "1") == "0":
+        return
+    # Preserve embedding, rotary, normalization, flow and vocoder precision.
+    backbone = model.model.llm.llm
+    for layer in backbone.modules():
+        if isinstance(layer, torch.nn.Linear):
+            layer.half()
+    torch.cuda.empty_cache()
+
+
 def load(engine):
     import torch
     if not torch.cuda.is_available():
@@ -62,6 +74,7 @@ def load(engine):
                         str(ROOT / "CosyVoice/third_party/Matcha-TTS")]
         from cosyvoice.cli.cosyvoice import CosyVoice3
         model = CosyVoice3(str(ROOT / "FunAudioLLM"), fp16=True)
+        compact_cosy_weights(model, torch)
         generate = cosy_generator(model)
     else:
         raise ValueError("Unknown engine")

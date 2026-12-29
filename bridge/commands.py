@@ -5,6 +5,7 @@ import re
 
 HELP = "试试“先挥手，再鼓掌两次，最后鞠躬”，或让我跳个舞、说口头禅，也可以问时间、查看记忆或查任务进度。"
 SIGNATURE = "嘎嘎滴辣虾！"
+NAIWA_INTRO = "你好呀，我是奶蛙"
 DANCE = "左扭扭，右扭扭，嘎嘎滴辣虾！"
 PERFORMANCES = {"gaga": SIGNATURE, "dance": DANCE}
 

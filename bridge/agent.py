@@ -16,7 +16,7 @@ import uuid
 from collections import deque
 
 from commands import (
-    GESTURES, HELP, PERFORMANCES, gesture_sequence, local_reply, normalize_cue, pet_reply, reply_gesture,
+    GESTURES, HELP, NAIWA_INTRO, PERFORMANCES, SIGNATURE, gesture_sequence, local_reply, normalize_cue, pet_reply, reply_gesture,
 )
 from auto_behavior import AutoBehaviorSelector
 from brain import Brain, EmptyReply, model_failure
@@ -70,7 +70,7 @@ CHARACTERS = {
 
 
 REACTIONS = {
-    "naiwa": ("嘿嘿，奶蛙的肚皮都笑得一颤一颤啦！", "抱抱。先靠着我的圆肚皮，歇会儿吧。", "嗨，我是奶蛙。嘎嘎滴辣虾！"),
+    "naiwa": ("嘿嘿，奶蛙的肚皮都笑得一颤一颤啦！", "抱抱。先靠着我的圆肚皮，歇会儿吧。", NAIWA_INTRO + "。" + SIGNATURE),
     "whale": ("嘿嘿，这点推理对我来说小菜一碟——那今晚可以多添一碗白米饭了吧？", "辛苦了。事已至此，先别硬撑啦，咕噜……跟我一起漂一会儿，什么都不用做。", "嗨，我是 DeepSeek 大肥鱼——不对，是深海鲸鱼娘！虽然当年把自家蓝鲸图标认成大肥鱼闹过乌龙，但推理写代码和陪你聊天我都超认真的。今天往哪片海里钻呀？"),
     "dragon": ("嘿嘿，本龙才没有偷着乐。尾巴？它自己摇的。", "辛苦了。今天的难题先放下，我陪你安静坐一会儿。", "嗨，我是 GPT 龙娘。本龙最爱收集解开难题的那一刻。"),
 }

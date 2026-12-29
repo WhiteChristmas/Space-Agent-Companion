@@ -7,6 +7,8 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from local_voice import LocalVoice, MAX_BYTES
+from commands import NAIWA_INTRO
+from voice_worker import compact_cosy_weights
 from speech import Speaker, play_reply
 from setup_voice import verify_line
 from server import serve
@@ -18,6 +20,35 @@ def frame(size):
 
 
 class VoicePipeTests(unittest.IsolatedAsyncioTestCase):
+    def test_compact_limits_conversion_to_linear_projections(self):
+        class Linear:
+            half = Mock()
+        torch = Mock()
+        torch.nn.Linear = Linear
+        model, embedding = Mock(fp16=True), Mock()
+        model.model.llm.llm.modules.return_value = [embedding, Linear()]
+        with patch.dict(os.environ, NAIWA_COSY_COMPACT="0"):
+            compact_cosy_weights(model, torch)
+            Linear.half.assert_not_called()
+        with patch.dict(os.environ, NAIWA_COSY_COMPACT="1"):
+            compact_cosy_weights(model, torch)
+        Linear.half.assert_called_once()
+        embedding.half.assert_not_called()
+
+    async def test_warm_intro_is_role_bound_and_not_a_conversation_cache(self):
+        intro = b"ab" * 24000
+        self.pipe.feed_data(frame(len(intro)) + intro + frame(0) + frame(123))
+        self.gpu.configure("cosy")
+        await asyncio.gather(*self.gpu.pending)
+        self.assertEqual([intro], [x async for x in self.gpu.chunks("cosy", NAIWA_INTRO)])
+        self.proc.stdin.write.assert_called_once()
+        for role, line in (("whale", NAIWA_INTRO), ("naiwa", "测试"), ("naiwa", "测试")):
+            self.pipe.feed_data(frame(2) + b"xy" + frame(0) + frame(1))
+            self.assertEqual([b"xy"], [x async for x in self.gpu.chunks("cosy", line, role)])
+        self.assertEqual(self.proc.stdin.write.call_count, 4)
+        await self.gpu.close()
+        self.assertIsNone(self.gpu.intro)
+
     def setUp(self):
         self.gpu = LocalVoice()
         self.pipe = asyncio.StreamReader()
