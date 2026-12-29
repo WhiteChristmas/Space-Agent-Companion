@@ -8,7 +8,7 @@ const cx=-.025, cz=.04
 
 // Weld only for classification. Below the hips the two stockings, the apron
 // and the skirt are separate shells even where they overlap in projection.
-export function seatRig(xyz,indices,bone,root){
+export function seatRig(xyz,indices,bone,root,legTags=null){
   const n=xyz.length/3
   const parents=Uint32Array.from({length:n},(_,i)=>i)
   function find(i){
@@ -52,12 +52,19 @@ export function seatRig(xyz,indices,bone,root){
 
   function skin(i,joints,weights,arm,tail){
     const x=xyz[i*3],y=xyz[i*3+1],z=xyz[i*3+2]
-    const side=feet.get(find(i))
+    const tag=legTags?legTags[i]:0
+    if(tag===2){
+      // Pelvis / undershort dome rides cleanly with Root (never classified as skirt cloth).
+      joints.set([root,0,0,0],4*i)
+      weights.set([1,0,0,0],4*i)
+      return true
+    }
+    const side=(tag===-1||tag===1)?tag:feet.get(find(i))
     if(side){
       const {thigh,shin,foot}=legs[Number(side>0)]
-      const hipW=ramp(.45,.36,y)
+      const hipW=ramp(.455,.365,y)
       const kneeW=ramp(.295,.215,y)
-      const ankleW=ramp(.085,.038,y)
+      const ankleW=ramp(.085,.045,y)
       const wFoot=kneeW*ankleW
       const wShin=kneeW*(1-ankleW)
       const wThigh=(1-kneeW)*hipW
@@ -90,33 +97,36 @@ export function seatRig(xyz,indices,bone,root){
 
   function tracks(){
     const {sin}=Math
-    const phase=u=>Math.min(u,1-u)
-    const pose=u=>ramp(.02,.21,phase(u))
-    const hem=u=>ramp(.06,.23,phase(u))
-    const footPose=u=>ramp(.07,.24,phase(u))
-    // Slight rise onto the toes as the knees bend, then lower smoothly onto the
-    // shins so shoes stay strictly above y=0 on every transition frame.
-    const lift=u=>Math.sin(Math.PI*ramp(.0,.18,phase(u)))
-    const drop=u=>ramp(.11,.24,phase(u))
+    // Asymmetric kneel-down (u < 0.5) and stand-up (u >= 0.5):
+    // when standing up, legs straighten and hips rise FIRST/TOGETHER,
+    // and the skirt drapes down LAST so legs never stay bent under a lowered skirt.
+    const leg=u=>u<.5?ramp(.02,.20,u):ramp(.92,.78,u)
+    const footPose=u=>u<.5?ramp(.06,.22,u):ramp(.89,.76,u)
+    const drop=u=>u<.5?ramp(.10,.24,u):ramp(.86,.72,u)
+    const lift=u=>u<.5
+      ?Math.sin(Math.PI*ramp(.00,.16,u))
+      :Math.sin(Math.PI*ramp(.94,.76,u))
+    const skirtPose=u=>u<.5?ramp(.02,.22,u):ramp(.95,.82,u)
+    const hem=u=>u<.5?ramp(.06,.24,u):ramp(.95,.80,u)
     return [
       [root,"translation",(_,u)=>[-.026,.43+.032*lift(u)-.224*drop(u),.04]],
-      [skirts[0],"rotation",(t,u)=>{const p=pose(u);return rot(-22*p+.8*p*sin(2*t),0,0)}],
+      [skirts[0],"rotation",(t,u)=>{const p=skirtPose(u);return rot(-22*p+.8*p*sin(2*t),0,0)}],
       [hems[0],"rotation",(t,u)=>{const h=hem(u);return rot(-36*h-.6*h*sin(2*t),0,0)}],
-      [skirts[1],"rotation",(t,u)=>{const p=pose(u);return rot(0,0,26*p+.6*p*sin(2*t))}],
+      [skirts[1],"rotation",(t,u)=>{const p=skirtPose(u);return rot(0,0,26*p+.6*p*sin(2*t))}],
       [hems[1],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,36*h)}],
-      [skirts[2],"rotation",(_,u)=>{const p=pose(u);return rot(26*p,0,0)}],
+      [skirts[2],"rotation",(_,u)=>{const p=skirtPose(u);return rot(26*p,0,0)}],
       [hems[2],"rotation",(_,u)=>{const h=hem(u);return rot(35*h,0,0)}],
-      [skirts[3],"rotation",(t,u)=>{const p=pose(u);return rot(0,0,-26*p-.6*p*sin(2*t))}],
+      [skirts[3],"rotation",(t,u)=>{const p=skirtPose(u);return rot(0,0,-26*p-.6*p*sin(2*t))}],
       [hems[3],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,-36*h)}],
       ...legs.flatMap(({s,thigh,shin,foot})=>[
         // Knees angle softly forward/down; calves fold cleanly BACK under hips
         // with gentle outward separation so stockings and shoes never intersect.
         [thigh,"rotation",(_,u)=>{
-          const p=pose(u)
+          const p=leg(u)
           return rot(-24*p,0,s*6.5*p)
         }],
         [shin,"rotation",(_,u)=>{
-          const p=pose(u)
+          const p=leg(u)
           return rot(116*p,-s*8.5*p,0)
         }],
         [foot,"rotation",(_,u)=>{
@@ -124,6 +134,19 @@ export function seatRig(xyz,indices,bone,root){
           return rot(72*fp,-s*4*fp,0)
         }],
       ])
+    ]
+  }
+
+  // Rest-pose tracks emitted on every standing clip so crossfading or interrupting
+  // sitSeiza always resets Root and all 6 leg bones back to upright standing.
+  function standTracks(){
+    return [
+      [root,"translation",()=>[-.026,.43,.04]],
+      ...legs.flatMap(({thigh,shin,foot})=>[
+        [thigh,"rotation",()=>[0,0,0,1]],
+        [shin,"rotation",()=>[0,0,0,1]],
+        [foot,"rotation",()=>[0,0,0,1]],
+      ]),
     ]
   }
 
@@ -145,5 +168,5 @@ export function seatRig(xyz,indices,bone,root){
     ]
   }
 
-  return {skin,tracks,swayTracks,isCloth:i=>clothVerts[i]===1}
+  return {skin,tracks,standTracks,swayTracks,isCloth:i=>clothVerts[i]===1}
 }

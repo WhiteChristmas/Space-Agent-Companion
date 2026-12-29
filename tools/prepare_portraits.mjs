@@ -3,6 +3,7 @@ import {rigWhale} from "./whale_rig.mjs"
 import {rigDragon} from "./dragon_rig.mjs"
 import {portraitShading} from "./portrait_shading.mjs"
 import {applyWhaleClothMaterial} from "./cloth_material.mjs"
+import {rebuildWhaleLegs} from "./whale_legs.mjs"
 import {readFileSync,writeFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {MeshoptSimplifier as opt} from "../build/portraits/node_modules/meshoptimizer/index.js"
@@ -37,8 +38,9 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     attributes[5*i+3]=uv[2*i]
     attributes[5*i+4]=uv[2*i+1]
   }
-  const [indices,err]=opt.simplifyWithAttributes(faces,pos,3,attributes,5,[1,1,1,.4,.4],null,budget*3,.03,["RegularizeLight","PreserveFolds"])
-  if(indices.length>budget*3)throw Error("Triangle budget exceeded: "+indices.length/3)
+  const simplifyBudget=role==="whale"?budget-6000:budget
+  const [indices,err]=opt.simplifyWithAttributes(faces,pos,3,attributes,5,[1,1,1,.4,.4],null,simplifyBudget*3,.03,["RegularizeLight","PreserveFolds"])
+  if(indices.length>simplifyBudget*3)throw Error("Triangle budget exceeded: "+indices.length/3)
   const [remap,count]=opt.compactMesh(indices)
   console.log(role,count,"vertices",indices.length/3,"triangles",err)
   const texture=file.subarray(end+8,end+8+views[0].byteLength)
@@ -59,7 +61,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     store(idx,data)
     return idx
   }
-  let positions, rotatedNormals
+  let positions, rotatedNormals, uvOut
   for(const [idx,src,size] of [[1,pos,3],[2,normals,3],[3,uv,2]]){
     const out=new Float32Array(count*size)
     const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x)
@@ -76,7 +78,30 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     Object.assign(doc.accessors[idx-1],{count,min:lo.slice(0,size),max:hi.slice(0,size)})
     if(idx===1)positions=out
     if(idx===2)rotatedNormals=out
-    store(idx,out)
+    if(idx===3)uvOut=out
+    if(role!=="whale")store(idx,out)
+  }
+  let workIndices=indices, stockingIndices=null, legTags=null
+  if(role==="whale"){
+    const rebuilt=rebuildWhaleLegs(positions,rotatedNormals,uvOut,indices)
+    positions=rebuilt.positions
+    rotatedNormals=rebuilt.normals
+    uvOut=rebuilt.uv
+    workIndices=rebuilt.indices
+    stockingIndices=rebuilt.stockingIndices
+    legTags=rebuilt.legTags
+    const vCount=positions.length/3
+    for(const [idx,arr,size] of [[1,positions,3],[2,rotatedNormals,3],[3,uvOut,2]]){
+      const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x)
+      for(let i=0;i<vCount;i++){
+        for(let j=0;j<size;j++){
+          const v=arr[i*size+j]
+          if(v<lo[j])lo[j]=v; if(v>hi[j])hi[j]=v
+        }
+      }
+      Object.assign(doc.accessors[idx-1],{count:vCount,min:lo.slice(0,size),max:hi.slice(0,size)})
+      store(idx,arr)
+    }
   }
   if(role!=="whale"){
     store(4,indices)
@@ -105,12 +130,12 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     }
   }
   const rig=role==="whale"?rigWhale:rigDragon
-  const clothMask=rig(doc,positions,indices,(data,type,width)=>{
+  const clothMask=rig(doc,positions,workIndices,(data,type,width)=>{
     const bufferView=appendView(data)
     return doc.accessors.push({bufferView,type,count:data.length/width,componentType:data instanceof Uint16Array?5123:5126})-1
-  })
+  },legTags)
   if(role==="whale"){
-    applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appendView)
+    applyWhaleClothMaterial(doc,workIndices,clothMask,desktop,store,appendView,stockingIndices)
   }
   doc.buffers[0].byteLength=offset
   doc.asset.copyright="AI Girls 3D / ZipZipPipe"+(role==="whale"?" / 上善无形 / CC BY-NC-SA 4.0":" / noncommercial local display")

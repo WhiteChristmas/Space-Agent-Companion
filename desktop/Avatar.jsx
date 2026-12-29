@@ -10,28 +10,39 @@ const moods={speaking:"talk",listening:"listen",recognizing:"listen",thinking:"t
 function portraitMaterial(source,renderer,modelFile){
   const {map}=source
   const isCloth=source.name==="WhaleCloth"
+  const isStocking=source.name==="WhaleStocking"
+  const matType=isStocking?2.0:isCloth?1.0:0.0
   if(map)map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
-  const material=new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide})
-  material.customProgramCacheKey=()=>isCloth?"whale-portrait-cloth":"whale-portrait-body"
+  const material=new THREE.MeshLambertMaterial({map,side:isStocking?THREE.FrontSide:THREE.DoubleSide})
+  material.customProgramCacheKey=()=>isStocking?"whale-portrait-stocking":isCloth?"whale-portrait-cloth":"whale-portrait-body"
   material.onBeforeCompile=shader=>{
     // Ease the shadows across the painted eyes and nose. Measure the two
     // supplied portraits in bind space so the mask follows head movement.
     shader.uniforms.faceCenter={value:new THREE.Vector2(modelFile==="whale.glb"?-0.026:0,0.85)}
-    shader.uniforms.uCloth={value:isCloth?1.0:0.0}
+    shader.uniforms.uMatType={value:matType}
     shader.vertexShader="uniform vec2 faceCenter; varying float faceMask; varying vec2 vClothUv;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
       vClothUv=uv;
       vec2 offset=(position.xy-faceCenter)/vec2(0.064,0.055);
       faceMask=(1.0-smoothstep(0.5,1.0,length(offset)))*smoothstep(0.06,0.09,position.z);
     `)
-    shader.fragmentShader="uniform float uCloth; varying float faceMask; varying vec2 vClothUv;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+    shader.fragmentShader="uniform float uMatType; varying float faceMask; varying vec2 vClothUv;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
       float keyDot=dot(normal,normalize(vec3(-0.46,0.54,0.78)));
       float lit=smoothstep(-0.12,0.55,keyDot);
       float edge=1.0-smoothstep(0.06,0.45,abs(normal.z));
       vec3 paint=diffuseColor.rgb;
       float luma=dot(paint,vec3(0.2126,0.7152,0.0722));
       paint=mix(vec3(luma),paint,1.105);
-      if(uCloth>0.5){
+      if(uMatType>1.5){
+        // Silky matte white stockings: soft peach skin warmth at facing center,
+        // crisp snow-white grazing nylon sheen with zero dark outline.
+        float stockLit=smoothstep(-0.22,0.68,keyDot);
+        float ndotv=clamp(abs(normal.z),0.0,1.0);
+        vec3 skinTint=mix(paint,vec3(0.99,0.91,0.90),pow(ndotv,1.7)*0.14);
+        vec3 stockLight=mix(vec3(0.68,0.71,0.82),vec3(1.0,0.995,1.0),stockLit);
+        vec3 nylonSheen=vec3(0.97,0.98,1.0)*(pow(1.0-ndotv,1.8)*0.22);
+        outgoingLight=max(skinTint,vec3(0.0))*stockLight+nylonSheen;
+      }else if(uMatType>0.5){
         // Plush matte fabric: soft wrap diffuse, anti-aliased twill micro-weave,
         // and subtle microfiber sheen on grazing folds.
         float clothLit=smoothstep(-0.28,0.62,keyDot);

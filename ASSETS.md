@@ -50,9 +50,9 @@ git check-ignore app/src/main/assets/whale-portrait.glb app/src/main/assets/drag
 
 头显版每个模型上限 12 万三角形。仅构建头显版时可跳过第二次生成和双端检查。桌面版上限 32 万三角形，输出到 `build/portraits/`。双端检查核对文件摘要、贴图、索引、法线、动画和头显版面部采样区顶点数。采样区仅适用于上述固定版本，无法代替目视验收。
 
-本地大肥鱼有 30 个关节（含 `LeftElbow`/`RightElbow`、三段父子腿骨及 8 骨骼 2 层径向裙摆），白龙娘有 17 个。两者各有 33 段身体动作和三个控制层 `jawLevel`、`gazeLevel`、`gazePitch`。大肥鱼裙摆与围裙拆分为共享顶点 `WhaleCloth` 布料材质（嵌入式 128×128 无缝 2/2 斜纹法线贴图 + `KHR_texture_transform` + `KHR_materials_sheen`，桌面端配备抗锯齿斜纹微织纹与柔和边缘微光泽）。瞳孔骨骼驱动贴图所在的面部网格。两端重新生成并重建后生效。旧版无动画文件仍可静态显示。
+本地大肥鱼有 32 个关节（含 `LeftElbow`/`RightElbow`/`LeftHand`/`RightHand`、三段父子腿骨及 8 骨骼 2 层径向裙摆），白龙娘有 17 个。两者各有 33 段身体动作（大肥鱼站立动作含 `Root` 与 6 根腿骨复位轨道，确保中断与切换不残留跪姿）和三个控制层 `jawLevel`、`gazeLevel`、`gazePitch`。大肥鱼裙摆与围裙拆分为共享顶点 `WhaleCloth` 布料材质（嵌入式 128×128 无缝 2/2 斜纹法线贴图 + `KHR_texture_transform` + `KHR_materials_sheen`，桌面端配备抗锯齿斜纹微织纹与柔和边缘微光泽），双腿由 [whale_legs.mjs](tools/whale_legs.mjs) 重建为完整高密度白丝腿部与闭合骨盆底裆并拆分独立 `WhaleStocking` 材质（64×64 细罗纹丝白针织贴图 + `KHR_materials_sheen`，保留 `y ≤ 0.066` 原版鞋扣）。瞳孔骨骼驱动贴图所在的面部网格。两端重新生成并重建后生效。旧版无动画文件仍可静态显示。
 
-两个生成命令均可加 `--whale` 只生成大肥鱼。生成两档后可单独检查日式跪坐（`sitSeiza`）。脚本按每秒 24 帧还原蒙皮，检查左右腿及鞋、手及袖口、8 骨骼径向裙摆之间的三角形相交、裙摆外扩与地面高度。不覆盖混合接缝、头发、帧间插值或临时打断时的混合动作。
+两个生成命令均可加 `--whale` 只生成大肥鱼。生成两档后可单独检查日式跪坐（`sitSeiza`）。脚本按每秒 24 帧还原蒙皮，检查左右腿及鞋、前臂及手部、8 骨骼径向裙摆之间的三角形相交、裙摆外扩、`f224` 站直复位与地面高度。不覆盖混合接缝、头发、帧间插值或临时打断时的混合动作。
 
 ```powershell
 npm.cmd install --prefix build/seatqa --no-save --ignore-scripts --no-audit --no-fund three@0.188.0 three-mesh-bvh@0.10.1

@@ -79,7 +79,35 @@ function buildTwillNormalPng(size=128){
   ])
 }
 
-export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appendView){
+function buildWhiteStockingPng(size=64){
+  // Silky ivory-white knit base (246, 247, 252) with subtle +/-2 vertical rib.
+  const stride=1+size*3
+  const raw=Buffer.alloc(stride*size)
+  for(let y=0;y<size;y++){
+    const row=y*stride
+    raw[row]=0
+    for(let x=0;x<size;x++){
+      const rib=Math.round(2*Math.sin(2*Math.PI*x/4))
+      const micro=((x+y)&1)?0:1
+      const k=row+1+x*3
+      raw[k]=Math.max(0,Math.min(255,246+rib-micro))
+      raw[k+1]=Math.max(0,Math.min(255,247+rib-micro))
+      raw[k+2]=Math.max(0,Math.min(255,252+rib))
+    }
+  }
+  const ihdr=Buffer.alloc(13)
+  ihdr.writeUInt32BE(size,0)
+  ihdr.writeUInt32BE(size,4)
+  ihdr[8]=8; ihdr[9]=2; ihdr[10]=0; ihdr[11]=0; ihdr[12]=0
+  return Buffer.concat([
+    Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),
+    pngChunk("IHDR",ihdr),
+    pngChunk("IDAT",deflateSync(raw,{level:9})),
+    pngChunk("IEND",Buffer.alloc(0)),
+  ])
+}
+
+export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appendView,stockingIndices=null){
   const body=[],cloth=[]
   for(let i=0;i<indices.length;i+=3){
     const a=indices[i],b=indices[i+1],c=indices[i+2]
@@ -164,5 +192,52 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
   used.add("KHR_texture_transform")
   doc.extensionsUsed=[...used]
 
-  console.log("whale cloth split:",bodyIdx.length/3,"body tris,",clothIdx.length/3,"cloth tris, normal PNG",png.length,"bytes")
+  let stockTris=0
+  if(stockingIndices&&stockingIndices.length){
+    const stockIdxView=appendView(stockingIndices,34963)
+    const stockIdxAccessor=doc.accessors.push({
+      bufferView:stockIdxView,
+      componentType:5125,
+      count:stockingIndices.length,
+      type:"SCALAR",
+      ...minMax(stockingIndices),
+    })-1
+    const stockPng=buildWhiteStockingPng(64)
+    const stockPngView=appendView(stockPng)
+    const stockImgIdx=doc.images.push({
+      name:"whale-white-stocking.png",
+      bufferView:stockPngView,
+      mimeType:"image/png",
+    })-1
+    const stockTexIdx=doc.textures.push({sampler:0,source:stockImgIdx})-1
+    const stockMat={
+      name:"WhaleStocking",
+      doubleSided:false,
+      pbrMetallicRoughness:{
+        baseColorTexture:{index:stockTexIdx},
+        metallicFactor:0,
+        roughnessFactor:.72,
+        baseColorFactor:desktop?[1,1,1,1]:[.62,.62,.62,1],
+      },
+      extensions:{
+        KHR_materials_sheen:{
+          sheenColorFactor:[.90,.92,1],
+          sheenRoughnessFactor:.45,
+        },
+      },
+    }
+    if(!desktop){
+      stockMat.emissiveTexture={index:stockTexIdx}
+      stockMat.emissiveFactor=[.38,.38,.38]
+    }
+    const stockMatIdx=doc.materials.push(stockMat)-1
+    doc.meshes[0].primitives.push({
+      attributes:{...basePrim.attributes},
+      indices:stockIdxAccessor,
+      material:stockMatIdx,
+    })
+    stockTris=stockingIndices.length/3
+  }
+
+  console.log("whale cloth split:",bodyIdx.length/3,"body tris,",clothIdx.length/3,"cloth tris,",stockTris,"stocking tris, normal PNG",png.length,"bytes")
 }

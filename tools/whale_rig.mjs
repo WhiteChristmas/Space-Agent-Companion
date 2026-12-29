@@ -1,7 +1,7 @@
 import {portraitRig,profiles,rot} from "./portrait_rig.mjs"
 import {seatRig} from "./whale_seat.mjs"
 // Skeleton calibrated to the supplied front view. Coordinates are normalized by standing height.
-export function rigWhale(doc, xyz, indices, add){
+export function rigWhale(doc, xyz, indices, add, legTags=null){
   const {bone,bind,clip,eyes}=portraitRig(doc,add)
   const root=bone("Root",null,-.026,.43,.04)
   const chest=bone("Chest",root,-.026,.55,.04)
@@ -9,8 +9,10 @@ export function rigWhale(doc, xyz, indices, add){
   const tail=bone("Fluke",root,.05,.39,-.13)
   const left=bone("LeftSleeve",chest,-.11,.715,.05)
   const leftElbow=bone("LeftElbow",left,-.136,.605,.058)
+  const leftHand=bone("LeftHand",leftElbow,-.195,.515,.059)
   const right=bone("RightSleeve",chest,.056,.715,.05)
   const rightElbow=bone("RightElbow",right,.085,.605,.062)
+  const rightHand=bone("RightHand",rightElbow,.145,.515,.059)
   // The mouth is painted into a continuous surface. Scale around the lip seam
   // so that closing does not move the chin or pull the corners apart.
   const width=bone("LipWidth",head,-.027,.831,.096)
@@ -29,7 +31,7 @@ export function rigWhale(doc, xyz, indices, add){
     }])
   ]
   const ahoge=bone("Ahoge",head,-.035,.955,.085)
-  const seat=seatRig(xyz,indices,bone,root)
+  const seat=seatRig(xyz,indices,bone,root,legTags)
   const count=xyz.length/3,joints=new Uint16Array(count*4),weights=new Float32Array(count*4)
   const ramp=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3-2*t)}
   // Follow connected surfaces below the elbow. Spatial thresholds alone pull
@@ -67,7 +69,7 @@ export function rigWhale(doc, xyz, indices, add){
       if(seat.isCloth(i))clothMask[i]=1
       continue
     }
-    if(y>=.55&&y<.69&&z>.028&&Math.abs(x+.025)<.085&&arm<.25&&fluke===0)clothMask[i]=1
+    if((!legTags||legTags[i]===0)&&y>=.55&&y<.69&&z>.028&&Math.abs(x+.025)<.085&&arm<.25&&fluke===0)clothMask[i]=1
     if(fluke>0){
       joints.set([tail,chest,root,0],4*i)
       weights.set([fluke,(1-fluke)*torso,(1-fluke)*(1-torso),0],4*i)
@@ -82,9 +84,15 @@ export function rigWhale(doc, xyz, indices, add){
       weights.set([neck*(1-ahogeW),1-neck,0,neck*ahogeW],4*i)
     }else{
       if(arm>0){
-        const fore=ramp(.625,.575,y)
-        joints.set([x<-.026?left:right,x<-.026?leftElbow:rightElbow,chest,root],4*i)
-        weights.set([arm*(1-fore),arm*fore,(1-arm)*torso,(1-arm)*(1-torso)],4*i)
+        if(y>=.55){
+          const fore=ramp(.625,.575,y)
+          joints.set([x<-.026?left:right,x<-.026?leftElbow:rightElbow,chest,root],4*i)
+          weights.set([arm*(1-fore),arm*fore,(1-arm)*torso,(1-arm)*(1-torso)],4*i)
+        }else{
+          const wrist=ramp(.530,.500,y)
+          joints.set([x<-.026?leftElbow:rightElbow,x<-.026?leftHand:rightHand,chest,root],4*i)
+          weights.set([arm*(1-wrist),arm*wrist,(1-arm)*torso,(1-arm)*(1-torso)],4*i)
+        }
       }else{
         joints.set([chest,root,0,0],4*i)
         weights.set([torso,1-torso,0,0],4*i)
@@ -123,10 +131,13 @@ export function rigWhale(doc, xyz, indices, add){
         -(asymmetric?lift*.55:lift*.35)*beat(t),
         0,
         (name==="wave"||name==="hello"?18+10*sin(3*t):Math.min(12,swing*.45))*beat(t))],
+      [leftHand,"rotation",t=>rot(5*beat(t),0,-4*beat(t))],
+      [rightHand,"rotation",t=>rot(5*beat(t),0,(name==="wave"||name==="hello"?12*sin(3*t):4)*beat(t))],
       [ahoge,"rotation",t=>rot(
         perk?ahogeAmp*sin(2*t):ahogeAmp*.7*sin(t),
         ahogeAmp*.35*sin(t),
         ahogeAmp*0.9*sin(perk?2*t:t))],
+      ...seat.standTracks(),
       ...seat.swayTracks(name,swing,lift),
       ...lipTracks(t=>{
         if(["talk","chat","explain","gaga"].includes(name))return .1+.8*beat(6*t)
@@ -137,24 +148,34 @@ export function rigWhale(doc, xyz, indices, add){
   }
   clip("sitSeiza",10,[
     ...seat.tracks(),
-    [chest,"rotation",(t,u)=>rot(4*ramp(.02,.22,Math.min(u,1-u))+1.2*sin(2*t),1.5*sin(t),1.4*sin(2*t))],
+    [chest,"rotation",(t,u)=>{
+      const p=u<.5?ramp(.02,.22,u):ramp(.92,.75,u)
+      return rot(4*p+1.2*sin(2*t),1.5*sin(t),1.4*sin(2*t))
+    }],
     [head,"rotation",t=>rot(2*sin(3*t),6*sin(2*t),3*sin(t))],
     [tail,"rotation",(t,u)=>{
-      const p=ramp(.02,.22,Math.min(u,1-u))
+      const p=u<.5?ramp(.02,.22,u):ramp(.92,.75,u)
       return rot(-22*p+3*sin(2*t),14*sin(2*t),8*sin(2*t))
     }],
     ...[left,right].map((id,i)=>{
       const s=i?1:-1
       return [id,"rotation",(_,u)=>{
-        const p=ramp(.02,.22,Math.min(u,1-u))
-        return rot(-20*p,s*8*p,-s*10*p)
+        const p=u<.5?ramp(.01,.20,u):ramp(.92,.75,u)
+        return rot(-31*p,-s*16*p,-s*12*p)
       }]
     }),
     ...[leftElbow,rightElbow].map((id,i)=>{
       const s=i?1:-1
       return [id,"rotation",(_,u)=>{
-        const p=ramp(.02,.22,Math.min(u,1-u))
-        return rot(-48*p,-s*14*p,-s*16*p)
+        const p=u<.5?ramp(.01,.20,u):ramp(.92,.75,u)
+        return rot(-26*p,-s*16*p,-s*17*p)
+      }]
+    }),
+    ...[leftHand,rightHand].map((id,i)=>{
+      const s=i?1:-1
+      return [id,"rotation",(_,u)=>{
+        const p=u<.5?ramp(.01,.20,u):ramp(.92,.75,u)
+        return rot(14*p,-s*10*p,-s*6*p)
       }]
     }),
     [ahoge,"rotation",t=>rot(0,0,5*sin(4*t))],

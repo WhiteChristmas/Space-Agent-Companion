@@ -77,7 +77,7 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     if (/^(Left|Right)(Shin|Foot)$/.test(n)) return n.startsWith("Left") ? "Left" : "Right"
     if (/^(Left|Right)Thigh$/.test(n)) return n.startsWith("Left") ? "LeftKnee" : "RightKnee"
     if (/^(Skirt|Hem)/.test(n)) return "Dress"
-    if (/Elbow/.test(n) && w > 0.4 && y < 0.56) return "Hand"
+    if (/^(Left|Right)(Elbow|Hand)$/.test(n) && w > 0.4 && y < 0.56) return "Hand"
   }
   for (let i = 0; i < ids.length; i += 3) {
     let g = group(ids[i])
@@ -113,6 +113,19 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
       if (geo.boundingBox.min.y < -0.005) {
         issues.push(`${file} f${frame} floor ${name}=${geo.boundingBox.min.y.toFixed(4)}`)
       }
+    }
+    if (frame === 224) {
+      assert.ok(geoms.Left.boundingBox.min.y <= 0.008 && geoms.Left.boundingBox.min.z >= 0.02,
+        `left leg must stand upright by f224 (y=${geoms.Left.boundingBox.min.y.toFixed(4)}, z=${geoms.Left.boundingBox.min.z.toFixed(4)})`)
+      assert.ok(geoms.Right.boundingBox.min.y <= 0.008 && geoms.Right.boundingBox.min.z >= 0.02,
+        `right leg must stand upright by f224 (y=${geoms.Right.boundingBox.min.y.toFixed(4)}, z=${geoms.Right.boundingBox.min.z.toFixed(4)})`)
+      console.log(file, "f224 stand-up:", {
+        LeftMinY: +geoms.Left.boundingBox.min.y.toFixed(4),
+        LeftMinZ: +geoms.Left.boundingBox.min.z.toFixed(4),
+        RightMinY: +geoms.Right.boundingBox.min.y.toFixed(4),
+        RightMinZ: +geoms.Right.boundingBox.min.z.toFixed(4),
+        DressMinY: +geoms.Dress.boundingBox.min.y.toFixed(4),
+      })
     }
     if (frame === 120) {
       assert.ok(geoms.Left.boundingBox.min.z < geoms.LeftKnee.boundingBox.max.z, "left calf must tuck backward")

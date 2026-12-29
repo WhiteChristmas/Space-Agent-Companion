@@ -1,0 +1,242 @@
+// Procedural complete full-length legs + closed pelvis/undershort dome for the
+// whale portrait. Replaces the coarse, truncated dark-baked leg stubs while
+// keeping 100% of the original Mary Jane shoes and gold ankle straps (y <= 0.066).
+
+const CX = -0.025
+const CUT_Y = 0.066
+
+// Measured anatomical profile for the left leg (dx relative to CX; right leg mirrors +dx).
+// [y, dx, z, rx, rz]
+const LEG_KEYS = [
+  [0.052, -0.028, 0.060, 0.0125, 0.0135], // inside shoe collar
+  [0.075, -0.028, 0.059, 0.0138, 0.0148], // ankle collar
+  [0.115, -0.029, 0.057, 0.0168, 0.0178], // lower shin
+  [0.175, -0.032, 0.055, 0.0228, 0.0245], // full calf
+  [0.220, -0.033, 0.060, 0.0215, 0.0230], // below knee
+  [0.255, -0.034, 0.067, 0.0218, 0.0242], // knee (slight patella contour)
+  [0.315, -0.035, 0.071, 0.0265, 0.0285], // lower thigh
+  [0.385, -0.036, 0.069, 0.0315, 0.0335], // mid-upper thigh
+  [0.455, -0.031, 0.058, 0.0305, 0.0320], // hip top tucked into pelvis dome
+]
+
+// Catmull-Rom interpolation across anatomical key rings for smooth organic curves.
+function sampleProfile(y) {
+  if (y <= LEG_KEYS[0][0]) return LEG_KEYS[0].slice(1)
+  const last = LEG_KEYS.length - 1
+  if (y >= LEG_KEYS[last][0]) return LEG_KEYS[last].slice(1)
+  let i = 0
+  while (i < last - 1 && y > LEG_KEYS[i + 1][0]) i++
+  const p0 = LEG_KEYS[Math.max(0, i - 1)]
+  const p1 = LEG_KEYS[i]
+  const p2 = LEG_KEYS[i + 1]
+  const p3 = LEG_KEYS[Math.min(last, i + 2)]
+  const t = (y - p1[0]) / (p2[0] - p1[0])
+  const t2 = t * t, t3 = t2 * t
+  const out = [0, 0, 0, 0]
+  for (let k = 0; k < 4; k++) {
+    const a = p0[k + 1], b = p1[k + 1], c = p2[k + 1], d = p3[k + 1]
+    out[k] = 0.5 * (
+      (2 * b) +
+      (-a + c) * t +
+      (2 * a - 5 * b + 4 * c - d) * t2 +
+      (-a + 3 * b - 3 * c + d) * t3
+    )
+  }
+  return out
+}
+
+// 46 vertical rings from 0.052 to 0.460 with extra dense subdivision across the knee (0.20..0.31).
+function buildRingYs() {
+  const ys = []
+  const pushRange = (y0, y1, steps, includeStart) => {
+    for (let s = includeStart ? 0 : 1; s <= steps; s++) ys.push(y0 + (y1 - y0) * s / steps)
+  }
+  pushRange(0.052, 0.200, 14, true)   // 15 rings (shin/calf)
+  pushRange(0.200, 0.310, 16, false)  // 16 rings (dense knee bend ~0.007 spacing)
+  pushRange(0.310, 0.460, 15, false)  // 15 rings (thigh/hip)
+  return ys // 46 rings total
+}
+
+function accumulateFaceNormal(pos, nrm, a, b, c) {
+  const ax = pos[3 * a], ay = pos[3 * a + 1], az = pos[3 * a + 2]
+  const bx = pos[3 * b] - ax, by = pos[3 * b + 1] - ay, bz = pos[3 * b + 2] - az
+  const cx = pos[3 * c] - ax, cy = pos[3 * c + 1] - ay, cz = pos[3 * c + 2] - az
+  const nx = by * cz - bz * cy
+  const ny = bz * cx - bx * cz
+  const nz = bx * cy - by * cx
+  for (const idx of [a, b, c]) {
+    nrm[3 * idx] += nx
+    nrm[3 * idx + 1] += ny
+    nrm[3 * idx + 2] += nz
+  }
+}
+
+export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
+  const origCount = origPos.length / 3
+  const parents = Uint32Array.from({ length: origCount }, (_, i) => i)
+  const find = i => {
+    while (i !== parents[i]) { parents[i] = parents[parents[i]]; i = parents[i] }
+    return i
+  }
+  const seen = new Map()
+  for (let i = 0; i < origCount; i++) {
+    if (origPos[3 * i + 1] > 0.45) continue
+    const key = origPos.subarray(3 * i, 3 * i + 3).join(",")
+    if (seen.has(key)) parents[i] = seen.get(key)
+    else seen.set(key, i)
+  }
+  for (let i = 0; i < origIndices.length; i += 3) {
+    const a = origIndices[i], b = origIndices[i + 1], c = origIndices[i + 2]
+    if (Math.max(origPos[3 * a + 1], origPos[3 * b + 1], origPos[3 * c + 1]) > 0.45) continue
+    parents[find(a)] = find(b)
+    parents[find(b)] = find(c)
+  }
+  const legComps = new Set()
+  for (let i = 0; i < origCount; i++) {
+    if (origPos[3 * i + 1] < 0.09) legComps.add(find(i))
+  }
+
+  // Keep every non-leg triangle, and keep shoe triangles (maxY <= CUT_Y) on leg components.
+  const kept = []
+  let removed = 0
+  for (let i = 0; i < origIndices.length; i += 3) {
+    const a = origIndices[i], b = origIndices[i + 1], c = origIndices[i + 2]
+    const isLeg = legComps.has(find(a)) && legComps.has(find(b)) && legComps.has(find(c))
+    if (isLeg && Math.max(origPos[3 * a + 1], origPos[3 * b + 1], origPos[3 * c + 1]) > CUT_Y) {
+      removed++
+      continue
+    }
+    kept.push(a, b, c)
+  }
+
+  const newPos = []
+  const newUv = []
+  const newTags = []
+  const stockTris = []
+  let nextIdx = origCount
+
+  const pushVert = (x, y, z, u, v, tag) => {
+    newPos.push(x, y, z)
+    newUv.push(u, v)
+    newTags.push(tag)
+    return nextIdx++
+  }
+
+  const RAD = 28
+  const ringYs = buildRingYs()
+  for (const side of [-1, 1]) {
+    const rings = []
+    for (let r = 0; r < ringYs.length; r++) {
+      const y = ringYs[r]
+      const [dxAbs, czBase, rx, rz] = sampleProfile(y)
+      const cxLeg = CX + side * Math.abs(dxAbs)
+      const v = (y - 0.052) / (0.460 - 0.052)
+      const ring = []
+      for (let j = 0; j < RAD; j++) {
+        const theta = (j / RAD) * Math.PI * 2
+        // Subtle front patella fullness around the knee (y ~ 0.255, +Z).
+        const kneeBump = Math.exp(-Math.pow((y - 0.255) / 0.028, 2))
+        const frontSin = Math.max(0, Math.sin(theta))
+        const rFront = 0.0022 * kneeBump * frontSin * frontSin
+        const x = cxLeg + rx * Math.cos(theta)
+        const z = czBase + (rz + rFront) * Math.sin(theta)
+        // Seamless cyclic horizontal UV wrapping avoids seam vertex duplication.
+        const u = 0.5 + 0.45 * Math.cos(theta)
+        ring.push(pushVert(x, y, z, u, v, side))
+      }
+      rings.push(ring)
+    }
+    for (let r = 0; r < rings.length - 1; r++) {
+      const lo = rings[r], hi = rings[r + 1]
+      for (let j = 0; j < RAD; j++) {
+        const j1 = (j + 1) % RAD
+        // Outward winding: (a, c, d) and (a, d, b)
+        stockTris.push(lo[j], hi[j], hi[j1], lo[j], hi[j1], lo[j1])
+      }
+    }
+    // Close bottom cap inside the shoe (outward normal -Y).
+    const [, czBot] = sampleProfile(ringYs[0])
+    const botCenter = pushVert(CX + side * Math.abs(LEG_KEYS[0][1]), ringYs[0], czBot, 0.5, 0, side)
+    const botRing = rings[0]
+    for (let j = 0; j < RAD; j++) {
+      const j1 = (j + 1) % RAD
+      stockTris.push(botCenter, botRing[j1], botRing[j])
+    }
+  }
+
+  // Smooth closed pelvis/undershort ellipsoid dome bridging both upper thighs (zero underside holes).
+  const DOME_CX = CX, DOME_CY = 0.450, DOME_CZ = 0.056
+  const DOME_RX = 0.066, DOME_RY = 0.044, DOME_RZ = 0.046
+  const DOME_SEG = 24, DOME_RINGS = 12
+  const botPole = pushVert(DOME_CX, DOME_CY - DOME_RY, DOME_CZ, 0.5, 0, 2)
+  const domeGrid = []
+  for (let r = 1; r < DOME_RINGS; r++) {
+    const phi = (r / DOME_RINGS) * Math.PI
+    const sp = Math.sin(phi), cp = Math.cos(phi)
+    const ring = []
+    for (let j = 0; j < DOME_SEG; j++) {
+      const theta = (j / DOME_SEG) * Math.PI * 2
+      const x = DOME_CX + DOME_RX * sp * Math.cos(theta)
+      const y = DOME_CY - DOME_RY * cp
+      const z = DOME_CZ + DOME_RZ * sp * Math.sin(theta)
+      ring.push(pushVert(x, y, z, 0.5 + 0.45 * Math.cos(theta), r / DOME_RINGS, 2))
+    }
+    domeGrid.push(ring)
+  }
+  const topPole = pushVert(DOME_CX, DOME_CY + DOME_RY, DOME_CZ, 0.5, 1, 2)
+  // Bottom pole cap (normal -Y)
+  for (let j = 0; j < DOME_SEG; j++) {
+    const j1 = (j + 1) % DOME_SEG
+    stockTris.push(botPole, domeGrid[0][j1], domeGrid[0][j])
+  }
+  for (let r = 0; r < domeGrid.length - 1; r++) {
+    const lo = domeGrid[r], hi = domeGrid[r + 1]
+    for (let j = 0; j < DOME_SEG; j++) {
+      const j1 = (j + 1) % DOME_SEG
+      stockTris.push(lo[j], hi[j], hi[j1], lo[j], hi[j1], lo[j1])
+    }
+  }
+  // Top pole cap (normal +Y)
+  const lastDome = domeGrid[domeGrid.length - 1]
+  for (let j = 0; j < DOME_SEG; j++) {
+    const j1 = (j + 1) % DOME_SEG
+    stockTris.push(topPole, lastDome[j], lastDome[j1])
+  }
+
+  const totalCount = nextIdx
+  const positions = new Float32Array(totalCount * 3)
+  positions.set(origPos, 0)
+  positions.set(newPos, origCount * 3)
+
+  const normals = new Float32Array(totalCount * 3)
+  normals.set(origNorm, 0)
+  for (let t = 0; t < stockTris.length; t += 3) {
+    accumulateFaceNormal(positions, normals, stockTris[t], stockTris[t + 1], stockTris[t + 2])
+  }
+  for (let i = origCount; i < totalCount; i++) {
+    const k = 3 * i
+    const len = Math.hypot(normals[k], normals[k + 1], normals[k + 2])
+    if (len > 1e-8) {
+      normals[k] /= len
+      normals[k + 1] /= len
+      normals[k + 2] /= len
+    } else {
+      normals[k] = 0; normals[k + 1] = 1; normals[k + 2] = 0
+    }
+  }
+
+  const uv = new Float32Array(totalCount * 2)
+  uv.set(origUv, 0)
+  uv.set(newUv, origCount * 2)
+
+  const legTags = new Int8Array(totalCount)
+  legTags.set(newTags, origCount)
+
+  const stockingIndices = Uint32Array.from(stockTris)
+  const keptIndices = Uint32Array.from(kept)
+  console.log(
+    "whale legs rebuilt: removed", removed, "stub tris, added",
+    totalCount - origCount, "verts /", stockingIndices.length / 3, "white-stocking tris",
+  )
+  return { positions, normals, uv, indices: keptIndices, stockingIndices, legTags }
+}

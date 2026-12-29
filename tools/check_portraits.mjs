@@ -16,7 +16,7 @@ for(const role of ["whale","dragon"]){
     assert.equal(b.readUInt32LE(8),b.length)
     const prims=doc.meshes[0].primitives
     const prim=prims[0],attr=prim.attributes
-    assert.equal(prims.length,role==="whale"?2:1)
+    assert.equal(prims.length,role==="whale"?3:1)
     for(const p of prims){
       assert.deepEqual(p.attributes,attr)
     }
@@ -57,7 +57,7 @@ for(const role of ["whale","dragon"]){
     {
       const skin=doc.skins[doc.nodes[0].skin]
       const bones=skin.joints.map(i=>doc.nodes[i].name)
-      assert.equal(bones.length,role==="whale"?30:17)
+      assert.equal(bones.length,role==="whale"?32:17)
       const pupils=["pupilL","pupilR"]
       const head=doc.nodes[skin.joints[bones.indexOf("Head")]]
       for(const name of pupils)assert.ok(head.children.includes(skin.joints[bones.indexOf(name)]))
@@ -92,7 +92,14 @@ for(const role of ["whale","dragon"]){
         const jaw=anim.name==="jawLevel"
         const gaze=["gazeLevel","gazePitch"].includes(anim.name)
         if(gaze)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),pupils)
-        assert.equal(anim.channels.length,gaze?2:role==="dragon"?(jaw?1:15):jaw?5:anim.name==="sitSeiza"?28:21)
+        assert.equal(anim.channels.length,gaze?2:role==="dragon"?(jaw?1:15):jaw?5:30)
+        if(role==="whale"&&anim.name==="idle"){
+          const targets=new Map(anim.channels.map(c=>[doc.nodes[c.target.node].name,c.target.path]))
+          assert.equal(targets.get("Root"),"translation")
+          for(const leg of ["LeftThigh","LeftShin","LeftFoot","RightThigh","RightShin","RightFoot"]){
+            assert.equal(targets.get(leg),"rotation","idle missing rest track for "+leg)
+          }
+        }
         for(const {target,sampler} of anim.channels){
           if(jaw)assert.ok((role==="whale"?["LipWidth","UpperLip","LowerLip","LeftCorner","RightCorner"]:["Lip"]).includes(doc.nodes[target.node].name))
           if(gaze)assert.equal(target.path,anim.name==="gazeLevel"?"translation":"rotation")
@@ -121,6 +128,11 @@ for(const role of ["whale","dragon"]){
       assert.ok(cloth.extensions?.KHR_materials_sheen)
       assert.ok(doc.extensionsUsed?.includes("KHR_materials_sheen"))
       assert.ok(doc.extensionsUsed?.includes("KHR_texture_transform"))
+      const stock=doc.materials[prims[2].material]
+      assert.equal(stock.name,"WhaleStocking")
+      assert.equal(stock.pbrMetallicRoughness.metallicFactor,0)
+      assert.ok(stock.pbrMetallicRoughness.roughnessFactor>.6&&stock.pbrMetallicRoughness.roughnessFactor<=1)
+      assert.ok(stock.extensions?.KHR_materials_sheen)
     }
     if(target==="headset"){
       // Fixed sampling boxes for the two pinned source models.
