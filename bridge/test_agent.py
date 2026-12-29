@@ -79,7 +79,8 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first + last, self.agent.history[-1][1])
         timing, = [c.kwargs for c in publish.call_args_list if c.kwargs["type"] == "timing"]
         self.assertIsNone(timing["asr"])
-        self.assertEqual(timing["total"], timing["thinking"] + timing["synthesis"])
+        # Even a loopback send can span a scheduler tick on Windows.
+        self.assertEqual(timing["total"], timing["thinking"] + timing["synthesis"] + timing["send"])
 
     async def test_refused_tool_stops_turn_without_retry(self):
         async def answer(history, text, facts, execute):
@@ -203,6 +204,24 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
             await self.agent.respond("奶蛙，停止表演")
         self.brain.answer.assert_not_awaited()
         self.speaker.synthesize.assert_not_awaited()
+
+    async def test_dance_streams_before_completion_and_marks_one_audio_turn(self):
+        self.speaker.provider = "cosy"
+        self.speaker.synthesize.return_value = bytes(480)
+        sent_before_tail = []
+
+        async def neural(line):
+            yield b"ab" * 1200
+            sent_before_tail.append(any(isinstance(c.args[0], bytes) for c in self.ws.send.await_args_list))
+            yield b"cd" * 1200
+
+        self.speaker.neural = neural
+        await self.agent.respond("先跳个舞，再说口头禅")
+        self.assertEqual([True], sent_before_tail)
+        self.assertEqual(["dance", "gaga"], [m["action"] for m in self.messages() if "action" in m])
+        self.assertEqual(1, sum(m["type"] == "audio_turn" for m in self.messages()))
+        self.assertIn(self.agent.turn_seq, self.agent.pending_timings)
+        self.speaker.synthesize.assert_awaited_with(SIGNATURE, local=True)
 
     async def test_show_with_spoken_finale(self):
         phrase = "小奶蛙，先敬礼， 然后跳个舞， 最后说口头禅！"

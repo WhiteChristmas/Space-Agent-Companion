@@ -512,20 +512,25 @@ class AgentSession:
                 await self.emit("transcript", role="agent", text=caption)
                 for action in actions:
                     if action in PERFORMANCES:
-                        try:
-                            line = lines[action]
-                            extra = {"character": self.character} if self.character != "naiwa" else {}
-                            audio = await self.speaker.synthesize(line, local=True, **extra)
-                        except Exception:
-                            audio = b""
-                        if self.behavior.supports(action):
-                            await self.emit("pet", state="happy", action=action)
-                        else:
-                            await self.mood("happy")
-                        if audio:
-                            await play_reply(audio, self.ws.send)
-                        else:
-                            await asyncio.sleep(1.32 if action == "gaga" else 3.05)
+                        synthesis = time.monotonic()
+                        async with aclosing(synthesize_ahead(
+                            self.speaker, lines[action], True, character=self.character
+                        )) as parts:
+                            try:
+                                audio = await anext(parts, None)
+                            except Exception:
+                                audio = None
+                            # Start the gesture once, when the first audio block is ready.
+                            if self.behavior.supports(action):
+                                await self.emit("pet", state="happy", action=action)
+                            else:
+                                await self.mood("happy")
+                            if not audio:
+                                await asyncio.sleep(1.32 if action == "gaga" else 3.05)
+                                continue
+                            await play_reply(audio, send_audio)
+                            async for audio in parts:
+                                await play_reply(audio, send_audio)
                     elif self.behavior.supports(action):
                         await self.emit("pet", state="happy", action=action)
                         await asyncio.sleep(GESTURES[action][0])
