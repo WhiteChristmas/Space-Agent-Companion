@@ -54,6 +54,7 @@ data class VoiceUiState(
 ) {
     val characterName get() = role.title
     val canPreview: Boolean get() = mood == PetMood.IDLE && !agentBusy
+    val voiceActive: Boolean get() = phase == ConnectionPhase.CONNECTED && audioInput && !isMuted
 
     fun consoleTask(selected: String): ToolActivity? {
         val jobs = toolActivities.filter { it.name == "run_codex_task" }
@@ -103,6 +104,7 @@ sealed interface Event {
     data object RestOpportunity : Event
     data class ChangeIdleStyle(val style: IdleStyle) : Event
     data class PlayMoves(val moves: List<PetMove>, val loop: Boolean = false) : Event
+    data class OfflineTap(val role: CompanionRole) : Event
     data object StopMoves : Event
     data object PlaySignature : Event
 

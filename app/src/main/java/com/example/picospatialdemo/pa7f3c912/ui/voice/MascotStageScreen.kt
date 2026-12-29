@@ -102,6 +102,7 @@ fun MascotStageScreen(
         onMotion = { viewModel.reportMotion(state.role.id, it) },
         onViewpoint = { viewModel.onEvent(Event.ViewpointChanged(it)) },
         onReact = { viewModel.onEvent(Event.PlayMoves(listOf(it))) },
+        onOfflineTap = { viewModel.onEvent(Event.OfflineTap(state.role)) },
         onStopPreview = { viewModel.onEvent(Event.StopMoves) },
         onSignature = { viewModel.onEvent(Event.PlaySignature) },
         modifier = modifier,

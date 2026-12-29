@@ -71,6 +71,7 @@ class VoiceViewModel(
 
     private var performance: Job? = null
     private var step = 0L
+    private var tapIndex = 0
 
     private fun stopMoves() {
         performance?.cancel()
@@ -78,7 +79,7 @@ class VoiceViewModel(
         _uiState.update { it.copy(preview = null) }
     }
 
-    private fun playMoves(event: Event.PlayMoves, isBreak: Boolean = false) {
+    private fun playMoves(event: Event.PlayMoves, isBreak: Boolean = false, tapLine: String? = null) {
         if (!_uiState.value.canPreview || event.moves.isEmpty()) return
         val moves = event.moves.take(PetMove.LIMIT)
         stopMoves()
@@ -86,7 +87,7 @@ class VoiceViewModel(
             var deadline = nowMs()
             do {
                 moves.forEachIndexed { index, move ->
-                    val preview = Preview(move, index + 1, moves.size, ++step, isBreak)
+                    val preview = Preview(move, index + 1, moves.size, ++step, isBreak, tapLine)
                     _uiState.update { it.copy(preview = preview) }
                     // Compensate small scheduler delays. After suspension, resume
                     // at normal speed instead of racing through missed gestures.
@@ -115,6 +116,7 @@ class VoiceViewModel(
             is Event.ViewpointChanged -> _uiState.update { it.copy(viewpoint = event.label) }
             is Event.ChangeRole -> {
                 if (_uiState.value.role == event.role) return
+                tapIndex = 0
                 stopMoves()
                 feelingExpiry?.cancel()
                 repository.changeRole(event.role.id)
@@ -144,6 +146,14 @@ class VoiceViewModel(
             }
             is Event.ChangeIdleStyle -> _uiState.update { it.copy(idleStyle = event.style) }
             is Event.PlayMoves -> playMoves(event)
+            is Event.OfflineTap -> {
+                val state = _uiState.value
+                if (state.role != event.role || state.voiceActive || !state.canPreview || state.preview != null) return
+                val responses = event.role.tapResponses()
+                val (line, move) = responses.getOrNull(tapIndex) ?: return
+                tapIndex = (tapIndex + 1) % responses.size
+                playMoves(Event.PlayMoves(listOf(move)), tapLine = line)
+            }
             Event.StopMoves -> stopMoves()
             is Event.ServerAddressChanged -> {
                 _uiState.update {
@@ -216,6 +226,7 @@ class VoiceViewModel(
             Event.ToggleMuteClicked -> {
                 val state = _uiState.value
                 if (state.isMuted && (!state.hasMicPermission || !state.audioInput)) return
+                if (state.preview?.tapLine != null) stopMoves()
                 val nextMuted = !state.isMuted
                 _uiState.update { it.copy(isMuted = nextMuted) }
                 repository.setMuted(nextMuted)
@@ -294,7 +305,7 @@ class VoiceViewModel(
             }
 
             is VoiceBridgeEvent.Status -> {
-                if (event.agentBusy) stopMoves()
+                if (event.agentBusy || _uiState.value.preview?.tapLine != null) stopMoves()
                 if (event.stopRetry) connectionRequested = false
                 val lost = event.phase == ConnectionPhase.DISCONNECTED || event.phase == ConnectionPhase.ERROR
                 val delays = if (established) recoverySeconds else initialRetrySeconds
@@ -350,6 +361,7 @@ class VoiceViewModel(
             }
 
             is VoiceBridgeEvent.AgentReady -> {
+                if (event.audioInput && _uiState.value.preview?.tapLine != null) stopMoves()
                 _uiState.update { it.copy(localAgent = true, audioInput = event.audioInput, visionModel = event.visionModel) }
             }
 

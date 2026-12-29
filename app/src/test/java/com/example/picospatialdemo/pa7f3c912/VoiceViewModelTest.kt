@@ -15,6 +15,7 @@ import com.example.picospatialdemo.pa7f3c912.ui.voice.Event
 import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
 import com.example.picospatialdemo.pa7f3c912.ui.voice.tapResponses
 import com.example.picospatialdemo.pa7f3c912.ui.voice.components.stateClip
+import com.example.picospatialdemo.pa7f3c912.ui.voice.components.resolveMascotSubtitle
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.example.picospatialdemo.pa7f3c912.ui.voice.idleCycle
@@ -471,6 +472,45 @@ class VoiceViewModelTest {
         assertNull(viewModel.uiState.value.preview)
         assertEquals(Feeling.CALM, viewModel.uiState.value.feeling)
         assertEquals("还没发送", viewModel.uiState.value.draftText)
+    }
+
+    @Test
+    fun offlineCaptionFollowsItsMoveAndCannotCoverANewReaction() = runTest {
+        viewModel.onEvent(Event.ChangeRole(CompanionRole.DRAGON))
+        for ((line, move) in CompanionRole.DRAGON.tapResponses()) {
+            viewModel.onEvent(Event.OfflineTap(CompanionRole.DRAGON))
+            runCurrent()
+            assertEquals(move, viewModel.uiState.value.preview?.move)
+            assertEquals(line, resolveMascotSubtitle(viewModel.uiState.value, false))
+            advanceTimeBy(move.ms)
+            runCurrent()
+            assertNull(viewModel.uiState.value.preview)
+            assertEquals("", resolveMascotSubtitle(viewModel.uiState.value, false))
+        }
+        viewModel.onEvent(Event.OfflineTap(CompanionRole.DRAGON))
+        runCurrent()
+        viewModel.onEvent(Event.PlayMoves(listOf(PetMove.hug)))
+        runCurrent()
+        assertTrue(resolveMascotSubtitle(viewModel.uiState.value, false).contains(PetMove.hug.label))
+        viewModel.onEvent(Event.StopMoves)
+        assertEquals("", resolveMascotSubtitle(viewModel.uiState.value, false))
+    }
+
+    @Test
+    fun staleOrOnlineTapCannotReplaceCurrentRoleOrSpeech() = runTest {
+        viewModel.onEvent(Event.ChangeRole(CompanionRole.WHALE))
+        viewModel.onEvent(Event.OfflineTap(CompanionRole.DRAGON))
+        runCurrent()
+        assertNull(viewModel.uiState.value.preview)
+        viewModel.onEvent(Event.OfflineTap(CompanionRole.WHALE))
+        runCurrent()
+        assertEquals(PetMove.shake, viewModel.uiState.value.preview?.move)
+        fakeRepo.emit(VoiceBridgeEvent.Status(ConnectionPhase.CONNECTED, "connected"))
+        runCurrent()
+        assertNull(viewModel.uiState.value.preview)
+        viewModel.onEvent(Event.OfflineTap(CompanionRole.WHALE))
+        runCurrent()
+        assertNull(viewModel.uiState.value.preview)
     }
 
     @Test

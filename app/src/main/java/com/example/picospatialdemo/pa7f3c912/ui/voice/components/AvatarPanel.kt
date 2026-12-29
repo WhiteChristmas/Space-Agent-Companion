@@ -74,6 +74,7 @@ fun MascotStage(
     onStopPreview: () -> Unit,
     onViewpoint: (String) -> Unit,
     onReact: (PetMove) -> Unit,
+    onOfflineTap: () -> Unit,
     onSignature: () -> Unit,
     onStartListening: () -> Unit,
     onTogglePanel: () -> Unit,
@@ -102,17 +103,9 @@ fun MascotStage(
         "naiwa-refined.glb" in files -> "naiwa-refined.glb"
         else -> "naiwa.glb"
     }
-    val online = state.phase == ConnectionPhase.CONNECTED && state.audioInput && !state.isMuted
+    val online = state.voiceActive
     val clips = remember(files, state.role) { if (state.role.id != "naiwa") emptyList() else listOf("naiwa-gaga.wav", "nailong-laugh.mp3").filter { it in files } }
     val responses = remember(state.role) { state.role.tapResponses() }
-    var tapIndex by remember(state.role) { mutableStateOf(0) }
-    var tapLine by remember(state.role, online, state.canPreview) { mutableStateOf<String?>(null) }
-    LaunchedEffect(tapLine) {
-        if (tapLine != null) {
-            delay(3200)
-            tapLine = null
-        }
-    }
     val canPerform = state.canPreview && (online || clips.isNotEmpty() || responses.isNotEmpty())
     var nextClip by remember { mutableStateOf(0) }
     var playing by remember(state.role, canPerform, online, state.preview != null) { mutableStateOf<String?>(null) }
@@ -151,7 +144,6 @@ fun MascotStage(
         MascotSubtitleArea(
             state = state,
             clip = clip,
-            tapLine = tapLine,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(108.dp),
@@ -171,17 +163,9 @@ fun MascotStage(
             clip = clip,
             onTap = {
                 when {
-                    state.preview != null -> {
-                        tapLine = null
-                        onStopPreview()
-                    }
+                    state.preview != null -> onStopPreview()
                     online -> onSignature()
-                    responses.isNotEmpty() -> {
-                        val (line, move) = responses[tapIndex]
-                        tapIndex = (tapIndex + 1) % responses.size
-                        tapLine = line
-                        onReact(move)
-                    }
+                    responses.isNotEmpty() -> onOfflineTap()
                     playing != null -> playing = null
                     else -> {
                         playing = clips[nextClip]
@@ -209,16 +193,14 @@ fun MascotStage(
 private fun MascotSubtitleArea(
     state: VoiceUiState,
     clip: String?,
-    tapLine: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = PicoTheme.colorScheme
     val subtitleText = when {
         clip == "naiwa-gaga.wav" || (state.role.id == "naiwa" && state.action == "gaga") -> "嘎嘎滴辣虾！"
-        tapLine != null -> tapLine
         else -> resolveMascotSubtitle(state, clip != null)
     }
-    val badgeLabel = resolveMascotBadge(state, clip != null || tapLine != null)
+    val badgeLabel = resolveMascotBadge(state, clip != null)
     val dotColor = when {
         state.phase == ConnectionPhase.ERROR || state.mood == PetMood.ERROR -> colors.error
         state.phase == ConnectionPhase.CONNECTING || state.phase == ConnectionPhase.PAIRING ||
@@ -482,7 +464,8 @@ private fun MascotFootDock(
     }
 }
 
-private fun resolveMascotSubtitle(state: VoiceUiState, laughing: Boolean): String = when {
+internal fun resolveMascotSubtitle(state: VoiceUiState, laughing: Boolean): String = when {
+    state.preview?.tapLine != null && !state.voiceActive -> state.preview.tapLine
     state.preview?.isBreak == true -> "一起伸个懒腰，休息一下吧。"
     state.preview != null -> "${state.preview.move.label}  ·  ${state.preview.number} / ${state.preview.total}"
     laughing -> "哈哈哈哈~"
