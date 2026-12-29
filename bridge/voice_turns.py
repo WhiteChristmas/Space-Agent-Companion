@@ -65,7 +65,10 @@ def spoken_text(reply):
 
 def speech_parts(reply):
     """Keep short lines, signature audio and numbers intact. Limit requests per turn."""
-    text = spoken_text(reply)
+    return _split_spoken(spoken_text(reply))
+
+
+def _split_spoken(text):
     if len(text) < 48 or text.endswith(SIGNATURE):
         return [text] if text else []
     parts = []
@@ -82,20 +85,50 @@ def speech_parts(reply):
     return parts
 
 
+async def _cosy_parts(speaker, text, extra):
+    """Prime only the next stream. The resident worker serializes GPU jobs."""
+    parts = iter(_split_spoken(text))
+    first = next(parts, None)
+    if not first:
+        return
+    stream = speaker.neural(first, **extra)
+    upcoming = pending = None
+    try:
+        head = await anext(stream)
+        for part in parts:
+            upcoming = speaker.neural(part, **extra)
+            pending = asyncio.create_task(anext(upcoming))
+            yield StreamingReply(head, stream)
+            await stream.aclose()
+            head = await pending
+            stream, upcoming, pending = upcoming, None, None
+        yield StreamingReply(head, stream)
+    finally:
+        if pending is not None:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+        if upcoming is not None:
+            await upcoming.aclose()
+        await stream.aclose()
+
+
 async def synthesize_ahead(speaker, reply, local, *, character="naiwa"):
     """Overlap at most one request with playback, including on slow providers."""
-    parts = iter(speech_parts(reply))
     if isinstance(speaker, Speaker):
         speaker = copy.copy(speaker)  # A settings change applies to the next reply.
     extra = {"character": character} if character != "naiwa" else {}
     if getattr(speaker, "provider", None) == "cosy":
-        for part in parts:
-            if character == "naiwa" and part.endswith(SIGNATURE):
-                yield await speaker.synthesize(part, local=local)
-                continue
-            async with aclosing(speaker.neural(part, **extra)) as stream:
-                yield StreamingReply(await anext(stream), stream)
+        text = spoken_text(reply)
+        signature = character == "naiwa" and text.endswith(SIGNATURE)
+        if signature:
+            text = text.removesuffix(SIGNATURE).rstrip("，,。 ")
+        async with aclosing(_cosy_parts(speaker, text, extra)) as stream:
+            async for audio in stream:
+                yield audio
+        if signature:
+            yield await speaker.synthesize(SIGNATURE, local=local)
         return
+    parts = iter(speech_parts(reply))
     pending = None
     try:
         first = next(parts, None)

@@ -1,13 +1,70 @@
 import asyncio
 import unittest
 from contextlib import aclosing
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
-from speech import voice_tone
+from commands import SIGNATURE
+from speech import play_reply, voice_tone
 from voice_turns import WakeGate, speech_parts, spoken_text, synthesize_ahead
 
 
 class VoiceTurnsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_signature_does_not_buffer_intro(self):
+        speaker = Mock(provider="cosy", synthesize=AsyncMock(return_value=b"clip"))
+        sent = asyncio.Event()
+
+        async def neural(text):
+            self.assertEqual(text, "你好")
+            yield b"ab" * 1200
+            self.assertTrue(sent.is_set(), "first frame must precede the second chunk")
+            yield b"cd" * 1200
+
+        speaker.neural = neural
+        async with aclosing(synthesize_ahead(speaker, "你好，" + SIGNATURE, True)) as parts:
+            audio = await anext(parts)
+            speaker.synthesize.assert_not_awaited()
+            await play_reply(audio, AsyncMock(side_effect=lambda _: sent.set()))
+            self.assertEqual(await anext(parts), b"clip")
+            speaker.synthesize.assert_awaited_once_with(SIGNATURE, local=True)
+        self.assertEqual([b"clip"], [x async for x in synthesize_ahead(speaker, SIGNATURE, True)])
+
+    async def test_cosy_interrupt_closes_both_streams(self):
+        line = "第一句有足够多的内容可以先读。" + "下一句话还有很长的内容。" * 20
+        started, closed = [], []
+        waiting = asyncio.Event()
+
+        async def neural(text, character):
+            self.assertEqual(character, "whale")
+            started.append(text)
+            try:
+                if len(started) > 1:
+                    waiting.set()
+                    await asyncio.Future()
+                yield b"ab"
+            finally:
+                closed.append(text)
+
+        speaker = Mock(provider="cosy", neural=neural)
+        async with aclosing(synthesize_ahead(speaker, line, True, character="whale")) as parts:
+            await anext(parts)
+            await asyncio.wait_for(waiting.wait(), 1)
+            self.assertEqual(started, speech_parts(line)[:2])
+        self.assertCountEqual(closed, started)
+
+    async def test_cosy_prefetch_preserves_order_and_role(self):
+        line = "先说一句完整的话，再来一段。" * 15
+        async def neural(text, character):
+            self.assertEqual(character, "dragon")
+            yield text.encode()
+            yield b"tail"
+
+        speaker = Mock(provider="cosy", neural=neural)
+        heard = []
+        async for audio in synthesize_ahead(speaker, line, True, character="dragon"):
+            heard.append(audio.first.decode())
+            self.assertEqual([b"tail"], [chunk async for chunk in audio.stream])
+        self.assertEqual(heard, speech_parts(line))
+
     def test_markdown_reading_copy(self):
         line = "## **测试通过**\n- 版本 `4.2.5`，见[变更说明](https://example.org/v(1)?key=private)。"
         self.assertEqual("测试通过\n版本 4.2.5，见变更说明。", spoken_text(line))
