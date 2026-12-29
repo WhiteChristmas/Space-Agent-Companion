@@ -35,7 +35,51 @@ export function portraitRig(doc,add){
     }
     doc.animations.push(anim)
   }
-  return {bone,bind,clip}
+  // The two pinned portraits have painted irises on the face surface.
+  // Transfer only head weight, leaving the jaw, hair and eyelids at rest.
+  function eyes(role,head,xyz,joints,weights){
+    const whale=role==="whale"
+    const centers=whale
+      ? [[-.0508,.8628,.0800],[-.0022,.8628,.0812]]
+      : [[-.0264,.8566,.0900],[.0228,.8566,.0898]]
+    const gaze=[],pitch=[]
+    for(const [side,[cx,cy,cz]] of centers.entries()){
+      const sign=side===0?-1:1
+      const eye=bone(side===0?"pupilL":"pupilR",head,cx,cy,cz-.018)
+      const base=nodes[bones[eye].node].translation
+      const slope=-sign*.28
+      const travel=whale?.0019:.0017
+      gaze.push([eye,"translation",(_,u)=>{
+        const dx=(2*u-1)*travel
+        return [base[0]+dx,base[1],base[2]+slope*dx]
+      }])
+      pitch.push([eye,"rotation",(_,u)=>rot((1-2*u)*(whale?3:2),0,0)])
+      for(let i=0;i<xyz.length/3;i++){
+        const dx=xyz[3*i]-cx,dy=xyz[3*i+1]-cy
+        if(Math.abs(dx)>.014||Math.abs(dy)>.01)continue
+        const dz=xyz[3*i+2]-cz-slope*dx
+        const w=irisWeight(whale,dx,dy,dz)
+        if(w<=0)continue
+        const k=4*i
+        if(joints[k]!==head||weights[k]<.99999)continue
+        joints[k+1]=eye
+        weights[k+1]=w
+        weights[k]=1-w
+      }
+    }
+    return ()=>{
+      clip("gazeLevel",1,gaze)
+      clip("gazePitch",1,pitch)
+    }
+  }
+  return {bone,bind,clip,eyes}
+}
+
+export function irisWeight(whale,dx,dy,dz){
+  const fade=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)}
+  const horizontal=fade((.013-Math.abs(dx))/.007)
+  const vertical=fade(((whale?.009:.0063)-Math.abs(dy))/(whale?.004:.003))
+  return horizontal*vertical*fade((.0035-Math.abs(dz))/.002)
 }
 
 const {sin,cos}=Math

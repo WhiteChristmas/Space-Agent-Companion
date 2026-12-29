@@ -635,6 +635,7 @@ private fun MascotModelViewport(
                     speechLevel = speechLevel,
                     blinkLevel = { eyeGaze.blink },
                     gazeX = { eyeGaze.gazeX },
+                    gazeY = { eyeGaze.gazeY },
                     fallback = onRigError,
                 )
             }

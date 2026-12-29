@@ -8,6 +8,18 @@ import org.junit.Test
 class StagePresenceTest {
     private val clips = PetMove.entries.map { it.name }.toSet() + "idle"
 
+    @Test fun seatedRestRequiresTheWhaleClipAndYieldsToQuietMode() {
+        fun sits(role: CompanionRole, style: IdleStyle, round: Int, available: Set<String>) =
+            role.restRoutine(style, Feeling.CALM, 0L, round, available).contains("sitCross" to 10000L)
+        val seated = clips + "sitCross"
+        for (role in CompanionRole.entries) {
+            assertEquals(role == CompanionRole.WHALE, sits(role, IdleStyle.NORMAL, 0, seated))
+            assertFalse(sits(role, IdleStyle.NORMAL, 1, seated))
+            assertFalse(sits(role, IdleStyle.QUIET, 0, seated))
+            assertFalse(sits(role, IdleStyle.NORMAL, 0, clips))
+        }
+    }
+
     @Test fun coarseViewpointTracksOnlyToTheSideAndRelaxesBehind() {
         val follower = UserHeadFollower()
         fun settle(side: String, enabled: Boolean = true): UserHeadPose {

@@ -42,11 +42,14 @@ for(const role of ["whale","dragon"]){
       if(Math.abs(x+(role==="whale" ? .026 : 0))<.06&&y>.806&&y<.899&&z>.055)face++
       assert.ok(Math.abs(Math.hypot(normals.readFloatLE(p),normals.readFloatLE(p+4),normals.readFloatLE(p+8))-1)<.005)
     }
-    assert.equal(names.length,role==="whale" ? 33 : 34)
-    if(role==="dragon"){
+    assert.equal(names.length,36)
+    {
       const skin=doc.skins[doc.nodes[0].skin]
       const bones=skin.joints.map(i=>doc.nodes[i].name)
-      assert.equal(bones.length,15)
+      assert.equal(bones.length,role==="whale"?20:17)
+      const pupils=["pupilL","pupilR"]
+      const head=doc.nodes[skin.joints[bones.indexOf("Head")]]
+      for(const name of pupils)assert.ok(head.children.includes(skin.joints[bones.indexOf(name)]))
       const joints=bytes(doc.accessors[attr.JOINTS_0].bufferView)
       const weights=bytes(doc.accessors[attr.WEIGHTS_0].bufferView)
       const mass=new Float64Array(bones.length)
@@ -56,6 +59,11 @@ for(const role of ["whale","dragon"]){
         for(let j=4*i;j<4*i+4;j++){
           const id=joints.readUInt16LE(j*2),w=weights.readFloatLE(j*4)
           assert.ok(id<bones.length&&w>=0&&w<=1)
+          if(w>0&&pupils.includes(bones[id])){
+            assert.equal(bones[joints.readUInt16LE(i*8)],"Head")
+            const y=xyz.readFloatLE(12*i+4)
+            assert.ok(y>.849 && y<.874)
+          }
           mass[id]+=w
           sum+=w
         }
@@ -68,18 +76,26 @@ for(const role of ["whale","dragon"]){
         }
         seams.set(key,i)
       }
-      bones.forEach((name,i)=>assert.ok(mass[i]>1,"unbound "+name))
+      bones.forEach((name,i)=>assert.ok(name==="LipWidth"||mass[i]>1,"unbound "+name))
       for(const anim of doc.animations){
         const jaw=anim.name==="jawLevel"
-        assert.equal(anim.channels.length,jaw?1:bones.length)
+        const gaze=["gazeLevel","gazePitch"].includes(anim.name)
+        if(gaze)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),pupils)
+        assert.equal(anim.channels.length,gaze?2:role==="dragon"?(jaw?1:15):jaw?5:anim.name==="sitCross"?19:11)
         for(const {target,sampler} of anim.channels){
-          if(jaw)assert.equal(doc.nodes[target.node].name,"Lip")
+          if(jaw)assert.ok((role==="whale"?["LipWidth","UpperLip","LowerLip","LeftCorner","RightCorner"]:["Lip"]).includes(doc.nodes[target.node].name))
+          if(gaze)assert.equal(target.path,anim.name==="gazeLevel"?"translation":"rotation")
           const out=doc.accessors[anim.samplers[sampler].output]
           const values=bytes(out.bufferView),width=target.path==="rotation"?4:3
           for(let j=0;j<width;j++){
             const first=values.readFloatLE(4*j),last=values.readFloatLE(4*((out.count-1)*width+j))
-            if(!jaw)assert.ok(Math.abs(first-last)<1e-5,anim.name+" discontinuity")
-            else if(j===1)assert.ok(last>first)
+            if(gaze){
+              const neutral=values.readFloatLE(4*(Math.floor(out.count/2)*width+j))
+              const bind=target.path==="rotation"?[0,0,0,1]:doc.nodes[target.node].translation
+              assert.ok(Math.abs(neutral-bind[j])<1e-6)
+              if(j===0)assert.ok(Math.abs(last-first)>.001)
+            }else if(!jaw)assert.ok(Math.abs(first-last)<1e-5,anim.name+" discontinuity")
+            else if(j===(doc.nodes[target.node].name==="LipWidth"?0:1))assert.ok(last>first)
           }
         }
       }

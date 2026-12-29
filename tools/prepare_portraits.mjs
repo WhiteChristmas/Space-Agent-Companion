@@ -17,6 +17,7 @@ const sources = {
 }
 await opt.ready
 for(const [name,[role,hash]] of Object.entries(sources)){
+  if(process.argv.includes("--whale")&&role!=="whale")continue
   const file=readFileSync("build/portraits/"+name+"-classic.glb")
   if(createHash("sha256").update(file).digest("hex")!==hash)throw Error("Unexpected input: "+name)
   const end=20+file.readUInt32LE(12)

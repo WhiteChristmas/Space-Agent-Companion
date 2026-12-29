@@ -14,6 +14,7 @@ internal data class GazeTarget(
 internal data class EyeGazeSample(
     val blink: Float = 0f,
     val gazeX: Float = 0f,
+    val gazeY: Float = 0f,
     val headYaw: Float = 0f,
     val headPitch: Float = 0f,
 )
@@ -40,6 +41,7 @@ internal class EyeGazeMotion {
     private var nextBlinkMs = NATURAL_BLINK_CADENCE_MS[0]
     private var pendingDoubleBlink = false
     private var gazeX = 0f
+    private var gazeY = 0f
     private var headYaw = 0f
     private var headPitch = 0f
 
@@ -62,6 +64,7 @@ internal class EyeGazeMotion {
             blinkPhaseMs = -1f
             pendingDoubleBlink = false
             gazeX = 0f
+            gazeY = 0f
             headYaw = 0f
             headPitch = 0f
             33f
@@ -83,6 +86,7 @@ internal class EyeGazeMotion {
         val gazeAlpha = 1f - exp(-dtMs / 65f)
         val headAlpha = 1f - exp(-dtMs / 160f)
         gazeX += (gazeGoal - gazeX) * gazeAlpha
+        gazeY += ((if (noGaze) 0f else ty) - gazeY) * gazeAlpha
         headYaw += (yawGoal - headYaw) * headAlpha
         headPitch += (pitchGoal - headPitch) * headAlpha
 
@@ -92,6 +96,7 @@ internal class EyeGazeMotion {
         return EyeGazeSample(
             blink = blink.coerceIn(0f, 1f),
             gazeX = gazeX.coerceIn(-1f, 1f),
+            gazeY = gazeY.coerceIn(-1f, 1f),
             headYaw = headYaw.coerceIn(-7f, 7f),
             headPitch = headPitch.coerceIn(-4f, 4f),
         )

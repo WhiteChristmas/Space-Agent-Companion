@@ -1,15 +1,33 @@
 import {portraitRig,profiles,rot} from "./portrait_rig.mjs"
+import {seatRig} from "./whale_seat.mjs"
 // Skeleton calibrated to the supplied front view. Coordinates are normalized by standing height.
 export function rigWhale(doc, xyz, indices, add){
-  const {bone,bind,clip}=portraitRig(doc,add)
+  const {bone,bind,clip,eyes}=portraitRig(doc,add)
   const root=bone("Root",null,-.026,.43,.04)
   const chest=bone("Chest",root,-.026,.55,.04)
   const head=bone("Head",chest,-.026,.78,.04)
   const tail=bone("Fluke",root,.05,.39,-.13)
   const left=bone("LeftSleeve",chest,-.11,.715,.05)
   const right=bone("RightSleeve",chest,.056,.715,.05)
-  const jaw=bone("Lip",head,-.027,.831,.09)
+  // The mouth is painted into a continuous surface. Scale around the lip seam
+  // so that closing does not move the chin or pull the corners apart.
+  const width=bone("LipWidth",head,-.027,.831,.096)
+  const lips=["UpperLip","LowerLip","LeftCorner","RightCorner"].map(
+    name=>bone(name,width,-.027,.831,.096))
+  // Narrow at a small opening, broaden near full voice. This is an
+  // amplitude-driven approximation, not phoneme detection.
+  const lipTracks=amount=>[
+    [width,"scale",(t,u)=>{
+      const a=amount(t,u)
+      return [1-.18*Math.sin(Math.PI*a)+.1*a,1,1]
+    }],
+    ...lips.map((id,i)=>[id,"scale",(t,u)=>{
+      const open=amount(t,u)
+      return [1,[.18,.13,.19,.19][i]+open*[.79,1.09,.68,.68][i],1]
+    }])
+  ]
   const ahoge=bone("Ahoge",head,-.035,.955,.085)
+  const seat=seatRig(xyz,indices,bone,root)
   const count=xyz.length/3,joints=new Uint16Array(count*4),weights=new Float32Array(count*4)
   const ramp=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3-2*t)}
   // Follow connected surfaces below the elbow. Spatial thresholds alone pull
@@ -39,20 +57,28 @@ export function rigWhale(doc, xyz, indices, add){
     const blend=ramp(.565,.617,y)
     const arm=blend*upper+(1-blend)*Number(sleeves.has(find(i)))
     const neck=ramp(.753,.807,y)
-    const lip=ramp(.023,.011,u)*ramp(.018,.006,Math.abs(y-.831))*ramp(.064,.086,z)
+    const dx=x+.027
+    const lip=ramp(.024,.011,Math.abs(dx))*ramp(.016,.007,Math.abs(y-.831))*ramp(.072,.086,z)
     const torso=ramp(.34,.57,y)
+    if(seat.skin(i,joints,weights,arm,fluke))continue
     if(fluke>0){
       joints.set([tail,chest,root,0],4*i)
       weights.set([fluke,(1-fluke)*torso,(1-fluke)*(1-torso),0],4*i)
+    }else if(lip>0){
+      const corner=ramp(.004,.011,Math.abs(dx))
+      const upper=ramp(.829,.833,y)
+      joints.set([head,lips[0],lips[1],lips[dx<0?2:3]],4*i)
+      weights.set([1-lip,lip*(1-corner)*upper,lip*(1-corner)*(1-upper),lip*corner],4*i)
     }else if(neck>0){
       const ahogeW=ramp(.952,.972,y)
-      joints.set([head,chest,jaw,ahoge],4*i)
-      weights.set([neck*(1-lip)*(1-ahogeW),1-neck,neck*lip*(1-ahogeW),neck*ahogeW],4*i)
+      joints.set([head,chest,0,ahoge],4*i)
+      weights.set([neck*(1-ahogeW),1-neck,0,neck*ahogeW],4*i)
     }else{
       joints.set([x<-.026?left:right,chest,root,0],4*i)
       weights.set([arm,(1-arm)*torso,(1-arm)*(1-torso),0],4*i)
     }
   }
+  const gaze=eyes("whale",head,xyz,joints,weights)
   bind(joints,weights)
   const {sin,cos}=Math
   for(const [name,duration,pitch,turn,tilt,swing,lift,tailMul=1,ahogeAmp=6,asymmetric=true] of profiles){
@@ -80,8 +106,21 @@ export function rigWhale(doc, xyz, indices, add){
         perk?ahogeAmp*sin(2*t):ahogeAmp*.7*sin(t),
         ahogeAmp*.35*sin(t),
         ahogeAmp*0.9*sin(perk?2*t:t))],
-      [jaw,"scale",t=>[1,["talk","chat","explain","gaga"].includes(name)?.67+.33*cos(6*t):1,1]]
+      ...lipTracks(t=>{
+        if(["talk","chat","explain","gaga"].includes(name))return .1+.8*beat(6*t)
+        if(["laugh","cheer","surprise","wave"].includes(name))return .12+.78*beat(t)
+        return .04+.04*beat(t)
+      })
     ])
   }
-  clip("jawLevel",1,[[jaw,"scale",(_,u)=>[1,.28+.94*u,1]]])
+  clip("sitCross",10,[
+    ...seat.tracks(),
+    [chest,"rotation",(t,u)=>rot(3*ramp(0,.24,Math.min(u,1-u)),0,1.4*sin(2*t))],
+    [head,"rotation",t=>rot(2*sin(3*t),6*sin(2*t),3*sin(t))],
+    ...[left,right].map((id,i)=>[id,"rotation",(_,u)=>rot(-47*ramp(0,.12,Math.min(u,1-u)),0,(i?1:-1)*7*ramp(0,.12,Math.min(u,1-u)))]),
+    [ahoge,"rotation",t=>rot(0,0,5*sin(4*t))],
+    ...lipTracks(()=>.05)
+  ])
+  clip("jawLevel",1,lipTracks((_,u)=>u))
+  gaze()
 }

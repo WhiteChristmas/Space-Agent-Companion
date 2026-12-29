@@ -52,7 +52,9 @@ export function Avatar({pet,modelFile,onPortrait}) {
     key.position.set(3,5,5); scene.add(key)
     const rim=new THREE.DirectionalLight(0xe1ddff,2)
     rim.position.set(-4,3,-3);scene.add(rim)
-    let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0
+    let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0,eyeX=0,eyeY=0
+    let head,horizontal,vertical
+    const headBase=new THREE.Quaternion(),turn=new THREE.Quaternion(),angles=new THREE.Euler()
     function fit(){
       const width=el.clientWidth,height=el.clientHeight
       if(!width||!height)return
@@ -73,14 +75,24 @@ export function Avatar({pet,modelFile,onPortrait}) {
       frame=requestAnimationFrame(draw)
       if(!model || document.hidden || t-last<32)return
       const dt=Math.min(0.08,(t-last)/1000)
+      if(head)head.quaternion.copy(headBase)
+      const focus=["sleep","bow","peek","shake","shy"].includes(active?.getClip().name)?{x:0,y:0}:gaze.current
+      const fast=1-Math.exp(-dt/.065)
+      eyeX+=(focus.x-eyeX)*fast
+      eyeY+=(focus.y-eyeY)*fast
+      if(horizontal)horizontal.time=(1+eyeX)*.5
+      if(vertical)vertical.time=(1+eyeY)*.5
       mixer.update(dt);last=t
       const alpha=1-Math.exp(-dt/0.16)
-      curX+=(gaze.current.x-curX)*alpha
-      curY+=(gaze.current.y-curY)*alpha
-      model.rotation.y=model.userData.baseYaw+curX*0.16
-      model.rotation.x=-curY*0.08
+      curX+=(focus.x-curX)*alpha
+      curY+=(focus.y-curY)*alpha
+      if(head){
+        headBase.copy(head.quaternion)
+        head.quaternion.multiply(turn.setFromEuler(angles.set(-curY*.08,curX*.16,0)))
+      }
       renderer.render(scene,camera)
     }
+    let seatTimer
     new GLTFLoader().load(modelFile,g=>{
       if(closed)return
       model=g.scene
@@ -109,7 +121,28 @@ export function Avatar({pet,modelFile,onPortrait}) {
       fit()
       if(stationary)return
       mixer=new THREE.AnimationMixer(model)
+      model.traverse(o=>{if(o.isBone&&o.name.toLowerCase()==="head")head=o})
+      if(head)headBase.copy(head.quaternion)
+      function gazeLayer(name){
+        const clip=g.animations.find(a=>a.name===name)
+        if(!clip)return
+        const layer=mixer.clipAction(clip)
+        layer.time=.5
+        layer.paused=true
+        return layer.play()
+      }
+      horizontal=gazeLayer("gazeLevel")
+      vertical=gazeLayer("gazePitch")
+      const canSit=g.animations.some(a=>a.name==="sitCross")
+      let hasSat=false
       act.current=(name,once=false)=>{
+        clearTimeout(seatTimer)
+        if(canSit&&name==="idle"&&!once){
+          seatTimer=setTimeout(()=>{
+            hasSat=true
+            act.current?.("sitCross",true)
+          },hasSat?35000:2200)
+        }
         const clip=g.animations.find(a=>a.name===name)||g.animations[0]
         const next=mixer.clipAction(clip)
         if(active && active!==next)active.fadeOut(0.18)
@@ -122,12 +155,19 @@ export function Avatar({pet,modelFile,onPortrait}) {
       draw(0)
     },undefined,()=>setError(true))
     return ()=>{
+      clearTimeout(seatTimer)
       closed=true;resize.disconnect();cancelAnimationFrame(frame);act.current=null
       scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();o.skeleton?.dispose()}})
       renderer.dispose();renderer.domElement.remove()
     }
   },[modelFile])
-  useEffect(()=>{latest.current=pet;act.current?.(pet.action||moods[pet.state]||"idle",!!pet.action)},[pet])
+  useEffect(()=>{
+    const previous=latest.current
+    latest.current=pet
+    // Repeated explicit actions replay. Idle status refreshes leave the seat timer alone.
+    if(pet.action||previous.action||pet.state!==previous.state)
+      act.current?.(pet.action||moods[pet.state]||"idle",!!pet.action)
+  },[pet])
 
   function onPointerMove(e){
     const rect=e.currentTarget.getBoundingClientRect()

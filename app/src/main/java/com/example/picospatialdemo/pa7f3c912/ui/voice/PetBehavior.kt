@@ -110,6 +110,9 @@ internal fun CompanionRole.restRoutine(
         return idleCycle(style, feeling, elapsedMs).filter { it.first in clips }.ifEmpty { quiet }
     }
     val lively = style == IdleStyle.PLAYFUL || feeling == Feeling.DELIGHTED || feeling == Feeling.RELIEVED
+    if (this == CompanionRole.WHALE && "sitCross" in clips && round % 4 == 0) {
+        return listOf("idle" to 2200L, "sitCross" to 10000L)
+    }
     val moves = habits.getValue(this).filter { it.name in clips }
     if (moves.isEmpty()) return quiet
     val count = if (lively && moves.size > 1) 2 else 1

@@ -39,7 +39,7 @@ internal fun Entity.asRigPlayer(): RigPlayer = object : RigPlayer {
 }
 
 internal const val RIG = "naiwa-animated.glb"
-internal val CONTROL_CLIPS = setOf("jawLevel", "blinkLevel", "gazeLevel", "decor")
+internal val CONTROL_CLIPS = setOf("jawLevel", "blinkLevel", "gazeLevel", "gazePitch", "decor")
 
 internal fun stateClip(act: Act, clips: Set<String>): String =
     act.name.lowercase().takeIf { it in clips } ?: "idle"
@@ -59,7 +59,7 @@ internal fun attentionCycle(act: Act, clips: Set<String>): List<Pair<String, Lon
 internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any, role: CompanionRole, act: Act, action: String?, step: Long, style: IdleStyle,
                      onPlaying: (String?) -> Unit, feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
                      blinkLevel: () -> Float = { 0f }, gazeX: () -> Float = { 0f },
-                     fallback: () -> Unit) {
+                     gazeY: () -> Float = { 0f }, fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
     val currentFeeling = rememberUpdatedState(feeling)
     val report = rememberUpdatedState(onPlaying)
@@ -200,28 +200,43 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
         }
     }
 
-    // Layered horizontal gaze (blendLayer 3) for rigs that export gazeLevel.
-    if (!suppressGaze(act, action ?: bodyClip)) MotionEffect(display, modelKey) {
+    if (!suppressGaze(act, action ?: bodyClip)) {
+        GazeLayer(display, player, modelKey, "gazeLevel", 3, gazeX)
+        // Portraits use the spare eyelid layer for vertical gaze.
+        GazeLayer(display, player, modelKey, "gazePitch", 2, gazeY)
+    }
+}
+
+@Composable
+private fun GazeLayer(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any,
+                      clipName: String, slot: Int, position: () -> Float) {
+    val current = rememberUpdatedState(position)
+    MotionEffect(display, modelKey, clipName) {
         try {
-            val gazeClip = player.getAnimationResources().firstOrNull { it.getName() == "gazeLevel" }
-                ?: return@MotionEffect
-            val layer = player.playAnimation(gazeClip, AnimationPlayConfig(
-                transitionDuration = 0f, blendLayer = 3, blendWeight = 1f,
+            val resources = player.getAnimationResources()
+            if (slot == 2 && resources.any { it.getName() == "blinkLevel" }) return@MotionEffect
+            val clip = resources.firstOrNull { it.getName() == clipName } ?: return@MotionEffect
+            val layer = player.playAnimation(clip, AnimationPlayConfig(
+                transitionDuration = 0f, blendLayer = slot, blendWeight = 1f,
             )) ?: return@MotionEffect
             try {
                 layer.pause()
+                layer.setTime(.5f)
+                var last = .5f
                 var started = false
                 while (true) {
                     withFrameNanos { }
-                    val t = ((gazeX().coerceIn(-1f, 1f) + 1f) * 0.5f)
+                    val t = (current.value().coerceIn(-1f, 1f) + 1f) * .5f
+                    if (t == last) continue
                     layer.setTime(t)
-                    if (BuildConfig.DEBUG && !started && kotlin.math.abs(t - 0.5f) > 0.05f) {
+                    last = t
+                    if (BuildConfig.DEBUG && !started && kotlin.math.abs(t - .5f) > .05f) {
                         started = true
-                        Log.i("NaiwaRig", "Gaze layer active")
+                        Log.i("NaiwaRig", "Gaze layer active: $clipName")
                     }
                 }
             } finally {
-                runCatching { layer.setTime(0.5f) }
+                runCatching { layer.setTime(.5f) }
                 layer.close()
             }
         } catch (cancel: CancellationException) {

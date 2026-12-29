@@ -65,7 +65,7 @@ function soften(xyz,indices,fields){
 }
 
 export function rigDragon(doc,xyz,indices,add){
-  const {bone,bind,clip}=portraitRig(doc,add)
+  const {bone,bind,clip,eyes}=portraitRig(doc,add)
   const root=bone("Root",null,0,.44,0)
   const chest=bone("Chest",root,0,.56,.025)
   const head=bone("Head",chest,0,.79,.04)
@@ -128,6 +128,7 @@ export function rigDragon(doc,xyz,indices,add){
     const sum=top.reduce((acc,p)=>acc+p[1],0)
     top.forEach(([id,w],j)=>{joints[i*4+j]=id;weights[i*4+j]=w/sum})
   }
+  const gaze=eyes("dragon",head,xyz,joints,weights)
   bind(joints,weights)
   for(const [name,seconds,pitch,yaw,roll,swing,lift,activity,,oneSide] of [
     ...profiles,["fly",3,-5,6,2,9,11,1.4,0,false]
@@ -161,4 +162,5 @@ export function rigDragon(doc,xyz,indices,add){
     clip(name,seconds,tracks)
   }
   clip("jawLevel",1,[[jaw,"scale",(_,level)=>[1,.88+.67*level,1]]])
+  gaze()
 }
