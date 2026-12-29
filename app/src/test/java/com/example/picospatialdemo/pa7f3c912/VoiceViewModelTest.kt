@@ -539,6 +539,15 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun followUserGazeDefaultsOnAndToggles() {
+        assertTrue(viewModel.uiState.value.followUserGaze)
+        viewModel.onEvent(Event.FollowUserGaze(false))
+        assertFalse(viewModel.uiState.value.followUserGaze)
+        viewModel.onEvent(Event.FollowUserGaze(true))
+        assertTrue(viewModel.uiState.value.followUserGaze)
+    }
+
+    @Test
     fun feelingFromSpeechRecognizesWhalePrefixesAndTeasing() {
         assertEquals(Feeling.BASHFUL, Feeling.fromSpeech("大肥鱼，你真棒"))
         assertEquals(Feeling.CARING, Feeling.fromSpeech("大肥鱼，今天好累"))

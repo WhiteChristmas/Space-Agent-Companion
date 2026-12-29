@@ -12,12 +12,27 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.withFrameNanos
+import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.animation.AnimationPlayConfig
+import com.pico.spatial.core.ecs.animation.AnimationPlaybackController
 import com.pico.spatial.core.ecs.animation.AnimationTransitionMode
-import com.pico.spatial.ui.foundation.content.LoadedModel
+import com.pico.spatial.core.ecs.resource.AnimationResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+
+internal interface RigPlayer {
+    fun getAnimationResources(): List<AnimationResource>
+    fun playAnimation(clip: AnimationResource, config: AnimationPlayConfig): AnimationPlaybackController?
+}
+
+internal fun Entity.asRigPlayer(): RigPlayer = object : RigPlayer {
+    override fun getAnimationResources(): List<AnimationResource> =
+        this@asRigPlayer.getAnimationResources().toList()
+
+    override fun playAnimation(clip: AnimationResource, config: AnimationPlayConfig): AnimationPlaybackController =
+        this@asRigPlayer.playAnimation(clip, config)
+}
 
 internal const val RIG = "naiwa-animated.glb"
 internal val CONTROL_CLIPS = setOf("jawLevel", "blinkLevel", "gazeLevel", "decor")
@@ -26,19 +41,18 @@ internal fun stateClip(act: Act, clips: Set<String>): String =
     act.name.lowercase().takeIf { it in clips } ?: "idle"
 
 @Composable
-internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, action: String?, step: Long, style: IdleStyle,
+internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any, act: Act, action: String?, step: Long, style: IdleStyle,
                      feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
                      blinkLevel: () -> Float = { 0f }, gazeX: () -> Float = { 0f },
                      fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
     val currentFeeling = rememberUpdatedState(feeling)
-    val lastReaction = remember(model) { longArrayOf(-1L) }
+    val lastReaction = remember(modelKey) { longArrayOf(-1L) }
     val pending = reactionId.takeIf { idle != null }
     // A display wake restarts the controller, not the spoken turn's greeting.
-    val introPlayed = remember(model, act, action, step, pending) { booleanArrayOf(false) }
-    MotionEffect(display, model, act, action, step, idle, pending) {
+    val introPlayed = remember(modelKey, act, action, step, pending) { booleanArrayOf(false) }
+    MotionEffect(display, modelKey, act, action, step, idle, pending) {
         try {
-            val player = checkNotNull(model.animationPlayer)
             val clips = player.getAnimationResources().associateBy { it.getName() }
             check("idle" in clips) { "Missing idle clip: ${clips.keys}" }
             val config = AnimationPlayConfig(
@@ -93,9 +107,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
     }
 
     // Keep authored speech on older rigs and players without layered animation.
-    if (act == Act.TALK) MotionEffect(display, model) {
+    if (act == Act.TALK) MotionEffect(display, modelKey) {
         try {
-            val player = model.animationPlayer ?: return@MotionEffect
             val jaw = player.getAnimationResources().firstOrNull { it.getName() == "jawLevel" }
                 ?: return@MotionEffect
             val layer = player.playAnimation(jaw, AnimationPlayConfig(
@@ -131,9 +144,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
     }
 
     // Layered blink (blendLayer 2) for rigs that export blinkLevel.
-    if (!suppressBlink(act, action)) MotionEffect(display, model) {
+    if (!suppressBlink(act, action)) MotionEffect(display, modelKey) {
         try {
-            val player = model.animationPlayer ?: return@MotionEffect
             val blinkClip = player.getAnimationResources().firstOrNull { it.getName() == "blinkLevel" }
                 ?: return@MotionEffect
             val layer = player.playAnimation(blinkClip, AnimationPlayConfig(
@@ -163,9 +175,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, model: LoadedModel, act: Act, 
     }
 
     // Layered horizontal gaze (blendLayer 3) for rigs that export gazeLevel.
-    if (!suppressGaze(act, action)) MotionEffect(display, model) {
+    if (!suppressGaze(act, action)) MotionEffect(display, modelKey) {
         try {
-            val player = model.animationPlayer ?: return@MotionEffect
             val gazeClip = player.getAnimationResources().firstOrNull { it.getName() == "gazeLevel" }
                 ?: return@MotionEffect
             val layer = player.playAnimation(gazeClip, AnimationPlayConfig(

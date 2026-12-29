@@ -130,6 +130,7 @@ class VoiceViewModel(
                 if (!event.enabled && _uiState.value.preview?.isBreak == true) stopMoves()
                 _uiState.update { it.copy(breakReminders = event.enabled) }
             }
+            is Event.FollowUserGaze -> _uiState.update { it.copy(followUserGaze = event.enabled) }
             Event.RestOpportunity -> {
                 val state = _uiState.value
                 if (state.localAgent && state.phase == ConnectionPhase.CONNECTED && !state.isMuted &&

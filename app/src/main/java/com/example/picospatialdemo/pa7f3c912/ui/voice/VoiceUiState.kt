@@ -35,6 +35,7 @@ data class VoiceUiState(
     val feeling: Feeling = Feeling.CALM,
     val reactionId: Long = 0,
     val breakReminders: Boolean = false,
+    val followUserGaze: Boolean = true,
     val idleStyle: IdleStyle = IdleStyle.NORMAL,
     val actionSerial: Long = 0,
     val preview: Preview? = null,
@@ -100,6 +101,7 @@ sealed interface Event {
     data class ChangeRole(val role: CompanionRole) : Event
     data class ChangeOutfit(val outfit: Outfit) : Event
     data class BreakReminders(val enabled: Boolean) : Event
+    data class FollowUserGaze(val enabled: Boolean) : Event
     data object BreakDue : Event
     data object RestOpportunity : Event
     data class ChangeIdleStyle(val style: IdleStyle) : Event

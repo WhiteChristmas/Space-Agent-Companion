@@ -36,9 +36,11 @@ internal fun MotionPanel(state: VoiceUiState, send: (Event) -> Unit, modifier: M
         }
         Text(description, style = PicoTheme.typography.bodySmall,
             color = colors.labelSecondary)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("拖动调整位置 · 双击回中 · 长按抱抱", style = PicoTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f), color = colors.labelSecondary)
+            ToggleButton(checked = state.followUserGaze, size = ToggleButtonDefaults.Small,
+                onCheckedChange = { send(Event.FollowUserGaze(it)) }) { Text("眼神头部跟随") }
             ToggleButton(checked = state.breakReminders, size = ToggleButtonDefaults.Small,
                 onCheckedChange = { send(Event.BreakReminders(it)) }) { Text("25 分钟休息提醒") }
         }

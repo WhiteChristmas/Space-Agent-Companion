@@ -50,18 +50,31 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.foundation.content.Model
-import com.pico.spatial.ui.foundation.content.ModelLoadingState
-import com.pico.spatial.ui.foundation.content.Resizability
-import com.pico.spatial.ui.foundation.content.Source
-import com.pico.spatial.ui.foundation.content.SpatialModelView
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.LookAtComponent
+import com.pico.spatial.core.ecs.LookAtForwardDirection
+import com.pico.spatial.core.ecs.SkeletonPoseComponent
+import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.ecs.event.AnimationEvents
+import com.pico.spatial.core.lifecycle.Cancellable
+import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.effect3d.rotate3D
 import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
 import com.pico.spatial.ui.foundation.layout.depth
 import com.pico.spatial.ui.foundation.layout.offset
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.platform.LengthUnit
+import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.Material
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 internal fun availableGestures(clips: Set<String>): Set<String> =
     if ("idle" in clips) PetMove.entries.map { it.name }.filterTo(mutableSetOf()) { it in clips }
@@ -268,6 +281,22 @@ private fun MascotSubtitleArea(
     }
 }
 
+private class LoadedEntityRig(
+    val containerEntity: Entity,
+    val viewerProbe: Entity,
+    val lookAtPivot: Entity,
+    val holderEntity: Entity,
+    val modelEntity: Entity,
+    val animTarget: Entity?,
+    val skinnedMesh: Entity?,
+    val skeletonPose: SkeletonPoseComponent?,
+    val headJoint: String?,
+    val rigPlayer: RigPlayer?,
+    val clips: Set<String>,
+) {
+    var postUpdateSub: Cancellable? = null
+}
+
 @Composable
 private fun MascotModelViewport(
     state: VoiceUiState,
@@ -284,28 +313,52 @@ private fun MascotModelViewport(
     val isPortrait = avatar.endsWith("-portrait.glb")
     var portraitAnimated by remember(avatar) { mutableStateOf(false) }
     val isRig = portraitAnimated || avatar.startsWith("naiwa-animated") || avatar in setOf("whale.glb", "dragon.glb")
+    val baseYaw = when {
+        isPortrait -> 0f
+        isRig -> 22.58f
+        avatar == "naiwa-refined.glb" -> 73f
+        else -> 50f
+    }
+    val boxDp = if (isPortrait) 412.dp else 320.dp
+    val depthDp = if (isPortrait) 300.dp else 240.dp
+    val converter = LocalPhysicalLengthConverter.current
+    val boxWidthMeters = remember(converter, boxDp) { converter.dpToLength(boxDp, LengthUnit.Meters) }
+    val boxDepthMeters = remember(converter, depthDp) { converter.dpToLength(depthDp, LengthUnit.Meters) }
+
     val act = petAct(state.mood, state.liveSubtitle, clip)
     val activeAction = state.preview?.move?.name ?: state.action
     val display = rememberMotionDisplay()
     var pose by remember(avatar) { mutableStateOf(Pose()) }
     var pointerGaze by remember(avatar) { mutableStateOf(GazeTarget()) }
+    var userGazeTarget by remember(avatar) { mutableStateOf(GazeTarget()) }
     var eyeGaze by remember(avatar) { mutableStateOf(EyeGazeSample()) }
+    var loadedRig by remember(avatar) { mutableStateOf<LoadedEntityRig?>(null) }
+    var loadError by remember(avatar) { mutableStateOf<String?>(null) }
+    var loading by remember(avatar) { mutableStateOf(true) }
+
     val currentAct = rememberUpdatedState(act)
     val currentAction = rememberUpdatedState(activeAction)
     val currentStyle = rememberUpdatedState(state.idleStyle)
     val currentViewpoint = rememberUpdatedState(state.viewpoint)
     val currentPointer = rememberUpdatedState(pointerGaze)
+    val currentUserGaze = rememberUpdatedState(userGazeTarget)
+    val currentFollow = rememberUpdatedState(state.followUserGaze)
+    val currentEyeGaze = rememberUpdatedState(eyeGaze)
+
     MotionEffect(display, avatar) {
         val motion = EyeGazeMotion()
         while (true) {
             val now = withFrameNanos { it }
+            val pointer = currentPointer.value
+            val userGaze = currentUserGaze.value
+            val effectiveTarget = if (pointer.active) pointer else userGaze
             val next = motion.sample(
                 nowNs = now,
                 act = currentAct.value,
                 action = currentAction.value,
                 style = currentStyle.value,
                 viewpoint = currentViewpoint.value,
-                pointer = currentPointer.value,
+                pointer = effectiveTarget,
             ) ?: continue
             eyeGaze = next
         }
@@ -325,6 +378,83 @@ private fun MascotModelViewport(
         }
     }
 
+    // Per-frame viewer head/eye tracking in PostSystemUpdate (after built-in skeletal animation).
+    val activeRig = loadedRig
+    if (activeRig != null) {
+        MotionEffect(display, activeRig) {
+            val scene = activeRig.skinnedMesh?.scene ?: activeRig.containerEntity.scene ?: return@MotionEffect
+            val follower = UserHeadFollower()
+            var loggedProbe = false
+            var loggedFallback = false
+            var lookAtEnabled = false
+            val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
+                val probeQuat = activeRig.viewerProbe.components[TransformComponent::class.java]?.quaternion
+                    ?: Quat.identity()
+                val suppressed = suppressGaze(currentAct.value, currentAction.value)
+                val userPose = follower.step(
+                    dtSec = event.deltaTime,
+                    qx = probeQuat.x,
+                    qy = probeQuat.y,
+                    qz = probeQuat.z,
+                    qw = probeQuat.w,
+                    enabled = currentFollow.value,
+                    suppressed = suppressed,
+                    fallbackYawDeg = currentEyeGaze.value.headYaw,
+                    fallbackPitchDeg = currentEyeGaze.value.headPitch,
+                )
+                userGazeTarget = userPose.gazeTarget
+                if (com.example.picospatialdemo.pa7f3c912.BuildConfig.DEBUG) {
+                    if (!loggedProbe && userPose.probeActive) {
+                        loggedProbe = true
+                        android.util.Log.i("NaiwaRig", "Viewer probe active (headJoint=${activeRig.headJoint})")
+                    } else if (!loggedFallback && userPose.useEntityLookAtFallback) {
+                        loggedFallback = true
+                        android.util.Log.i("NaiwaRig", "Viewer fallback LookAt active (headJoint=${activeRig.headJoint})")
+                    }
+                }
+                val wantFallbackLookAt = userPose.useEntityLookAtFallback && currentFollow.value && !suppressed
+                if (wantFallbackLookAt != lookAtEnabled) {
+                    lookAtEnabled = wantFallbackLookAt
+                    val comp = activeRig.lookAtPivot.components[LookAtComponent::class.java]
+                    if (wantFallbackLookAt) {
+                        comp?.setViewerAsTarget()
+                    } else {
+                        comp?.clearTarget()
+                        activeRig.lookAtPivot.components[TransformComponent::class.java]?.setQuaternion(Quat.identity())
+                    }
+                }
+                val skelPose = activeRig.skeletonPose
+                val joint = activeRig.headJoint
+                if (skelPose != null && joint != null &&
+                    (abs(userPose.neckYawDeg) > 0.05f || abs(userPose.neckPitchDeg) > 0.05f)
+                ) {
+                    val current = skelPose.getJointTransform(joint)
+                    if (current != null) {
+                        val delta = EulerAngles(
+                            pitch = userPose.neckPitchDeg,
+                            yaw = userPose.neckYawDeg,
+                            roll = 0f,
+                        ).toQuat()
+                        skelPose.setJointRotation(joint, current.quaternion * delta)
+                    }
+                }
+            }
+            activeRig.postUpdateSub = subscription
+            try {
+                awaitCancellation()
+            } finally {
+                subscription.cancel()
+                if (activeRig.postUpdateSub === subscription) {
+                    activeRig.postUpdateSub = null
+                }
+            }
+        }
+    }
+
+    val hasHeadJoint = activeRig?.headJoint != null
+    val viewPitch = if (hasHeadJoint) pose.pitch else pose.pitch + eyeGaze.headPitch
+    val viewYaw = if (hasHeadJoint) baseYaw + pose.yaw else baseYaw + pose.yaw + eyeGaze.headYaw
+
     Box(
         modifier = modifier.stageInteraction(
             label = if (state.preview == null) "${state.characterName}表演" else "停止表演",
@@ -338,74 +468,182 @@ private fun MascotModelViewport(
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.runtime.key(avatar) {
-            SpatialModelView(
+            var alive by remember { mutableStateOf(true) }
+            DisposableEffect(avatar) {
+                onDispose {
+                    alive = false
+                    val rig = loadedRig
+                    loadedRig = null
+                    if (rig != null) {
+                        rig.postUpdateSub?.cancel()
+                        rig.postUpdateSub = null
+                        if (rig.skeletonPose != null) {
+                            runCatching { rig.skinnedMesh?.components?.remove(SkeletonPoseComponent::class.java) }
+                        }
+                        runCatching { rig.containerEntity.destroy(recursively = true) }
+                        runCatching { rig.viewerProbe.destroy(recursively = true) }
+                    }
+                }
+            }
+
+            SpatialView(
                 modifier = Modifier
                     .rotate3D(pose.roll, RotationAxis3D(0f, 0f, 1f))
-                    .rotate3D(pose.pitch + eyeGaze.headPitch, RotationAxis3D(1f, 0f, 0f))
-                    .rotate3D((when {
-                        isPortrait -> 0f
-                        isRig -> 22.58f
-                        avatar == "naiwa-refined.glb" -> 73f
-                        else -> 50f
-                    }) + pose.yaw + eyeGaze.headYaw, RotationAxis3D(0f, 1f, 0f))
-                    // Tall portraits need more angular size than the compact mascot.
-                    // Keep breathing room for the animated fringe and the foot dock.
-                    .size(if (isPortrait) 412.dp else 320.dp)
-                    .depth(if (isPortrait) 300.dp else 240.dp)
+                    .rotate3D(viewPitch, RotationAxis3D(1f, 0f, 0f))
+                    .rotate3D(viewYaw, RotationAxis3D(0f, 1f, 0f))
+                    .size(boxDp)
+                    .depth(depthDp)
                     .graphicsLayer {
                         translationX = pose.side.dp.toPx()
                         translationY = -pose.lift.dp.toPx()
                         scaleX = pose.scale
                         scaleY = pose.scale
                     },
-                source = Source.assets(avatar),
-                resizability = Resizability.FitInside,
-            ) { modelState ->
-                when (modelState) {
-                    is ModelLoadingState.Loading -> {
-                        LaunchedEffect(Unit) { onMotion(emptySet()) }
-                        CircularProgressIndicator()
-                    }
-                    is ModelLoadingState.Error -> if (isRig || isPortrait) {
-                        LaunchedEffect(Unit) {
-                            android.util.Log.w("NaiwaRig", "Load failed: ${modelState.reason}")
-                            onRigError()
+                initial = { content, _ ->
+                    loading = true
+                    loadError = null
+                    onMotion(emptySet())
+                    var adopted = false
+                    var model: Entity? = null
+                    val container = Entity()
+                    val probe = Entity()
+                    val pivot = Entity()
+                    val holder = Entity()
+                    try {
+                        withContext(Dispatchers.IO) {
+                            model = Entity.load("asset://$avatar")
                         }
-                    } else Text(
-                        text = "模型加载失败 ${modelState.reason}",
-                        style = PicoTheme.typography.bodySmall,
-                        color = PicoTheme.colorScheme.error,
-                    )
+                        if (!alive) return@SpatialView
+                        val loadedModel = checkNotNull(model)
+                        probe.components.set(TransformComponent())
+                        probe.components.set(LookAtComponent().apply {
+                            alignLocalUpToWorldUp = true
+                            lookAtForwardDirection = LookAtForwardDirection.POSITIVE_Z
+                        })
+                        content.addEntity(probe)
+                        // setViewerAsTarget() requires the component to be attached to a live Entity.
+                        probe.components[LookAtComponent::class.java]?.setViewerAsTarget()
 
-                    is ModelLoadingState.Success -> {
-                        Model(model = modelState.model)
-                        LaunchedEffect(modelState.model) {
-                            if (isPortrait) android.util.Log.i("PortraitPreview", "Loaded $avatar")
-                            val clips = if (isRig || isPortrait) runCatching {
-                                modelState.model.animationPlayer?.getAnimationResources()
-                                    ?.map { it.getName() }?.toSet().orEmpty()
-                            }.getOrDefault(emptySet()) else emptySet()
-                            portraitAnimated = isPortrait && "idle" in clips
-                            onMotion(availableGestures(clips))
+                        container.components.set(TransformComponent())
+                        pivot.components.set(TransformComponent())
+                        pivot.components.set(LookAtComponent().apply {
+                            alignLocalUpToWorldUp = true
+                            lookAtForwardDirection = LookAtForwardDirection.POSITIVE_Z
+                        })
+                        holder.components.set(TransformComponent())
+                        holder.addChild(loadedModel)
+                        pivot.addChild(holder)
+                        container.addChild(pivot)
+                        content.addEntity(container)
+
+                        // Fit model inside the volumetric box (mirrors Resizability.FitInside).
+                        val bounds = loadedModel.getVisualBounds(loadedModel, recursive = true, enabledOnly = false)
+                        val size = bounds.size
+                        if (size.x > 1e-4f && size.y > 1e-4f) {
+                            val maxDim = maxOf(size.x, size.y)
+                            val scaleZ = if (size.z > 1e-4f) boxDepthMeters / size.z else Float.MAX_VALUE
+                            val fitScale = minOf(boxWidthMeters / maxDim, scaleZ)
+                            if (fitScale.isFinite() && fitScale > 0f) {
+                                loadedModel.components[TransformComponent::class.java]?.apply {
+                                    setScaleVector(Vector3(fitScale, fitScale, fitScale))
+                                    setPosition(
+                                        Vector3(
+                                            -bounds.center.x * fitScale,
+                                            -bounds.center.y * fitScale,
+                                            -bounds.center.z * fitScale,
+                                        )
+                                    )
+                                }
+                            }
                         }
-                        if (isRig) {
-                            PlayPet(
-                                display = display,
-                                model = modelState.model,
-                                act = act,
-                                action = activeAction,
-                                step = state.preview?.serial ?: state.actionSerial,
-                                style = state.idleStyle,
-                                feeling = state.feeling,
-                                reactionId = state.reactionId,
-                                speechLevel = speechLevel,
-                                blinkLevel = { eyeGaze.blink },
-                                gazeX = { eyeGaze.gazeX },
-                                fallback = onRigError,
-                            )
+
+                        val animTarget = loadedModel.findSkeletonRootEntity().singleOrNull()
+                            ?: loadedModel.findSkinnedMeshEntity().firstOrNull()
+                        val skinnedMesh = loadedModel.findSkinnedMeshEntity().firstOrNull()
+                        var skelPose: SkeletonPoseComponent? = null
+                        var headJoint: String? = null
+                        if (skinnedMesh != null) {
+                            val candidate = SkeletonPoseComponent()
+                            skinnedMesh.components.set(candidate)
+                            if (candidate.getJointCount() > 0) {
+                                skelPose = candidate
+                                headJoint = findHeadJointName(candidate.getJointNames())
+                            } else {
+                                skinnedMesh.components.remove(SkeletonPoseComponent::class.java)
+                            }
                         }
+                        if (isPortrait) android.util.Log.i("PortraitPreview", "Loaded $avatar")
+                        val clips = if (isRig || isPortrait) {
+                            runCatching {
+                                animTarget?.getAnimationResources()?.map { it.getName() }?.toSet().orEmpty()
+                            }.getOrDefault(emptySet())
+                        } else emptySet()
+                        portraitAnimated = isPortrait && "idle" in clips
+                        onMotion(availableGestures(clips))
+                        loadedRig = LoadedEntityRig(
+                            containerEntity = container,
+                            viewerProbe = probe,
+                            lookAtPivot = pivot,
+                            holderEntity = holder,
+                            modelEntity = loadedModel,
+                            animTarget = animTarget,
+                            skinnedMesh = skinnedMesh,
+                            skeletonPose = skelPose,
+                            headJoint = headJoint,
+                            rigPlayer = animTarget?.asRigPlayer(),
+                            clips = clips,
+                        )
+                        adopted = true
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (failure: Exception) {
+                        if (!alive) return@SpatialView
+                        if (isRig || isPortrait) {
+                            android.util.Log.w("NaiwaRig", "Load failed: ${failure.message}", failure)
+                            onRigError()
+                        } else {
+                            loadError = failure.message ?: failure.javaClass.simpleName
+                        }
+                    } finally {
+                        if (!adopted) {
+                            runCatching { container.destroy(recursively = true) }
+                            runCatching { probe.destroy(recursively = true) }
+                            if (model?.hasParent() == false) {
+                                runCatching { model?.destroy(recursively = true) }
+                            }
+                        }
+                        if (alive) loading = false
                     }
-                }
+                },
+            )
+
+            if (loading) {
+                CircularProgressIndicator()
+            } else if (loadError != null && !(isRig || isPortrait)) {
+                Text(
+                    text = "模型加载失败 $loadError",
+                    style = PicoTheme.typography.bodySmall,
+                    color = PicoTheme.colorScheme.error,
+                )
+            }
+
+            val rigPlayer = activeRig?.rigPlayer
+            if (isRig && rigPlayer != null) {
+                PlayPet(
+                    display = display,
+                    player = rigPlayer,
+                    modelKey = activeRig,
+                    act = act,
+                    action = activeAction,
+                    step = state.preview?.serial ?: state.actionSerial,
+                    style = state.idleStyle,
+                    feeling = state.feeling,
+                    reactionId = state.reactionId,
+                    speechLevel = speechLevel,
+                    blinkLevel = { eyeGaze.blink },
+                    gazeX = { eyeGaze.gazeX },
+                    fallback = onRigError,
+                )
             }
         }
     }
