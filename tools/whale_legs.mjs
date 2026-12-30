@@ -248,7 +248,7 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
       const y = ringYs[r]
       const [dxAbs, czBase, rx, rz] = sampleProfile(y)
       const cxLeg = CX + side * Math.abs(dxAbs)
-      const v = (y - 0.052) / (0.460 - 0.052)
+      const v = .04 + .91 * (y - .052) / (.460 - .052)
       const ring = []
       for (let j = 0; j < RAD; j++) {
         const theta = (j / RAD) * Math.PI * 2
@@ -256,8 +256,11 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
         const kneeBump = Math.exp(-Math.pow((y - 0.255) / 0.028, 2))
         const frontSin = Math.max(0, Math.sin(theta))
         const rFront = 0.0022 * kneeBump * frontSin * frontSin
-        const x = cxLeg + rx * Math.cos(theta)
-        const z = czBase + (rz + rFront) * Math.sin(theta)
+        // Raised knit cuff above the patella; the same leg chain bends
+        // both sides of the texture boundary, including the kneeling pose.
+        const cuff = .0011 * Math.exp(-Math.pow((y - .310) / .007, 2))
+        const x = cxLeg + (rx + cuff) * Math.cos(theta)
+        const z = czBase + (rz + cuff + rFront) * Math.sin(theta)
         // Seamless cyclic horizontal UV wrapping avoids seam vertex duplication.
         const u = 0.5 + 0.45 * Math.cos(theta)
         ring.push(pushVert(x, y, z, u, v, side))
@@ -274,7 +277,7 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
     }
     // Close bottom cap inside the shoe (outward normal -Y).
     const [, czBot] = sampleProfile(ringYs[0])
-    const botCenter = pushVert(CX + side * Math.abs(LEG_KEYS[0][1]), ringYs[0], czBot, 0.5, 0, side)
+    const botCenter = pushVert(CX + side * Math.abs(LEG_KEYS[0][1]), ringYs[0], czBot, 0.5, .04, side)
     const botRing = rings[0]
     for (let j = 0; j < RAD; j++) {
       const j1 = (j + 1) % RAD
@@ -283,7 +286,7 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
     // Close top cap tucked inside the pelvis dome (outward normal +Y).
     const lastR = ringYs.length - 1
     const [dxTop, czTop] = sampleProfile(ringYs[lastR])
-    const topCenter = pushVert(CX + side * Math.abs(dxTop), ringYs[lastR], czTop, 0.5, 1, side)
+    const topCenter = pushVert(CX + side * Math.abs(dxTop), ringYs[lastR], czTop, 0.5, .95, side)
     const topRing = rings[lastR]
     for (let j = 0; j < RAD; j++) {
       const j1 = (j + 1) % RAD
@@ -292,10 +295,10 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
   }
 
   // Smooth closed pelvis/undershort ellipsoid dome bridging both upper thighs (zero underside holes).
-  const DOME_CX = CX, DOME_CY = 0.450, DOME_CZ = 0.056
-  const DOME_RX = 0.066, DOME_RY = 0.044, DOME_RZ = 0.046
+  const DOME_CX = CX, DOME_CY = 0.444, DOME_CZ = 0.056
+  const DOME_RX = 0.073, DOME_RY = 0.052, DOME_RZ = 0.052
   const DOME_SEG = 24, DOME_RINGS = 12
-  const botPole = pushVert(DOME_CX, DOME_CY - DOME_RY, DOME_CZ, 0.5, 0, 2)
+  const botPole = pushVert(DOME_CX, DOME_CY - DOME_RY, DOME_CZ, 0.5, .86, 2)
   const domeGrid = []
   for (let r = 1; r < DOME_RINGS; r++) {
     const phi = (r / DOME_RINGS) * Math.PI
@@ -306,11 +309,11 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
       const x = DOME_CX + DOME_RX * sp * Math.cos(theta)
       const y = DOME_CY - DOME_RY * cp
       const z = DOME_CZ + DOME_RZ * sp * Math.sin(theta)
-      ring.push(pushVert(x, y, z, 0.5 + 0.45 * Math.cos(theta), r / DOME_RINGS, 2))
+      ring.push(pushVert(x, y, z, 0.5 + 0.45 * Math.cos(theta), .86 + .10 * r / DOME_RINGS, 2))
     }
     domeGrid.push(ring)
   }
-  const topPole = pushVert(DOME_CX, DOME_CY + DOME_RY, DOME_CZ, 0.5, 1, 2)
+  const topPole = pushVert(DOME_CX, DOME_CY + DOME_RY, DOME_CZ, 0.5, .96, 2)
   // Bottom pole cap (normal -Y)
   for (let j = 0; j < DOME_SEG; j++) {
     const j1 = (j + 1) % DOME_SEG
@@ -364,7 +367,7 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
   console.log(
     "whale legs rebuilt: removed", removed, "stub tris, pruned", nonManifoldDropped,
     "non-manifold tris, capped", cappedEdges, "collar edges, added",
-    totalCount - origCount, "verts /", stockingIndices.length / 3, "white-stocking tris",
+    totalCount - origCount, "verts /", stockingIndices.length / 3, "leg atlas tris",
   )
   return { positions, normals, uv, indices: keptIndices, stockingIndices, legTags }
 }

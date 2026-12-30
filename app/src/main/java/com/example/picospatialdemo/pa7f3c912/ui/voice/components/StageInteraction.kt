@@ -111,6 +111,9 @@ internal fun Modifier.stageInteraction(
     onReact: (PetMove) -> Unit,
     onDrop: () -> Unit,
     onGaze: (GazeTarget) -> Unit = {},
+    hemEnabled: Boolean = false,
+    hemPose: Pose = Pose(),
+    onHem: (HemPull) -> Unit = {},
 ): StageInteraction {
     val context = LocalContext.current
     val scale = LocalDensity.current.density
@@ -121,6 +124,28 @@ internal fun Modifier.stageInteraction(
     val gaze by rememberUpdatedState(onGaze)
     val drop by rememberUpdatedState(onDrop)
     val gesture = remember { StageDrag() }
+    val hem by rememberUpdatedState(onHem)
+    val allowHem by rememberUpdatedState(hemEnabled)
+    val currentPose by rememberUpdatedState(hemPose)
+    var hitHem by remember { mutableStateOf(false) }
+    var pulling by remember { mutableStateOf(false) }
+    var pull by remember { mutableStateOf(HemPull()) }
+    fun releaseHem() {
+        if (pulling) hem(HemPull())
+        hitHem = false
+        pulling = false
+        pull = HemPull()
+    }
+    LaunchedEffect(hemEnabled) {
+        if (!hemEnabled) {
+            hitHem = false
+            // Keep ownership until release so a pose change never starts a stage drag.
+            if (pulling) {
+                pull = HemPull()
+                hem(pull)
+            }
+        }
+    }
     var pressed by remember { mutableStateOf(false) }
     val resetSeq by StagePositionStore.resetSeq.collectAsState()
     var position by remember { mutableStateOf(StagePositionStore.load(context)) }
@@ -135,7 +160,7 @@ internal fun Modifier.stageInteraction(
         }
     }
     val touchScale by animateFloatAsState(
-        when { dragging -> 1.035f; pressed -> .955f; else -> 1f },
+        when { pulling || hitHem -> 1f; dragging -> 1.035f; pressed -> .955f; else -> 1f },
         animationSpec = spring(dampingRatio = .53f, stiffness = 520f), label = "touch"
     )
     LaunchedEffect(hovered, dragging, pressed, allowHover) {
@@ -157,7 +182,16 @@ internal fun Modifier.stageInteraction(
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.type == PointerEventType.Press) gesture.press()
+                    if (event.type == PointerEventType.Press && !dragging) {
+                        gesture.press()
+                        val point = event.changes.firstOrNull()?.position
+                        val pose = currentPose
+                        val extent = 412f * density * pose.scale
+                        hitHem = allowHem && point != null && hitsHem(
+                            (point.x - size.width / 2f - (position.x + pose.side) * density) / extent,
+                            (point.y - size.height / 2f - (position.y - pose.lift) * density) / extent,
+                        )
+                    }
                     pressed = event.changes.any { it.pressed }
                     when (event.type) {
                         PointerEventType.Enter, PointerEventType.Move -> {
@@ -192,11 +226,13 @@ internal fun Modifier.stageInteraction(
                 detectSpatialDragGesture(
                     context,
                     onDragStart = { _, _ ->
+                        pulling = hitHem && allowHem
                         gesture.start(position)
                         dragging = true
                         gaze(GazeTarget())
                     },
                     onDragEnd = {
+                        releaseHem()
                         dragging = false
                         val origin = gesture.finish()
                         if (origin != null && origin != position) {
@@ -205,15 +241,24 @@ internal fun Modifier.stageInteraction(
                         }
                     },
                     onDragCancel = {
+                        releaseHem()
                         dragging = false
                         gesture.finish()?.let { position = it }
                     },
                 ) { event ->
                     val delta = event.dragAmount
-                    position = position.move(delta.x / density, delta.y / density, delta.z / density,
-                        size.width / density, size.height / density)
+                    if (pulling) {
+                        if (allowHem) {
+                            pull = pull.move(delta.x / density, delta.y / density)
+                            hem(pull)
+                        }
+                    } else {
+                        position = position.move(delta.x / density, delta.y / density, delta.z / density,
+                            size.width / density, size.height / density)
+                    }
                 }
             } finally {
+                releaseHem()
                 dragging = false
                 pressed = false
                 gesture.finish()?.let { position = it }

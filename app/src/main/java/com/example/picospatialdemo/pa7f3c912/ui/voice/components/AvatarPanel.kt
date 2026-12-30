@@ -280,6 +280,33 @@ private fun MascotSubtitleArea(
     }
 }
 
+// Overlay cloth after the authored animation. Some SDK frames still contain
+// our previous write. Never use that as the next base rotation.
+private class HemJoint(val name: String, val pitch: Float, val roll: Float) {
+    private var written: Quat? = null
+    private var base: Quat? = null
+
+    fun update(skeleton: SkeletonPoseComponent, pull: HemPull) {
+        val previous = written
+        if (previous == null && pull.lift == 0f && pull.side == 0f) return
+        val raw = skeleton.getJointTransform(name)?.quaternion ?: return
+        val retained = previous != null && abs(raw.x * previous.x + raw.y * previous.y +
+            raw.z * previous.z + raw.w * previous.w) > .9999999f
+        val authored = if (retained) base ?: raw else raw
+        if (pull.lift == 0f && pull.side == 0f) {
+            if (retained) skeleton.setJointRotation(name, authored)
+            written = null
+            base = null
+            return
+        }
+        val result = authored * EulerAngles(pitch = -pitch * pull.lift, yaw = 0f, roll = roll * pull.side).toQuat()
+        if (skeleton.setJointRotation(name, result)) {
+            written = result
+            base = authored
+        }
+    }
+}
+
 private class LoadedEntityRig(
     val containerEntity: Entity,
     val viewerProbe: Entity,
@@ -318,7 +345,7 @@ private fun MascotModelViewport(
         else -> 50f
     }
     val boxDp = if (isPortrait) 412.dp else 320.dp
-    val depthDp = if (isPortrait) 300.dp else 240.dp
+    val depthDp = when { avatar == "whale-portrait.glb" -> 400.dp; isPortrait -> 300.dp; else -> 240.dp }
     val converter = LocalPhysicalLengthConverter.current
     val boxWidthMeters = remember(converter, boxDp) { converter.dpToLength(boxDp, LengthUnit.Meters) }
     val boxDepthMeters = remember(converter, depthDp) { converter.dpToLength(depthDp, LengthUnit.Meters) }
@@ -379,8 +406,19 @@ private fun MascotModelViewport(
 
     // Per-frame viewer LookAt + Head bone micro-turns in PostSystemUpdate (after built-in skeletal animation).
     val activeRig = loadedRig
+    val hemJoints = remember(activeRig) {
+        val names = if (avatar == "whale-portrait.glb") activeRig?.skeletonPose?.getJointNames() else null
+        if (names != null && "SkirtFront" in names && "HemFront" in names) {
+            listOf(HemJoint("SkirtFront", 35f, 4f), HemJoint("HemFront", 82f, 12f))
+        } else emptyList()
+    }
+    val hemPull = remember(activeRig) { mutableStateOf(HemPull()) }
+    val hemEnabled = hemJoints.isNotEmpty() && playingClip in setOf("idle", "listen", "talk", "think")
+    val currentHemEnabled = rememberUpdatedState(hemEnabled)
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
+            val cloth = HemMotion()
+            val released = HemPull()
             val scene = activeRig.skinnedMesh?.scene ?: activeRig.containerEntity.scene ?: return@MotionEffect
             val follower = UserHeadFollower()
             val target = activeRig.viewerProbe.components[LookAtComponent::class.java]
@@ -412,6 +450,11 @@ private fun MascotModelViewport(
                 )
                 userGazeTarget = userPose.gazeTarget
                 val skelPose = activeRig.skeletonPose
+                if (skelPose != null && hemJoints.isNotEmpty()) {
+                    val targetPull = if (currentHemEnabled.value) hemPull.value else released
+                    val pull = cloth.step(event.deltaTime, targetPull)
+                    for (hemJoint in hemJoints) hemJoint.update(skelPose, pull)
+                }
                 val joint = activeRig.headJoint
                 if (skelPose != null && joint != null &&
                     (lastWritten != null || abs(userPose.neckYawDeg) > 0.05f || abs(userPose.neckPitchDeg) > 0.05f)
@@ -446,6 +489,10 @@ private fun MascotModelViewport(
                 if (activeRig.postUpdateSub === subscription) {
                     activeRig.postUpdateSub = null
                     target?.clearTarget()
+                    hemPull.value = released
+                    activeRig.skeletonPose?.let { skeleton ->
+                        for (hemJoint in hemJoints) hemJoint.update(skeleton, released)
+                    }
                     val joint = activeRig.headJoint
                     val base = lastBase
                     if (joint != null && base != null) activeRig.skeletonPose?.setJointRotation(joint, base)
@@ -463,6 +510,9 @@ private fun MascotModelViewport(
         onReact = onReact,
         onDrop = { onReact(state.role.landingMove()) },
         onGaze = { pointerGaze = it },
+        hemEnabled = hemEnabled,
+        hemPose = pose,
+        onHem = { hemPull.value = it },
     )
     Box(
         modifier = interaction.input,

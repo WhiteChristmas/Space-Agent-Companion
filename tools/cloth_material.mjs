@@ -79,7 +79,7 @@ function buildTwillNormalPng(size=128){
   ])
 }
 
-function buildWhiteStockingPng(size=64){
+export function buildLegAtlas(size=256){
   // Silky ivory-white knit base (246, 247, 252) with subtle +/-2 vertical rib.
   const stride=1+size*3
   const raw=Buffer.alloc(stride*size)
@@ -90,6 +90,31 @@ function buildWhiteStockingPng(size=64){
       const rib=Math.round(2*Math.sin(2*Math.PI*x/4))
       const micro=((x+y)&1)?0:1
       const k=row+1+x*3
+      // The opaque underlayer shares the leg atlas and skinning, so it
+      // follows the thighs without a second coplanar surface.
+      const v=y/(size-1)
+      if(v>.77){
+        const trim=v<.79||v>.93
+        raw[k]=(trim?150:54)+rib
+        raw[k+1]=(trim?165:66)+rib
+        raw[k+2]=(trim?211:118)+rib
+        continue
+      }
+      // Atlas V=.625 is y=.314, above the knee hinge at .255.
+      if(v>.625){
+        const shade=Math.round(9*Math.pow(2*x/(size-1)-1,2)+12*Math.pow((v-.625)/.145,2))
+        raw[k]=252-shade
+        raw[k+1]=224-shade
+        raw[k+2]=222-shade
+        continue
+      }
+      if(v>.596){
+        const edge=v>.618||v<.602
+        raw[k]=(edge?214:251)+rib
+        raw[k+1]=(edge?218:251)+rib
+        raw[k+2]=(edge?238:253)+rib
+        continue
+      }
       raw[k]=Math.max(0,Math.min(255,246+rib-micro))
       raw[k+1]=Math.max(0,Math.min(255,247+rib-micro))
       raw[k+2]=Math.max(0,Math.min(255,252+rib))
@@ -246,14 +271,15 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
       type:"SCALAR",
       ...minMax(stockingIndices),
     })-1
-    const stockPng=buildWhiteStockingPng(64)
+    const stockPng=buildLegAtlas()
     const stockPngView=appendView(stockPng)
     const stockImgIdx=doc.images.push({
-      name:"whale-white-stocking.png",
+      name:"whale-over-knee-socks.png",
       bufferView:stockPngView,
       mimeType:"image/png",
     })-1
-    const stockTexIdx=doc.textures.push({sampler:0,source:stockImgIdx})-1
+    const stockSampler=doc.samplers.push({magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071})-1
+    const stockTexIdx=doc.textures.push({sampler:stockSampler,source:stockImgIdx})-1
     const stockMat={
       name:"WhaleStocking",
       doubleSided:false,

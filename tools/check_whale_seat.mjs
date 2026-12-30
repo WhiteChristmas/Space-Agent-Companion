@@ -5,7 +5,7 @@ import fs from "node:fs"
 import * as T from "../build/seatqa/node_modules/three/build/three.module.js"
 import { MeshBVH } from "../build/seatqa/node_modules/three-mesh-bvh/src/index.js"
 
-function pose(j, a, arr, xyz, clipName, frame, transition) {
+function pose(j, a, arr, xyz, clipName, frame, transition, hem) {
   let objects = j.nodes.map((n) => {
     let o = new T.Object3D()
     o.position.fromArray(n.translation || [0, 0, 0])
@@ -33,6 +33,13 @@ function pose(j, a, arr, xyz, clipName, frame, transition) {
   }
   sample(clipName, frame, 1)
   if (transition) sample(transition.name, transition.weight * 4, transition.weight)
+  if(hem){
+    for(const [name,pitch,roll] of [["SkirtFront",35,4],["HemFront",82,12]]){
+      const joint=objects[j.nodes.findIndex(node=>node.name===name)]
+      joint.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(
+        -pitch*hem.lift*Math.PI/180,0,roll*hem.side*Math.PI/180)))
+    }
+  }
   objects.forEach((o) => {
     if (!o.parent) o.updateMatrixWorld(true)
   })
@@ -223,6 +230,27 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
       if (overlap) issues.push(`${file} ${label} overlap ${x}/${y}`)
     }
   }
+  // Reproduce the post-animation hem offsets on standing poses.
+  let hemSamples=0,maxZ=0
+  for(const clip of ["idle","listen","talk","think"]){
+    const last=j.accessors[j.animations.find(a=>a.name===clip).samplers[0].input].count-1
+    for(const side of [-1,0,1])for(let i=0;i<=10;i++){
+      xyz.set(rest)
+      pose(j,a,arr,xyz,clip,last/2,null,{lift:i/10,side})
+      hemSamples++
+      geoms.Dress.boundsTree.refit()
+      const bounds=geoms.Dress.boundsTree.getBoundingBox(new T.Box3())
+      maxZ=Math.max(maxZ,bounds.max.z)
+      for(const name of ["Left","Right","LeftKnee","RightKnee","Hand"]){
+        geoms[name].boundsTree.refit()
+        if(geoms.Dress.boundsTree.bvhcast(geoms[name].boundsTree,mat,{
+          intersectsTriangles:(a,b)=>a.intersectsTriangle(b)
+        }))issues.push(file+" "+clip+" lift "+i+" side "+side+" overlap "+name)
+      }
+    }
+  }
+  assert.ok(maxZ>.34 && maxZ<.47, "lifted hem depth outside stage")
+  console.log(file,hemSamples,"hem samples",maxZ)
   // Include the full hand surface, not just joints. Wave at a normal viewing
   // height, maintain a distinct finger fan, and clear the apron on the way up.
   const tipIds = ["Thumb","Index","Middle","Ring","Pinky"].map(name=>{

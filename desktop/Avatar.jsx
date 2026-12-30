@@ -1,3 +1,4 @@
+import {hitsHem,HemSpring} from "./hem.mjs"
 import React,{useEffect,useRef,useState} from "react"
 import * as THREE from "three"
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js"
@@ -45,7 +46,9 @@ function portraitMaterial(source,renderer,modelFile){
         vec3 skinTint=mix(paint,vec3(0.99,0.91,0.90),pow(ndotv,1.7)*0.14);
         vec3 stockLight=mix(vec3(0.68,0.71,0.82),vec3(1.0,0.995,1.0),stockLit);
         vec3 nylonSheen=vec3(0.97,0.98,1.0)*(pow(1.0-ndotv,1.8)*0.22);
-        outgoingLight=max(skinTint,vec3(0.0))*stockLight+nylonSheen;
+        float aboveCuff=smoothstep(.622,.628,vClothUv.y);
+        vec3 matte=paint*mix(vec3(.77,.72,.76),vec3(1.),stockLit);
+        outgoingLight=mix(max(skinTint,vec3(0.0))*stockLight+nylonSheen,matte,aboveCuff);
       }else if(uMatType>0.5){
         // Plush matte fabric: soft wrap diffuse, anti-aliased twill micro-weave,
         // and subtle microfiber sheen on grazing folds.
@@ -96,6 +99,35 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0,eyeX=0,eyeY=0
     let head,horizontal,vertical,blinker,seatExit=null
     let nextBlink=performance.now()+2800, blinkStart=-1
+    const cloth=new HemSpring(),hemJoints=[]
+    let grip=null,dragged=false
+    const hemActive=()=>hemJoints.length===2&&["idle","listen","talk","think"].includes(active?.getClip().name)
+    function grab(e){
+      dragged=false
+      if(!hemActive()||!e.isPrimary||e.button!==0)return
+      const rect=el.getBoundingClientRect()
+      const height=.96*rect.height/camera.top
+      if(!hitsHem((e.clientX-rect.left-rect.width/2)/height,(e.clientY-rect.top-rect.height/2)/height))return
+      grip={id:e.pointerId,x:e.clientX,y:e.clientY,height}
+      el.setPointerCapture(e.pointerId)
+    }
+    function pull(e){
+      if(!grip||grip.id!==e.pointerId)return
+      const dx=e.clientX-grip.x,dy=e.clientY-grip.y
+      if(!dragged&&Math.hypot(dx,dy)<4)return
+      dragged=true
+      cloth.pull(dx/grip.height,dy/grip.height)
+    }
+    function release(e){
+      if(e&&e.pointerId!==grip?.id)return
+      grip=null
+      cloth.release()
+    }
+    function click(e){
+      if(dragged){e.stopPropagation();dragged=false}
+    }
+    const handlers={pointerdown:grab,pointermove:pull,pointerup:release,pointercancel:release,lostpointercapture:release,click}
+    for(const [type,fn] of Object.entries(handlers))el.addEventListener(type,fn,true)
     const headBase=new THREE.Quaternion(),turn=new THREE.Quaternion(),angles=new THREE.Euler()
     function fit(){
       const width=el.clientWidth,height=el.clientHeight
@@ -151,7 +183,17 @@ export function Avatar({pet,modelFile,onPortrait}) {
           act.current(exit.name,exit.once)
         }
       }
+      for(const {bone,base} of hemJoints)bone.quaternion.copy(base)
       mixer.update(dt);last=t
+      if(grip&&!hemActive())release()
+      if(hemJoints.length===2){
+        cloth.step(dt)
+        for(const {bone,base,pitch,roll} of hemJoints){
+          base.copy(bone.quaternion)
+          bone.quaternion.multiply(turn.setFromEuler(angles.set(
+            -pitch*cloth.lift*Math.PI/180,0,roll*cloth.side*Math.PI/180)))
+        }
+      }
       const alpha=1-Math.exp(-dt/0.16)
       curX+=(focus.x-curX)*alpha
       curY+=(focus.y-curY)*alpha
@@ -192,6 +234,13 @@ export function Avatar({pet,modelFile,onPortrait}) {
       mixer=new THREE.AnimationMixer(model)
       model.traverse(o=>{if(o.isBone&&o.name.toLowerCase()==="head")head=o})
       if(head)headBase.copy(head.quaternion)
+      if(portrait&&modelFile==="whale.glb"){
+        for(const [name,pitch,roll] of [["SkirtFront",35,4],["HemFront",82,12]]){
+          const bone=model.getObjectByName(name)
+          if(bone?.isBone)hemJoints.push({bone,base:bone.quaternion.clone(),pitch,roll})
+        }
+        if(hemJoints.length!==2)hemJoints.length=0
+      }
       function gazeLayer(name){
         const clip=g.animations.find(a=>a.name===name)
         if(!clip)return
@@ -242,6 +291,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     },undefined,()=>setError(true))
     return ()=>{
       clearTimeout(seatTimer)
+      for(const [type,fn] of Object.entries(handlers))el.removeEventListener(type,fn,true)
       closed=true;resize.disconnect();cancelAnimationFrame(frame);act.current=null
       scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();o.skeleton?.dispose()}})
       renderer.dispose();renderer.domElement.remove()

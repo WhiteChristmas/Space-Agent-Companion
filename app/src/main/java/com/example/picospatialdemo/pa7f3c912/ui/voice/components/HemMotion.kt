@@ -1,0 +1,44 @@
+package com.example.picospatialdemo.pa7f3c912.ui.voice.components
+
+import kotlin.math.abs
+import kotlin.math.min
+
+/** Coordinates relative to the centre of the standing model, positive Y down. */
+internal fun hitsHem(x: Float, y: Float): Boolean =
+    y in 0.19f..0.37f && abs(x) <= .15f + (y - .19f) * .32f
+
+internal data class HemPull(val lift: Float = 0f, val side: Float = 0f) {
+    fun move(dx: Float, dy: Float): HemPull {
+        if (!dx.isFinite() || !dy.isFinite()) return this
+        return HemPull((lift - dy / 126f).coerceIn(0f, 1f), (side + dx / 80f).coerceIn(-1f, 1f))
+    }
+}
+
+/** A damped spring in model space. Substeps keep release stable on a slow frame. */
+internal class HemMotion {
+    private var lift = 0f
+    private var side = 0f
+    private var upSpeed = 0f
+    private var sideSpeed = 0f
+
+    fun step(seconds: Float, target: HemPull): HemPull {
+        var remaining = if (seconds.isFinite()) seconds.coerceIn(0f, .08f) else 0f
+        while (remaining > 0f) {
+            val dt = min(remaining, 1f / 120f)
+            upSpeed += ((target.lift - lift) * 340f - 29f * upSpeed) * dt
+            sideSpeed += ((target.side - side) * 235f - 18f * sideSpeed) * dt
+            lift = (lift + upSpeed * dt).coerceIn(0f, 1f)
+            side = (side + sideSpeed * dt).coerceIn(-1f, 1f)
+            remaining -= dt
+        }
+        if (abs(lift - target.lift) < .001f && abs(upSpeed) < .01f) {
+            lift = target.lift
+            upSpeed = 0f
+        }
+        if (abs(side - target.side) < .001f && abs(sideSpeed) < .01f) {
+            side = target.side
+            sideSpeed = 0f
+        }
+        return HemPull(lift, side)
+    }
+}

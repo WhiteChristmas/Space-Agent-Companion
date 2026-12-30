@@ -8,6 +8,31 @@ import org.junit.Test
 class StagePresenceTest {
     private val clips = PetMove.entries.map { it.name }.toSet() + "idle"
 
+    @Test fun hemGripIsSeparateFromTorsoAndClampsToTheModel() {
+        assertTrue(hitsHem(.14f, .3f))
+        assertFalse(hitsHem(.23f, .31f))
+        assertFalse(hitsHem(0f, .11f))
+        assertFalse(hitsHem(0f, .46f))
+        val pull = HemPull().move(1000f, -500f)
+        assertEquals(HemPull(1f, 1f), pull)
+        assertEquals(pull, pull.move(Float.NaN, 1f))
+        assertEquals(HemPull(0f, -1f), pull.move(-1000f, 500f))
+    }
+
+    @Test fun hemSpringsBackAtDifferentDisplayRates() {
+        for (fps in listOf(30, 72, 90, 120)) {
+            val motion = HemMotion()
+            val target = HemPull(1f, -.8f)
+            repeat(fps) { motion.step(1f / fps, target) }
+            assertEquals(target, motion.step(Float.NaN, target))
+            repeat(fps * 2) {
+                val sample = motion.step(1f / fps, HemPull())
+                assertTrue(sample.lift in 0f..1f && sample.side in -1f..1f)
+            }
+            assertEquals(HemPull(), motion.step(.01f, HemPull()))
+        }
+    }
+
     @Test fun seatExitUsesAuthoredArcsAndFinishesWithin350ms() {
         for (frame in 0..240) {
             val at = frame / 24f
