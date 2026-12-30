@@ -177,7 +177,13 @@ export function rebuildHands(mesh, opt, desktop) {
       const len = Math.hypot(a, b, c)
       const n = [(s * (0.6 * a - 0.8 * b)) / len, (-0.8 * a - 0.6 * b) / len, c / len]
       const tone = 0.16 + 0.38 * smooth(d / 65) + 0.38 * (1 - Math.abs(n[2]))
-      map.set(i, append(world(s, d, u, v), n, [0.5, tone], s * 5))
+      // Reserve the warm end of the skin palette for the dorsal nail beds.
+      let nail = 0
+      for (const [, , , , , , , l, m, z, r] of digits) {
+        const radius = Math.hypot((d - l + 2) / 3.65, (u - m) / (r * 0.67))
+        if (v < z) nail = Math.max(nail, smooth(1.6 - radius) * smooth(-n[2] * 1.6))
+      }
+      map.set(i, append(world(s, d, u, v), n, [0.5 + 0.46 * nail, tone], s * 5))
     }
     for (let k = 0; k < idx.length; k += 3) {
       handIndices.push(map.get(idx[k]), map.get(idx[k + (s < 0 ? 1 : 2)]), map.get(idx[k + (s < 0 ? 2 : 1)]))
@@ -209,10 +215,13 @@ export function rebuildHands(mesh, opt, desktop) {
 export function handRig(bone, parents) {
   const hands = parents.map((parent, i) => {
     const s = i ? 1 : -1
-    return digits.map(([name, a, b, c, x, y, z]) => {
+    return digits.map(([name, a, b, c, x, y, z, l, m, n]) => {
       const label = (i ? "Right" : "Left") + name
       const base = bone(label, parent, ...world(s, a, b, c))
-      return [base, bone(label + "Tip", base, ...world(s, x, y, z))]
+      const mid = bone(label + "Tip", base, ...world(s, x, y, z))
+      const distal =
+        name === "Thumb" ? 0 : bone(label + "Distal", mid, ...world(s, (x + l) / 2, (y + m) / 2, (z + n) / 2))
+      return [base, mid, distal]
     })
   })
   function skin(i, s, xyz, joints, weights) {
@@ -234,20 +243,36 @@ export function handRig(bone, parents) {
     const a = digits[best][1]
     const amount = smooth((d - a + 1) / 12) * (best === 0 ? smooth((-u - 9) / 9) : 1)
     const tip = smooth((d - digits[best][4] + 6) / 12)
-    joints.set([parents[side], ...hands[side][best], 0], 4 * i)
-    weights.set([1 - amount, amount * (1 - tip), amount * tip, 0], 4 * i)
+    const distal = best === 0 ? 0 : smooth((d - (digits[best][4] + digits[best][7]) * 0.5 + 3) / 6)
+    joints.set([parents[side], ...hands[side][best]], 4 * i)
+    weights.set([1 - amount, amount * (1 - tip), amount * tip * (1 - distal), amount * tip * distal], 4 * i)
   }
   function tracks(name) {
     const seat = name === "sitSeiza",
       open = ["wave", "hello", "cheer", "stretch", "salute"].includes(name)
     return hands.flatMap((hand, i) =>
-      hand.flatMap(([base, tip], k) => {
+      hand.flatMap(([base, tip, distal], k) => {
         const s = i ? 1 : -1
+        const hold = (u) => smooth(Math.min(u, 1 - u) / 0.32)
         const curl = (t, u) => {
-          const phase = seat ? smooth(Math.min(u, 1 - u) / 0.23) : Math.sin(t / 2) ** 2
+          const phase = seat
+            ? smooth(Math.min(u, 1 - u) / 0.23)
+            : ["shy", "proud", "clap"].includes(name)
+              ? hold(u)
+              : Math.sin(t / 2) ** 2
           const relax = [6, 8, 12, 16, 20][k]
           const target =
-            open && (i || name === "cheer" || name === "stretch") ? 2 : seat ? relax * 0.64 : relax + 3
+            name === "proud"
+              ? [26, 54, 57, 59, 61][k]
+              : name === "shy"
+                ? [7, 13, 24, 30, 35][k]
+                : name === "clap"
+                  ? 3
+                  : open && (i || name === "cheer" || name === "stretch")
+                    ? 2
+                    : seat
+                      ? relax * 0.64
+                      : relax + 3
           return relax + (target - relax) * phase
         }
         // Flex towards the palm around the local transverse axis, not in the
@@ -261,7 +286,12 @@ export function handRig(bone, parents) {
               return rot(
                 -0.8 * a,
                 -s * 0.6 * a,
-                -s * [-4, -2, 0, 2, 3][k] * (-1.3 + (open && i ? 2.3 : 0.35) * Math.sin(t / 2) ** 2),
+                (name === "shy" && k === 0
+                  ? 34 * s * hold(u)
+                  : name === "proud" && k === 0
+                    ? 11 * s * hold(u)
+                    : 0) -
+                  s * [-4, 1.1, 0, -0.9, -1][k] * (-1.3 + (open && i ? 2.3 : 0.35) * Math.sin(t / 2) ** 2),
               )
             },
           ],
@@ -269,10 +299,22 @@ export function handRig(bone, parents) {
             tip,
             "rotation",
             (t, u) => {
-              const a = 0.8 * curl(t, u)
-              return rot(-0.8 * a, -s * 0.6 * a, 0)
+              const a = (name === "proud" ? 1.14 : 0.8) * curl(t, u)
+              return rot(-0.8 * a, -s * 0.6 * a, name === "shy" && k === 1 ? 42 * s * hold(u) : 0)
             },
           ],
+          ...(distal
+            ? [
+                [
+                  distal,
+                  "rotation",
+                  (t, u) => {
+                    const a = 0.54 * curl(t, u)
+                    return rot(-0.8 * a, -s * 0.6 * a, name === "shy" && k === 1 ? 24 * s * hold(u) : 0)
+                  },
+                ],
+              ]
+            : []),
         ]
       }),
     )

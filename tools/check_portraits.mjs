@@ -57,7 +57,7 @@ for(const role of ["whale","dragon"]){
     {
       const skin=doc.skins[doc.nodes[0].skin]
       const bones=skin.joints.map(i=>doc.nodes[i].name)
-      assert.equal(bones.length,role==="whale"?57:17)
+      assert.equal(bones.length,role==="whale"?65:17)
       const pupils=["pupilL","pupilR"]
       const head=doc.nodes[skin.joints[bones.indexOf("Head")]]
       for(const name of pupils)assert.ok(head.children.includes(skin.joints[bones.indexOf(name)]))
@@ -94,7 +94,7 @@ for(const role of ["whale","dragon"]){
         const gaze=["gazeLevel","gazePitch"].includes(anim.name)
         if(gaze)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),pupils)
         if(blink)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),["EyelidL","EyelidR"])
-        assert.equal(anim.channels.length,gaze?2:blink?2:role==="dragon"?(jaw?1:15):jaw?5:53)
+        assert.equal(anim.channels.length,gaze?2:blink?2:role==="dragon"?(jaw?1:15):jaw?5:61)
         if(role==="whale"&&!jaw&&!blink&&!gaze){
           const tracked=new Set(anim.channels.map(c=>doc.nodes[c.target.node].name))
           for(const side of ["Left","Right"]){
@@ -103,6 +103,11 @@ for(const role of ["whale","dragon"]){
               assert.ok(tracked.has(base)&&tracked.has(tip),anim.name+" missing "+base)
               const node=doc.nodes[skin.joints[bones.indexOf(base)]]
               assert.ok(node.children.includes(skin.joints[bones.indexOf(tip)]))
+              if(finger!=="Thumb"){
+                const distal=base+"Distal"
+                assert.ok(tracked.has(distal),anim.name+" missing "+distal)
+                assert.ok(doc.nodes[skin.joints[bones.indexOf(tip)]].children.includes(skin.joints[bones.indexOf(distal)]))
+              }
             }
           }
         }

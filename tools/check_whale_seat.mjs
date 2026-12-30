@@ -80,7 +80,8 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
   let J = arr(a.JOINTS_0, Uint16Array),
     W = arr(a.WEIGHTS_0),
     bones = j.skins[0].joints.map((i) => j.nodes[i].name)
-  let groups = { Left: [], Right: [], LeftKnee: [], RightKnee: [], Dress: [], Hand: [] }
+  let groups = { Left: [], Right: [], LeftKnee: [], RightKnee: [], Dress: [], Hand: [], PalmL: [], PalmR: [], CuffL: [], CuffR: [], Upper: [] }
+  const upper = /^(Head|BackHair|Chest|Spine|Ahoge|Lip|pupil|Eyelid)/
   function group(i) {
     let best = 0
     for (let k = 1; k < 4; k++) if (W[i * 4 + k] > W[i * 4 + best]) best = k
@@ -89,12 +90,36 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
       y = xyz[3 * i + 1]
     if (/^(Left|Right)(Shin|Foot)$/.test(n)) return n.startsWith("Left") ? "Left" : "Right"
     if (/^(Left|Right)Thigh$/.test(n)) return n.startsWith("Left") ? "LeftKnee" : "RightKnee"
+    if (upper.test(n)) return "Upper"
     if (/^(Skirt|Hem)/.test(n)) return "Dress"
-    if (/^(Left|Right)(Elbow|Hand|(?:Thumb|Index|Middle|Ring|Pinky)(?:Tip)?)$/.test(n) && w > 0.4 && y < 0.56) return "Hand"
+    if (/^(Left|Right)(Elbow|Hand|(?:Thumb|Index|Middle|Ring|Pinky)(?:Tip|Distal)?)$/.test(n) && w > 0.4 && y < 0.56) return "Hand"
   }
   for (let i = 0; i < ids.length; i += 3) {
     let g = group(ids[i])
     if (g && group(ids[i + 1]) === g && group(ids[i + 2]) === g) groups[g].push(...ids.subarray(i, i + 3))
+  }
+  for(const k of [0,4]){
+    const part=idParts[k]
+    for(let i=0;i<part.length;i+=3){
+      const tri=part.subarray(i,i+3)
+      if(k===0&&!tri.every(j=>group(j)==="Hand"))continue
+      const side=xyz[3*tri[0]]<-.025?"L":"R"
+      groups[(k===0?"Cuff":"Palm")+side].push(...tri)
+    }
+  }
+  // Exclude the common interdigital web, where neighbours share edges.
+  const fingers=[]
+  for(const side of ["Left","Right"]){
+    const names=["Thumb","Index","Middle","Ring","Pinky"].map(k=>side+k)
+    fingers.push(names)
+    for(const name of names)groups[name]=[]
+  }
+  for(let i=0;i<idParts[4].length;i+=3){
+    const tri=idParts[4].subarray(i,i+3)
+    const name=bones[J[4*tri[0]+1]]
+    if(fingers.some(hand=>hand.includes(name))&&tri.every(j=>bones[J[4*j+1]]===name&&W[4*j]<.1)){
+      groups[name].push(...tri)
+    }
   }
   const rest = xyz.slice(),
     geoms = {},
@@ -105,6 +130,16 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     geo.setIndex(g)
     geo.boundsTree = new MeshBVH(geo)
     geo.boundsTree.getBoundingBox((geo.boundingBox = new T.Box3()))
+  }
+  function checkFingers(label){
+    for(const hand of fingers){
+      for(const name of hand)geoms[name].boundsTree.refit()
+      for(const l of hand)for(const r of hand)if(l<r){
+        if(geoms[l].boundsTree.bvhcast(geoms[r].boundsTree,mat,{
+          intersectsTriangles:(a,b)=>a.intersectsTriangle(b)
+        }))issues.push(file+" "+label+" "+l+"/"+r+" overlap")
+      }
+    }
   }
   const restDressSize = geoms.Dress.boundingBox.getSize(new T.Vector3())
   const clip = j.animations.find((x) => x.name === "sitSeiza")
@@ -125,11 +160,13 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     const label = transition ? `f${frame}->${transition.name}@${transition.weight}` : "f" + frame
     xyz.set(rest)
     pose(j, a, arr, xyz, "sitSeiza", frame, transition)
-    for (let geo of Object.values(geoms)) {
+    checkFingers(label)
+    for (let geo of [geoms.Left,geoms.Right,geoms.LeftKnee,geoms.RightKnee,geoms.Hand,geoms.Dress]) {
       geo.boundsTree.refit()
       geo.boundsTree.getBoundingBox((geo.boundingBox = new T.Box3()))
     }
-    for (const [name, geo] of Object.entries(geoms)) {
+    for (const name of ["Left","Right","LeftKnee","RightKnee","Hand","Dress"]) {
+      const geo=geoms[name]
       assert.ok(!geo.boundingBox.isEmpty(), name)
       floorMin = Math.min(floorMin, geo.boundingBox.min.y)
       if (geo.boundingBox.min.y < -0.005) {
@@ -189,8 +226,8 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
   // Include the full hand surface, not just joints. Wave at a normal viewing
   // height, maintain a distinct finger fan, and clear the apron on the way up.
   const tipIds = ["Thumb","Index","Middle","Ring","Pinky"].map(name=>{
-    const id=bones.indexOf("Right"+name+"Tip")
-    const selected=[...new Set(idParts[4])].filter(i=>J[4*i+2]===id&&W[4*i+2]>.85)
+    const id=bones.indexOf("Right"+name+(name==="Thumb"?"Tip":"Distal"))
+    const selected=[...new Set(idParts[4])].filter(i=>[2,3].some(k=>J[4*i+k]===id&&W[4*i+k]>.75))
     assert.ok(id>=0&&selected.length>=3, name+" has no skinned fingertip")
     return selected
   })
@@ -199,16 +236,21 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     if(anim.name==="sitSeiza"||anim.channels.length<10)continue
     const last=j.accessors[anim.samplers[0].input].count-1
     const greeting=["wave","hello"].includes(anim.name)
-    const steps=greeting?last:8
+    const steps=greeting||["think","clap","hug","proud","shy","work"].includes(anim.name)?last:8
     for(let i=0;i<=steps;i++){
       const f=i*last/steps
       xyz.set(rest)
       pose(j,a,arr,xyz,anim.name,f)
       armSamples++
-      for(const g of [geoms.Hand,geoms.Dress])g.boundsTree.refit()
-      if(geoms.Hand.boundsTree.bvhcast(geoms.Dress.boundsTree,mat,{
-        intersectsTriangles:(a,b)=>a.intersectsTriangle(b)
-      }))issues.push(file+" "+anim.name+" f"+f+" hand/dress overlap")
+      checkFingers(anim.name+" f"+f)
+      for(const name of ["Hand","Dress","PalmL","PalmR","CuffL","CuffR","Upper"])geoms[name].boundsTree.refit()
+      for(const [l,r] of [["Hand","Dress"],["PalmL","PalmR"],["CuffL","CuffR"],
+         ["PalmL","CuffR"],["PalmR","CuffL"],["PalmL","Upper"],["PalmR","Upper"],
+         ["CuffL","Upper"],["CuffR","Upper"]]){
+        if(geoms[l].boundsTree.bvhcast(geoms[r].boundsTree,mat,{
+          intersectsTriangles:(a,b)=>a.intersectsTriangle(b)
+        }))issues.push(file+" "+anim.name+" f"+f+" "+l+"/"+r+" overlap")
+      }
       if(greeting&&i===Math.floor(steps/2)){
         const tips=tipIds.map(ids=>{
           const v=new T.Vector3()

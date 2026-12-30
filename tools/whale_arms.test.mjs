@@ -1,0 +1,48 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { gestureTracks, solveArm } from "./whale_arms.mjs"
+
+// Forward kinematics independent of the solver, without local character assets.
+function rotate([x, y, z, w], [a, b, c]) {
+  const i = 2 * (y * c - z * b),
+    j = 2 * (z * a - x * c),
+    k = 2 * (x * b - y * a)
+  return [a + w * i + y * k - z * j, b + w * j + z * i - x * k, c + w * k + x * j - y * i]
+}
+const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0)
+test("both arms reach the wrist target with palms facing one another", () => {
+  for (const s of [-1, 1]) {
+    const target = [-0.025 + s * 0.03, 0.675, 0.208]
+    const [shoulder, elbow, hand] = solveArm(s, target, [s, -1, 0], [0, 1, 0.48], [-s, 0, 0])
+    const upper = rotate(shoulder, [s < 0 ? -0.021 : 0.025, -0.11, 0.01])
+    const lower = rotate(shoulder, rotate(elbow, [s * 0.064, -0.09, -0.001]))
+    const base = [s < 0 ? -0.11 : 0.056, 0.715, 0.05]
+    base.forEach((x, i) => assert.ok(Math.abs(x + upper[i] + lower[i] - target[i]) < 1e-6))
+    const palm = rotate(shoulder, rotate(elbow, rotate(hand, [0, 0, 1])))
+    assert.ok(-s * palm[0] > 0.999)
+  }
+})
+test("gesture tracks return to rest and have no sudden flips", () => {
+  for (const name of ["wave", "hello", "hug", "clap", "shy", "think", "proud", "work"]) {
+    for (const s of [-1, 1]) {
+      const tracks = gestureTracks(name, s, [1, 2, 3])
+      if (!tracks) {
+        assert.ok(s < 0 && ["wave", "hello", "think"].includes(name))
+        continue
+      }
+      for (const [id, , sample] of tracks) {
+        let prev = sample(0, 0)
+        for (let f = 1; f <= 60; f++) {
+          const q = sample(0, f / 60)
+          assert.ok(Math.abs(dot(q, q) - 1) < 1e-6)
+          assert.ok(
+            Math.abs(dot(prev, q)) > Math.cos((8 * Math.PI) / 180),
+            name + " joint " + id + " frame " + f,
+          )
+          prev = q
+        }
+        assert.ok(dot(prev, sample(0, 0)) > 0.999999)
+      }
+    }
+  }
+})

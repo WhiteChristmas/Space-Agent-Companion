@@ -127,6 +127,13 @@ function buildSkinPng(size=64,hand=false){
       const d=(v-lashStart)/.05
       const lashAlpha=hand?0:Math.max(0,Math.min(1,d))*Math.pow(edgeTaper,.25)
       const k=row+1+x*3
+      if(hand){
+        const nail=Math.max(0,Math.min(1,(u-.63)/.22))
+        raw[k]=Math.round(skinR*(1-nail)+249*nail)
+        raw[k+1]=Math.round(skinG*(1-nail)+183*nail)
+        raw[k+2]=Math.round(skinB*(1-nail)+191*nail)
+        continue
+      }
       raw[k]=Math.round(skinR*(1-lashAlpha)+30*lashAlpha)
       raw[k+1]=Math.round(skinG*(1-lashAlpha)+41*lashAlpha)
       raw[k+2]=Math.round(skinB*(1-lashAlpha)+71*lashAlpha)

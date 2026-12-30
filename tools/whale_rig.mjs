@@ -1,3 +1,4 @@
+import {gestureTracks} from "./whale_arms.mjs"
 import {handRig} from "./whale_hands.mjs"
 import {portraitRig,profiles,rot} from "./portrait_rig.mjs"
 import {seatRig} from "./whale_seat.mjs"
@@ -196,8 +197,6 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
     const hairTurn=t=>name==="shake"?turn*.35*sin(2*t-.55):turn*.22*sin(t-.55)
     const hairPitch=name==="bow"?5.5:1.4
     const wave=name==="wave"||name==="hello"
-    const phase=(u,delay)=>ramp(delay,.32+delay,u)*ramp(.92+delay,.69+delay,u)
-    const flick=u=>Math.sin((u-.28)*Math.PI*8)*ramp(.25,.36,u)*ramp(.77,.66,u)
     clip(name,duration,[
       [spine,"rotation",t=>rot(torsoX(t)*.45,torsoY(t)*.45,torsoZ(t)*.45)],
       [chest,"rotation",t=>rot(torsoX(t)*.55,torsoY(t)*.55,torsoZ(t)*.55)],
@@ -210,7 +209,8 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
       [backHairR,"rotation",t=>rot(hairPitch*beat(t),hairTurn(t),2.2*sin(t-.5)+Math.min(3,swing*.2)*sin(t-.4))],
       ...[left,right].flatMap((shoulder,i)=>{
         const s=i?1:-1
-        const greet=wave&&i===1
+        const gesture=gestureTracks(name,s,[shoulder,i?rightElbow:leftElbow,i?rightHand:leftHand])
+        if(gesture)return gesture
         const raise=wave?1:lift*(asymmetric&&!i ? .45 : .85)
         const spread=wave?1:Math.min(11,swing*.45+raise*.25)
         const present=i&&["explain","chat","talk"].includes(name)
@@ -219,20 +219,20 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
         const p=(u,lag)=>ramp(.02+lag,.43+lag,u)*ramp(.98,.53+lag,u)
         return [
           [shoulder,"rotation",(t,u)=>{
-            const a=greet?phase(u,0):p(u,0)
-            const z=greet?29:emphatic?30:spread-5
-            return rot(-5+(greet?-15:-raise*.75)*a,-s*(greet?8:3)*a,s*(-5+(z+5)*a))
+            const a=p(u,0)
+            const z=emphatic?30:spread-1
+            return rot(-5-raise*.75*a,-s*3*a,s*(-1+(z+1)*a))
           }],
           [i?rightElbow:leftElbow,"rotation",(t,u)=>{
-            const a=greet?phase(u,.035):p(u,.045)
-            const bend=greet?96:emphatic?52:present?15:-4-raise*.25
-            return rot(5+(greet?-13:present?-35:-raise)*a,-s*15*(1-(greet?1:.25)*a),
-              s*(-4+(bend+4)*a+(greet?3*flick(u):0)))
+            const a=p(u,.045)
+            const bend=emphatic?52:present?15:-4-raise*.25
+            return rot(5+(present?-35:-raise)*a,-s*15*(1-.25*a),
+              s*(-4+(bend+4)*a))
           }],
           [i?rightHand:leftHand,"rotation",(t,u)=>{
-            const a=greet?phase(u,.055):p(u,.08)
-            return rot(21+(greet?-9:present?-16:2)*a,-s*21*(1-(greet?1:.35)*a),
-              s*(-7+(greet?25:present?14:2)*a+(greet?13*flick(u):0)))
+            const a=p(u,.08)
+            return rot(21+(present?-16:2)*a,-s*21*(1-.35*a),
+              s*(-7+(present?14:2)*a))
           }]
         ]
       }),
@@ -278,7 +278,7 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
       const s=i?1:-1
       return [id,"rotation",(_,u)=>{
         const p=u<.5?ramp(.01,.20,u):ramp(.92,.75,u)
-        return rot(-5-10*p-9*sin(Math.PI*p),-s*16*p,s*(7*sin(Math.PI*p)-5-7*p))
+        return rot(-5-10*p-9*sin(Math.PI*p),-s*16*p,s*(7*sin(Math.PI*p)-1-11*p))
       }]
     }),
     ...[leftElbow,rightElbow].map((id,i)=>{
