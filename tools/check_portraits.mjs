@@ -34,6 +34,39 @@ for(const role of ["whale","dragon"]){
       const headMesh=doc.meshes.find(m=>m.extras?.targetNames?.includes("EA_blink"))
       assert.ok(headMesh&&headMesh.extras.targetNames.length>=20,"VRM missing Head morph targets")
       assert.ok(headMesh.extras.targetNames.includes("EA_aa"),"VRM missing EA_aa")
+      const headNode=doc.nodes.find(n=>n.mesh!==undefined&&doc.meshes[n.mesh]===headMesh)
+      const headSkin=doc.skins[headNode.skin]
+      const eyeLNode=doc.nodes.findIndex(n=>n.name==="eye.L")
+      const eyeRNode=doc.nodes.findIndex(n=>n.name==="eye.R")
+      const eyeLSkin=headSkin.joints.indexOf(eyeLNode)
+      const eyeRSkin=headSkin.joints.indexOf(eyeRNode)
+      assert.ok(eyeLSkin>=0&&eyeRSkin>=0,"VRM eye bones missing from head skin")
+      {
+        const prim=headMesh.primitives[0]
+        const jAcc=doc.accessors[prim.attributes.JOINTS_0]
+        const wAcc=doc.accessors[prim.attributes.WEIGHTS_0]
+        const jBytes=bytes(jAcc.bufferView),wBytes=bytes(wAcc.bufferView)
+        const jArr=jAcc.componentType===5123?new Uint16Array(jBytes.buffer,jBytes.byteOffset,jAcc.count*4):new Uint8Array(jBytes.buffer,jBytes.byteOffset,jAcc.count*4)
+        const wArr=new Float32Array(wBytes.buffer,wBytes.byteOffset,wAcc.count*4)
+        let eyeLVerts=0,eyeRVerts=0
+        for(let v=0;v<jAcc.count;v++){
+          for(let k=0;k<4;k++){
+            if(wArr[4*v+k]>0.01){
+              if(jArr[4*v+k]===eyeLSkin)eyeLVerts++
+              if(jArr[4*v+k]===eyeRSkin)eyeRVerts++
+            }
+          }
+        }
+        assert.ok(eyeLVerts>100&&eyeRVerts>100,`VRM head mesh eye weights too low: L=${eyeLVerts} R=${eyeRVerts}`)
+      }
+      {
+        const gl=doc.animations.find(a=>a.name==="gazeLevel")
+        const gp=doc.animations.find(a=>a.name==="gazePitch")
+        assert.deepEqual(new Set(gl.channels.map(c=>doc.nodes[c.target.node].name)),new Set(["eye.L","eye.R"]))
+        assert.ok(gl.channels.every(c=>c.target.path==="translation"),"VRM gazeLevel must use translation")
+        assert.deepEqual(new Set(gp.channels.map(c=>doc.nodes[c.target.node].name)),new Set(["eye.L","eye.R"]))
+        assert.ok(gp.channels.every(c=>c.target.path==="rotation"),"VRM gazePitch must use rotation")
+      }
       for(const anim of doc.animations){
         const isLoop=!["jawLevel","blinkLevel","gazeLevel","gazePitch"].includes(anim.name)
         for(const {target,sampler} of anim.channels){

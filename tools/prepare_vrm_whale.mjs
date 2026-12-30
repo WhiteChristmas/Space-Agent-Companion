@@ -663,6 +663,95 @@ export function prepareVrmWhale({
     })
   }
 
+  // Re-skin separated iris & eye-highlight connected components on head mesh to eye.L / eye.R.
+  // DeepSeek-chan.vrm declares VRMC_vrm.lookAt.type="expression" and leaves eye.L/eye.R unweighted
+  // on head_00001.002.P0, so gazeLevel/gazePitch otherwise rotate empty bones.
+  {
+    const headMesh = doc.meshes[doc.nodes[headMeshNode].mesh]
+    const headPrim = headMesh.primitives[0]
+    const headSkin = doc.skins[doc.nodes[headMeshNode].skin]
+    const eyeLSkinIdx = headSkin.joints.indexOf(B.eyeL)
+    const eyeRSkinIdx = headSkin.joints.indexOf(B.eyeR)
+    if (eyeLSkinIdx < 0 || eyeRSkinIdx < 0) {
+      throw Error(`eye.L (${eyeLSkinIdx}) or eye.R (${eyeRSkinIdx}) missing from head skin joints`)
+    }
+    const posA = readAcc(headPrim.attributes.POSITION)
+    const idxA = readAcc(headPrim.indices)
+    const jntA = readAcc(headPrim.attributes.JOINTS_0)
+    const wgtA = readAcc(headPrim.attributes.WEIGHTS_0)
+    const blinkAccIdx = headPrim.targets?.[targetIdx["EA_blink"]]?.POSITION
+    if (blinkAccIdx === undefined) throw Error("EA_blink POSITION morph target missing on head prim 0")
+    const blinkDelta = readAcc(blinkAccIdx)
+
+    const nV = posA.count
+    const uf = Int32Array.from({ length: nV }, (_, i) => i)
+    const ufFind = i => {
+      while (uf[i] !== i) { uf[i] = uf[uf[i]]; i = uf[i] }
+      return i
+    }
+    const ufJoin = (a, b) => {
+      const ra = ufFind(a), rb = ufFind(b)
+      if (ra !== rb) uf[ra] = rb
+    }
+    for (let i = 0; i < idxA.data.length; i += 3) {
+      ufJoin(idxA.data[i], idxA.data[i + 1])
+      ufJoin(idxA.data[i + 1], idxA.data[i + 2])
+    }
+    const comps = new Map()
+    for (let v = 0; v < nV; v++) {
+      const r = ufFind(v)
+      let list = comps.get(r)
+      if (!list) { list = []; comps.set(r, list) }
+      list.push(v)
+    }
+
+    const JntCtor = jntA.componentType === 5123 ? Uint16Array : Uint8Array
+    const newJnt = new JntCtor(jntA.data)
+    const newWgt = new Float32Array(wgtA.data)
+    let leftCount = 0, rightCount = 0
+    for (const vs of comps.values()) {
+      if (vs.length < 10 || vs.length > 150) continue
+      let minX = Infinity, maxX = -Infinity
+      let minY = Infinity, maxY = -Infinity
+      let minZ = Infinity, maxZ = -Infinity
+      let minAbsX = Infinity, maxAbsX = -Infinity
+      let sumX = 0, blinkMoved = 0
+      for (const v of vs) {
+        const x = posA.data[v * 3], y = posA.data[v * 3 + 1], z = posA.data[v * 3 + 2]
+        const ax = Math.abs(x)
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (ax < minAbsX) minAbsX = ax
+        if (ax > maxAbsX) maxAbsX = ax
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+        if (z < minZ) minZ = z
+        if (z > maxZ) maxZ = z
+        sumX += x
+        const bx = blinkDelta.data[v * 3], by = blinkDelta.data[v * 3 + 1], bz = blinkDelta.data[v * 3 + 2]
+        if (Math.hypot(bx, by, bz) > 1e-4) blinkMoved++
+      }
+      if (blinkMoved !== 0) continue
+      if (minY < 1.480 || maxY > 1.522) continue
+      if (minZ < 0.318 || maxZ > 0.335) continue
+      if (minAbsX < 0.022 || maxAbsX > 0.060) continue
+      const isLeft = sumX / vs.length > 0
+      const j = isLeft ? eyeLSkinIdx : eyeRSkinIdx
+      for (const v of vs) {
+        newJnt[v * 4] = j; newJnt[v * 4 + 1] = 0; newJnt[v * 4 + 2] = 0; newJnt[v * 4 + 3] = 0
+        newWgt[v * 4] = 1; newWgt[v * 4 + 1] = 0; newWgt[v * 4 + 2] = 0; newWgt[v * 4 + 3] = 0
+      }
+      if (isLeft) leftCount += vs.length
+      else rightCount += vs.length
+    }
+    if (leftCount < 120 || rightCount < 120) {
+      throw Error(`Expected >=120 iris/highlight verts per eye, got L=${leftCount} R=${rightCount}`)
+    }
+    headPrim.attributes.JOINTS_0 = appendAccessor(newJnt, "VEC4", jntA.componentType, false)
+    headPrim.attributes.WEIGHTS_0 = appendAccessor(newWgt, "VEC4", 5126, false)
+    console.log(`VRM eye skinning: eye.L (joint ${eyeLSkinIdx})=${leftCount} verts, eye.R (joint ${eyeRSkinIdx})=${rightCount} verts`)
+  }
+
   // Build relaxed standing pose overrides (lower T-pose arms gently to sides + soft finger curl).
   // Remember world axes: +X = left, +Y = up, +Z = forward.
   // Left arm (+X) rotates -Z to hang down; Right arm (-X) rotates +Z to hang down.
@@ -1230,26 +1319,46 @@ export function prepareVrmWhale({
     p.setM("EA_blink", u)
   }, { includeMorph: true, loop: false })
 
-  function addEyeClip(name, fn) {
+  // Use distinct transform paths so blendLayer 3 (gazeLevel) and blendLayer 4 (gazePitch)
+  // compose cleanly on both PICO Spatial SDK and Three.js without overwriting each other.
+  {
     const times = new Float32Array([0, 0.5, 1.0])
     const timeAcc = appendAccessor(times, "SCALAR", 5126, true)
-    const samplers = []
-    const channels = []
-    for (const node of [B.eyeL, B.eyeR]) {
-      if (node < 0) continue
+    const eyeNodes = [
+      { node: B.eyeL, sideSign: 1 },
+      { node: B.eyeR, sideSign: -1 },
+    ].filter(e => e.node >= 0)
+
+    const hSamplers = [], hChannels = []
+    for (const { node, sideSign } of eyeNodes) {
+      const buf = new Float32Array(9)
+      for (let i = 0; i < 3; i++) {
+        const s = i - 1 // -1 (char right / -X), 0 (neutral), +1 (char left / +X)
+        const dx = 0.0048 * s
+        const outward = dx * sideSign > 0
+        const dz = (outward ? -0.95 : -0.25) * sideSign * dx
+        buf.set(worldTrans(node, dx, 0, dz), i * 3)
+      }
+      const outAcc = appendAccessor(buf, "VEC3", 5126, false)
+      const sIdx = hSamplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
+      hChannels.push({ sampler: sIdx, target: { node, path: "translation" } })
+    }
+    animations.push({ name: "gazeLevel", samplers: hSamplers, channels: hChannels })
+
+    const vSamplers = [], vChannels = []
+    for (const { node } of eyeNodes) {
       const buf = new Float32Array(12)
       for (let i = 0; i < 3; i++) {
-        const [rx, ry, rz] = fn(i - 1) // -1, 0 (exact neutral), +1
-        buf.set(worldRot(node, rx, ry, rz), i * 4)
+        const s = i - 1 // -1 (down), 0 (neutral), +1 (up)
+        // Negative X rotation tilts +Z forward upward toward +Y.
+        buf.set(worldRot(node, -2.8 * s, 0, 0), i * 4)
       }
       const outAcc = appendAccessor(buf, "VEC4", 5126, false)
-      const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
-      channels.push({ sampler: sIdx, target: { node, path: "rotation" } })
+      const sIdx = vSamplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
+      vChannels.push({ sampler: sIdx, target: { node, path: "rotation" } })
     }
-    animations.push({ name, samplers, channels })
+    animations.push({ name: "gazePitch", samplers: vSamplers, channels: vChannels })
   }
-  addEyeClip("gazeLevel", s => [0, 18 * s, 0])
-  addEyeClip("gazePitch", s => [12 * s, 0, 0])
 
   doc.animations = animations
   doc.buffers[0].byteLength = offset

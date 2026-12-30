@@ -1,6 +1,7 @@
 package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 
 import android.media.MediaPlayer
+import com.example.picospatialdemo.pa7f3c912.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.tween
@@ -651,6 +652,7 @@ private fun MascotModelViewport(
             val target = activeRig.viewerProbe.components[LookAtComponent::class.java]
             val identity = Quat.identity()
             var readProbe = target != null
+            var probeLogged = false
             target?.setViewerAsTarget()
             val headStates = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
@@ -674,6 +676,13 @@ private fun MascotModelViewport(
                     fallbackYawDeg = currentEyeGaze.value.headYaw,
                     fallbackPitchDeg = currentEyeGaze.value.headPitch,
                 )
+                if (BuildConfig.DEBUG && !probeLogged && userPose.probeActive) {
+                    probeLogged = true
+                    android.util.Log.i(
+                        "NaiwaRig",
+                        "Viewer probe active: neck=(${userPose.neckYawDeg}, ${userPose.neckPitchDeg}) gaze=(${userPose.gazeTarget.x}, ${userPose.gazeTarget.y})",
+                    )
+                }
                 userGazeTarget = userPose.gazeTarget
                 val skelPoses = activeRig.skeletonPoses
                 if (skelPoses.isNotEmpty() && hemJoints.isNotEmpty()) {
