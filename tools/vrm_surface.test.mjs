@@ -1,6 +1,8 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-import {faceTint,irisMask,knitRoughness,footprint} from "./vrm_surface.mjs"
+import {inflateSync} from "node:zlib"
+import {buildLegBriefsPng} from "./prepare_vrm_whale.mjs"
+import {hairOcclusion,faceTint,irisMask,knitRoughness,footprint} from "./vrm_surface.mjs"
 
 test("cheeks are symmetric and the back of the head stays neutral",()=>{
   const c=faceTint(.055,1.473,.325)
@@ -33,4 +35,28 @@ test("contact shadow has a transparent perimeter and never drops below ground",(
   assert.ok(pos.every((v,i)=>i%3!==1||v>=0))
   assert.ok(rgba[3]>0&&rgba[3]<65)
   assert.ok(rgba.slice(-24*4).every((v,i)=>i%4!==3||v===0))
+})
+
+test("only nearby hair above the surface casts a soft shadow",()=>{
+  const sample=hairOcclusion([{pos:[-.01,-.01,.01, .01,-.01,.01, 0,.02,.01],indices:[0,1,2]}])
+  const shade=sample(0,0,0,0,0,1)
+  assert.ok(shade>0&&shade<1)
+  assert.equal(sample(0,0,0,0,0,-1),0)
+  assert.equal(sample(0,0,-.05,0,0,1),0)
+  assert.equal(sample(0,0,.01,0,0,1),0)
+})
+
+test("ribbon stays on the front panel and clear of the cuff",()=>{
+  const png=buildLegBriefsPng()
+  const raw=inflateSync(png.subarray(41,41+png.readUInt32BE(33)))
+  function rgb(x,y,back=false){
+    const col=Math.round(((back ? .52 : .02)+.46*x/.165)*1023)
+    const off=Math.round((1-y/1.04)*1023)*3073+1+col*3
+    return [...raw.subarray(off,off+3)]
+  }
+  const [r,g,b]=rgb(.016,.966)
+  assert.ok(b>g&&g>r&&b-r>60)
+  assert.ok(rgb(.016,.966,true).every(c=>c>230))
+  assert.deepEqual(rgb(.016,.50),rgb(.016,.50,true))
+  assert.ok(rgb(0,.962)[0]>245)
 })

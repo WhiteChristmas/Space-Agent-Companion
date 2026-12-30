@@ -41,6 +41,12 @@ export function solveLapArm(s, upper, lower) {
     [-.22*s,-.34,1], [0,-1,-.34], [s,0,0], [0,-1,0])
 }
 
+// Open palm toward the viewer, elbow low and outside the long side locks.
+export function solveGreetingArm(upper, lower, beat) {
+  return solveChain(upper, lower, [.26,-.035+.023*beat,.225], [.35,-1,0],
+    [1,.36+.15*beat,.25], [-.2,1,.45], [1,0,0], [0,-1,0])
+}
+
 // Trace two mirrored half-hearts in front of the chest. Leave room at
 // the centre for the flared cuffs when both wrists come together.
 export function solveHeartArm(s, upper, lower, phase) {

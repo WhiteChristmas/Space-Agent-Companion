@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { gestureTracks, solveArm, solveLapArm } from "./whale_arms.mjs"
+import { gestureTracks, solveArm, solveLapArm, solveGreetingArm } from "./whale_arms.mjs"
 
 // Forward kinematics independent of the solver, without local character assets.
 function rotate([x, y, z, w], [a, b, c]) {
@@ -60,5 +60,15 @@ test("VRM lap pose directs palms down and keeps elbows outside the wrists", () =
     assert.ok(palm[1] < -.9)
     const tip = rotate(a, rotate(b, rotate(c, [s,0,0])))
     assert.ok(tip[1] < -.2 && tip[2] > .9 && s * tip[0] < 0)
+  }
+})
+
+test("greeting keeps the palm open above the elbow throughout the wrist beat",()=>{
+  const upper=[.245,-.053,.007],lower=[.248,-.014,.004]
+  for(let step=-10;step<=10;step++){
+    const [a,b,c]=solveGreetingArm(upper,lower,step/10)
+    const fore=rotate(a,rotate(b,lower))
+    const palm=rotate(a,rotate(b,rotate(c,[0,-1,0])))
+    assert.ok(fore[1]>.1 && palm[1]>.7 && palm[2]>.1)
   }
 })

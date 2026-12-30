@@ -2,9 +2,9 @@
 // CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 44 expressive body animations
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
 // Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
-import { faceTint, irisMask, footprint, knitRoughness } from "./vrm_surface.mjs"
+import { faceTint, irisMask, footprint, knitRoughness, hairOcclusion } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
-import { solveLapArm, solveHeartArm } from "./whale_arms.mjs"
+import { solveLapArm, solveHeartArm, solveGreetingArm } from "./whale_arms.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
@@ -33,10 +33,10 @@ public static class VrmHairGrader {
     private static readonly float[,] RAMP = {
         { 22f,  28f,  66f },
         { 40f,  50f, 109f },
-        { 71f,  89f, 155f },
-        { 130f, 143f, 192f },
-        { 166f, 176f, 214f },
-        { 188f, 196f, 226f },
+        { 64f,  89f, 157f },
+        { 114f, 155f, 205f },
+        { 147f, 197f, 228f },
+        { 178f, 219f, 241f },
     };
 
     private static float Clamp01(float x) { return x < 0f ? 0f : (x > 1f ? 1f : x); }
@@ -371,7 +371,7 @@ function roughnessPng(size, sample) {
   return rgbPng(size, size, raw)
 }
 
-function buildLegBriefsPng() {
+export function buildLegBriefsPng() {
   const W = 1024, H = 1024
   const stride = W * 3 + 1
   const raw = Buffer.alloc(H * stride)
@@ -431,19 +431,32 @@ function buildLegBriefsPng() {
         g = 251 + d
         b = 255 + d * 0.7
 
-        // Delicate pale-blue/white center-front satin bow
-        if (isFront && ax < 0.026 && Math.abs(y - 0.962) < 0.015) {
-          const dy = Math.abs(y - 0.962)
-          const loopY = 0.004 + (ax / 0.024) * 0.009
-          const inKnot = ax < 0.0055 && dy < 0.0055
-          const inLoop = ax >= 0.004 && ax < 0.024 && dy < loopY && Math.abs(dy - loopY * 0.45) < 0.0048
-          const inTail = ax >= 0.003 && ax < 0.012 && y < 0.960 && y > 0.948 && Math.abs(ax - 0.003 - (0.960 - y) * 0.65) < 0.0032
-          if (inKnot || inLoop || inTail) {
-            const k = inKnot ? 0.85 : 0.75
-            r = mix(r, 204, k)
-            g = mix(g, 224, k)
-            b = mix(b, 250, k)
-          }
+        // Mirror the embroidery about the centre with the existing atlas UVs.
+        const ink = (R,G,B,a) => { r=mix(r,R,a); g=mix(g,G,a); b=mix(b,B,a) }
+        const stroke = (distance,width) => 1-smooth(width-.0006,width+.0006,Math.abs(distance))
+        ink(155,184,237,.82*stroke(edgeDist-.003,.0024))
+        ink(189,208,250,.94*stroke(edgeDist-.009,.0012))
+        ink(166,190,238,.80*stroke(Math.abs(y-.984)-.009,.0017))
+        // Small four-point stars and bubbles on alternating rows.
+        if (edgeDist>.013 && y<.969 && ax>.032 && ax<.125) {
+          const row=Math.round((y-.944)/.026)
+          const dx=Math.abs((ax-.04+(row%2)*.013)/.026-Math.round((ax-.04+(row%2)*.013)/.026))*.026
+          const dy=Math.abs(y-.944-row*.026)
+          if(row%2) ink(150,203,232,.85*stroke(Math.hypot(dx,dy)-.0025,.0011))
+          else ink(158,174,231,.94*(1-smooth(.065,.085,Math.sqrt(dx)+Math.sqrt(dy))))
+        }
+        // Folded periwinkle ribbon and a pearl centre.
+        if(isFront && ax<.034 && y>.929 && y<.99){
+          const dy=y-.962
+          const tail=stroke(ax-.004+dy*.56,.005)*(1-smooth(-.004,0,dy))*smooth(-.030,-.027,dy)
+          ink(107,137,208,tail)
+          const loop=Math.hypot((ax-.016)/.014,(dy-.26*ax)/.011)
+          ink(98,125,195,1-smooth(.96,1.06,loop))
+          ink(156,193,247,1-smooth(.72,.88,loop))
+          ink(228,242,255,stroke(loop-.62,.09)*smooth(.004,.012,ax))
+          const pearl=Math.hypot(ax,dy)
+          ink(105,128,204,1-smooth(.006,.007,pearl))
+          ink(255,247,224,1-smooth(.004,.005,pearl))
         }
       }
 
@@ -673,6 +686,8 @@ export function prepareVrmWhale({
       pbr.roughnessFactor = .54
       m.extensions = { KHR_materials_anisotropy: { anisotropyStrength: .58, anisotropyRotation: 1.5708 } }
     }
+    // A warm reflected fill keeps the open smile from reading as a dark hole.
+    if (m.name === "DeepSeek_Mouth_Inner") pbr.baseColorFactor = [.67,.175,.20,1]
     if (m.name === "Material_skin_unified") pbr.roughnessFactor = .8
     if (CLOTH_MATS.has(m.name)) {
       m.extensions = { KHR_materials_sheen: { sheenColorFactor: [.085,.095,.14], sheenRoughnessFactor: .74 } }
@@ -879,6 +894,11 @@ export function prepareVrmWhale({
     attr.COLOR_0 = colors(tint)
   }
 
+  const locks = doc.meshes.flatMap(m=>m.primitives)
+    .filter(p=>doc.materials[p.material].name==="Material_hair")
+    .map(p=>({pos:readAcc(p.attributes.POSITION).data,indices:readAcc(p.indices).data}))
+  const occlusion = hairOcclusion(locks)
+
   // Keep the roots on the head, but let the ends of long locks hang
   // against the back instead of swinging rigidly through the forearms.
   const chestIndex = doc.skins[0].joints.indexOf(B.chest)
@@ -887,6 +907,15 @@ export function prepareVrmWhale({
     if (doc.materials[prim.material].name !== "Material_hair") continue
     const a = prim.attributes
     const { data: pos, count } = readAcc(a.POSITION)
+    const normals = readAcc(a.NORMAL).data
+    const shade = new Uint8Array(count*4)
+    for (let i=0;i<count;i++){
+      const k=3*i,x=pos[k],y=pos[k+1],z=pos[k+2]
+      const ao=occlusion(x,y,z,normals[k],normals[k+1],normals[k+2])
+      const tip=1-smooth(1.04,1.43,y)
+      shade.set([(255-76*tip)*(1-.44*ao),255*(1-.39*ao),255*(1-.26*ao),255],4*i)
+    }
+    a.COLOR_0=colors(shade)
     const { data: joints, componentType } = readAcc(a.JOINTS_0)
     const { data: weights } = readAcc(a.WEIGHTS_0)
     let changed = false
@@ -1121,8 +1150,22 @@ export function prepareVrmWhale({
     const face = doc.materials[headPrim.material].pbrMetallicRoughness
     face.metallicRoughnessTexture = roughTexture("IrisGloss", size, (x,y) => mask[y*size+x] ? .28 : .87)
     const tint = new Uint8Array(nV * 4).fill(255)
-    for (let i=0; i<nV; i++) if (!isEye(i)) {
-      tint.set(faceTint(...posA.data.subarray(i*3, i*3+3)), i*4)
+    for (let i=0; i<nV; i++) {
+      const at=i*3
+      if (isEye(i)) {
+        tint.set([255,228,210,255], i*4)
+        continue
+      }
+      const x=posA.data[at],y=posA.data[at+1],z=posA.data[at+2]
+      const rgba=faceTint(x,y,z)
+      // Restrict the fringe shadow to the forehead. Avoid the animated lids and mouth.
+      if(y>1.505 && z>.285){
+        const k=occlusion(x,y,z,0,.3,.95)*smooth(1.505,1.535,y)
+        rgba[0]-=Math.round(27*k)
+        rgba[1]-=Math.round(56*k)
+        rgba[2]-=Math.round(38*k)
+      }
+      tint.set(rgba,i*4)
     }
     headPrim.attributes.COLOR_0 = colors(tint)
     headPrim.attributes.JOINTS_0 = appendAccessor(newJnt, "VEC4", jntA.componentType, false)
@@ -1303,8 +1346,9 @@ export function prepareVrmWhale({
     p.addR(B.shL, 0, 0, 2.4 * breath)
     p.addR(B.shR, 0, 0, -2.4 * breath)
     p.addR(B.chest, -1.4 * breath, 0, 0)
-    p.setM("EA_brow_relaxed", .21 * breath)
-    p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 1.8 * Math.sin(u * TAU))
+    p.setM("EA_brow_relaxed", .14 * breath)
+    p.setM("EA_happy_mouth", .22 + .13 * breath)
+    p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 4.5 * breath + 1.8 * s)
     p.addR(B.uArmL, 0, 0, -2.5 * s)
     p.addR(B.uArmR, 0, 0, 2.5 * s)
     addSecondaryMotion(p, u, 0.85)
@@ -1696,10 +1740,16 @@ export function prepareVrmWhale({
   })
   habit("tailGreeting", 2.6, (p,e,s,u) => {
     p.addR(B.chest,3*e,6*e,-4*e)
-    p.addR(B.head,-3*e,-9*e,10*e)
+    p.addR(B.head,-3*e,-6*e,17*e)
+    const chain = solveGreetingArm(bindLink(B.lArmL),bindLink(B.handL),s)
+    p.armWeight = smooth(.03,.36,u)*(1-smooth(.65,.98,u))
+    p.armPose = new Map([B.uArmL,B.lArmL,B.handL].map((node,i)=>[node,bindRotation(node,chain[i])]))
+    fingerCurlBones.L.forEach((f,i)=>{p.rot.get(f)[2] *= 1 + (i<3 ? -.7 : .55)*p.armWeight})
     tailBones.forEach((b,i)=>p.addR(b,3*e,10*e*Math.sin(2*TAU*u-i*.6),0))
-    p.setM("EA_happy_eye", .56*e)
+    p.setM("EA_happy_eye", .12*e)
+    p.setM("EA_brow_happy", .44*e)
     p.setM("EA_happy_mouth", .72*e)
+    p.setM("EA_aa", .64*e)
   })
   habit("curiousLean", 3.2, (p,e,s) => {
     p.addR(B.spine,6*e,5*e,3*e)

@@ -1,9 +1,9 @@
 // All distances use the local VRM bind pose in metres.
 export function faceTint(x,y,z) {
   // Keep the centre of the face neutral. Only the front outer cheeks warm up.
-  const cheek=Math.exp(-(((Math.abs(x)-.055)/.023)**2+((y-1.473)/.013)**2))
+  const cheek=Math.exp(-(((Math.abs(x)-.05)/.026)**2+((y-1.473)/.013)**2))
     *Math.max(0,Math.min(1,(z-.284)/.025))
-  return [255,Math.round(255-62*cheek),Math.round(255-45*cheek),255]
+  return [255,Math.round(255-78*cheek),Math.round(255-36*cheek),255]
 }
 
 // Only paint triangles of the two iris islands. Their bounding rectangles
@@ -58,4 +58,44 @@ export function footprint(){
     }
   }
   return {pos,rgba,indices}
+}
+
+// Approximate local occlusion from the solid angle of adjacent hair triangles.
+// Sample only hair, so moving hands never leave a permanent shadow. Values
+// are baked into linear vertex colours, without another runtime texture.
+export function hairOcclusion(parts) {
+  const radius=.043, cells=new Map()
+  const key=(x,y,z)=>Math.floor(x/radius)+256*Math.floor(y/radius)+65536*Math.floor(z/radius)
+  for(const {pos,indices} of parts){
+    for(let t=0;t<indices.length;t+=3){
+      const a=3*indices[t],b=3*indices[t+1],c=3*indices[t+2]
+      const u=pos[b]-pos[a],v=pos[b+1]-pos[a+1],w=pos[b+2]-pos[a+2]
+      const p=pos[c]-pos[a],q=pos[c+1]-pos[a+1],r=pos[c+2]-pos[a+2]
+      const nx=v*r-w*q,ny=w*p-u*r,nz=u*q-v*p
+      const x=pos[a]+(u+p)/3,y=pos[a+1]+(v+q)/3,z=pos[a+2]+(w+r)/3
+      const id=key(x,y,z)
+      if(!cells.has(id))cells.set(id,[])
+      cells.get(id).push({x,y,z,nx,ny,nz})
+    }
+  }
+  const offsets=[]
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++)offsets.push(i+256*j+65536*k)
+  return (x,y,z,nx,ny,nz)=>{
+    let total=0
+    const id=key(x,y,z)
+    for(const offset of offsets){
+      const cell=cells.get(id+offset)
+      if(!cell)continue
+      for(const tri of cell){
+        const u=tri.x-x,v=tri.y-y,w=tri.z-z
+        const d=u*u+v*v+w*w
+        if(d>=radius*radius)continue
+        const cosine=nx*u+ny*v+nz*w-.001
+        if(cosine<=0)continue
+        const area=Math.abs(tri.nx*u+tri.ny*v+tri.nz*w)
+        total+=Math.min(.12,cosine*area/(2*Math.PI*(d+.000012)**2))*(1-d/(radius*radius))**2
+      }
+    }
+    return 1-Math.exp(-total*1.8)
+  }
 }
