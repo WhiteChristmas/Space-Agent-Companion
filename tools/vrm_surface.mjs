@@ -39,6 +39,7 @@ export function knitRoughness(v,u=0){
 
 // A feathered footprint on a shallow plane stays readable in a front-on
 // orthographic preview and from above, without a real-world floor scan.
+const shadowCenter = .264
 export function footprint(){
   const pos=[],rgba=[],indices=[],steps=24
   for(const [x,rx,rz,opacity] of [[0,.326,.19,.14],[-.092,.109,.151,.24],[.092,.109,.151,.24]]){
@@ -48,7 +49,7 @@ export function footprint(){
       for(let i=0;i<(ring?steps:1);i++){
         const t=2*Math.PI*i/steps
         const z=r*rz*Math.sin(t)
-        pos.push(x+rx*r*Math.cos(t),.001+Math.max(0,-z)*.16,.264+z)
+        pos.push(x+rx*r*Math.cos(t),.001+Math.max(0,-z)*.16,shadowCenter+z)
         rgba.push(255,255,255,Math.round(255*opacity*(1-r*r)**3))
         if(!ring)continue
         const a=base+1+(ring-1)*steps+i,b=base+1+(ring-1)*steps+(i+1)%steps
@@ -124,4 +125,44 @@ export function irisColor(x,y) {
   c=mix(c,[255,254,255],1-ramp(.115,.145,light))
   c=mix(c,[221,253,255],1-ramp(.045,.079,Math.hypot(x-.355,y-.29)))
   return c.map(Math.round)
+}
+
+// Offset the eyes, brow and smile in time. Leave vowels and blinking to playback.
+export function conversationFace(name,u){
+  const pulse=(peak,width)=>{
+    const t=Math.abs(u-peak)/width
+    return t>=1?0:(1+Math.cos(Math.PI*t))/2
+  }
+  switch(name){
+    case "listen": return {
+      EA_brow_surprised:.32*pulse(.24,.23), EA_relaxed_eye:.17*pulse(.63,.28),
+      EA_happy_mouth:.18+.23*pulse(.56,.38),
+    }
+    case "think": return {
+      EA_brow_sad:.24*pulse(.42,.38), EA_relaxed_eye:.29*pulse(.51,.36),
+      EA_happy_mouth:.18-.12*pulse(.38,.32)+.12*pulse(.8,.19),
+    }
+    case "talk": return {
+      EA_brow_happy:.28*pulse(.23,.21)+.16*pulse(.72,.22),
+      EA_happy_eye:.13*pulse(.33,.26), EA_happy_mouth:.18+.14*pulse(.54,.39),
+    }
+    case "chat": return {
+      EA_brow_happy:.34*pulse(.35,.31), EA_happy_eye:.24*pulse(.46,.36),
+      EA_happy_mouth:.18+.28*pulse(.39,.38)+.1*pulse(.8,.18),
+    }
+    case "explain": return {
+      EA_brow_surprised:.3*pulse(.26,.23), EA_brow_happy:.24*pulse(.66,.28),
+      EA_happy_mouth:.18+.19*pulse(.74,.25),
+    }
+  }
+}
+
+// Keep the projection on the floor, scaling around the shoes rather than the scene origin.
+export function groundShadow([x,y,z],settle=0){
+  const lift=Math.max(0,Math.min(1,(y-.03)/.11))
+  const depth=1+.72*settle+.12*lift
+  return {
+    scale:[1+.43*settle+.12*lift,1,depth],
+    translation:[x*.55,0,shadowCenter*(1-depth)+z*.65],
+  }
 }

@@ -1,4 +1,4 @@
-import {whaleRest,whaleTouch,glance} from "./whaleBehavior.mjs"
+import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels} from "./whaleBehavior.mjs"
 import {WhaleDynamics} from "./dynamics.mjs"
 import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
 import React,{useEffect,useRef,useState} from "react"
@@ -106,6 +106,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let head,horizontal,vertical,blinker,seatExit=null
     let dynamics
     let isVrm=false,headMeshes=[]
+    const speech=new PreviewSpeech()
     const overrides=[]
     function overlayFace(mesh,index,value){
       const weights=mesh.morphTargetInfluences
@@ -210,14 +211,13 @@ export function Avatar({pet,modelFile,onPortrait}) {
       }
       for(const {bone,base} of hemJoints)bone.quaternion.copy(base)
       mixer.update(dt);last=t
+      const vowels=speech.step(dt,clipName==="talk")
       for(const hm of headMeshes){
         const morph=hm.morphTargetDictionary,weights=hm.morphTargetInfluences
         if(blinkVal>0)overlayFace(hm,morph.EA_blink,Math.max(blinkVal,weights[morph.EA_blink]))
-        // The preview receives speaking state only, never headset PCM.
-        if(clipName==="talk"){
-          const k=active.time*6
-          const key=["EA_aa","EA_ih","EA_ou","EA_ee","EA_oh"][Math.floor(k)%5]
-          if(morph[key]!=null)overlayFace(hm,morph[key],.46*Math.sin(Math.PI*k)**2)
+        for(let i=0;i<vowels.length;i++){
+          const index=morph[previewVowels[i]]
+          if(index!=null&&vowels[i]>weights[index])overlayFace(hm,index,vowels[i])
         }
       }
       if(grip&&!hemActive())release()

@@ -678,8 +678,7 @@ private fun MascotModelViewport(
                 if (body != null && skirt != null) listOf(body, skirt) else activeRig.skeletonPoses
             } else activeRig.skeletonPoses
             val authoredLids = setOf("sleep", "wink", "yawn", "slowBlink")
-            val mouth = FloatArray(Vowel.entries.size)
-            var voiced = false
+            val mouth = SpeechMouth()
             val headStates = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
                 val suppressed = suppressGaze(currentAct.value, currentAction.value)
@@ -755,22 +754,17 @@ private fun MascotModelViewport(
                     val clipName = currentPlayingClip.value
                     val blinkVal = currentEyeGaze.value.blink.coerceIn(0f, 1f)
                     val voiceVal = currentSpeechLevel.value().coerceIn(0f, 1f)
-                    val drive = voiceVal > .012f
-                    val shape = if (drive) currentVowel.value() else Vowel.A
-                    val alpha = 1f - kotlin.math.exp(-event.deltaTime.coerceIn(.001f, .1f) * 32f)
-                    if (drive || voiced) for (v in Vowel.entries) {
-                        val target = if (v == shape) voiceVal * v.gain else 0f
-                        mouth[v.ordinal] = if (!drive) 0f else mouth[v.ordinal] + (target - mouth[v.ordinal]) * alpha
-                    }
+                    val updateMouth = mouth.step(
+                        event.deltaTime, voiceVal, currentVowel.value(), currentAct.value == Act.LISTEN
+                    )
                     for (bs in activeRig.blendShapes) {
                         if ("EA_blink" in bs.names && clipName !in authoredLids) {
                             bs.controller.setBlendShapeWeight("EA_blink", blinkVal)
                         }
-                        if (drive || voiced) for (v in Vowel.entries) {
-                            if (v.key in bs.names) bs.controller.setBlendShapeWeight(v.key, mouth[v.ordinal])
+                        if (updateMouth) for (v in Vowel.entries) {
+                            if (v.key in bs.names) bs.controller.setBlendShapeWeight(v.key, mouth[v])
                         }
                     }
-                    voiced = drive
                 }
             }
             activeRig.postUpdateSub = subscription

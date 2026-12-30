@@ -41,6 +41,12 @@ export function solveLapArm(s, upper, lower) {
     [-.22*s,-.34,1], [0,-1,-.34], [s,0,0], [0,-1,0])
 }
 
+// Right wrist just in front of the collar, index tilted toward the chin.
+export function solveThinkingArm(upper, lower, beat) {
+  return solveChain(upper,lower,[.018,-.014+.006*beat,.335],[-1.16,-1,.1],
+    [.45,1,-.86],[.8,0,-.6],[-1,0,0],[0,-1,0])
+}
+
 // Open palm toward the viewer, elbow low and outside the long side locks.
 export function solveGreetingArm(upper, lower, beat) {
   return solveChain(upper, lower, [.26,-.035+.023*beat,.225], [.35,-1,0],

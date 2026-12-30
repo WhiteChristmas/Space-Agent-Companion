@@ -2,7 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import {inflateSync} from "node:zlib"
 import {buildLegBriefsPng} from "./prepare_vrm_whale.mjs"
-import {hairOcclusion,faceTint,irisMask,knitRoughness,footprint} from "./vrm_surface.mjs"
+import {conversationFace,groundShadow,hairOcclusion,faceTint,irisMask,knitRoughness,footprint} from "./vrm_surface.mjs"
 
 test("cheeks are symmetric and the back of the head stays neutral",()=>{
   const c=faceTint(.055,1.473,.325)
@@ -59,4 +59,30 @@ test("ribbon stays on the front panel and clear of the cuff",()=>{
   assert.ok(rgb(.016,.966,true).every(c=>c>230))
   assert.deepEqual(rgb(.016,.50),rgb(.016,.50,true))
   assert.ok(rgb(0,.962)[0]>245)
+})
+
+test("conversation expressions loop, preserve live channels and have distinct rhythms",()=>{
+  const curves=new Set()
+  for(const clip of ["listen","think","talk","chat","explain"]){
+    const frames=Array.from({length:101},(_,i)=>conversationFace(clip,i/100))
+    assert.deepEqual(frames[0],frames.at(-1))
+    for(const frame of frames)for(const [key,value] of Object.entries(frame)){
+      assert.match(key,/^EA_(brow_\w+|happy_mouth|happy_eye|relaxed_eye)$/)
+      assert.ok(value>=0&&value<.47)
+    }
+    curves.add(JSON.stringify(frames.map(f=>f.EA_happy_mouth)))
+  }
+  assert.equal(curves.size,5)
+  assert.equal(conversationFace("yawn",.5),undefined)
+})
+
+test("shadow stays grounded and expands around the feet on settling",()=>{
+  const rest=groundShadow([0,0,0])
+  assert.deepEqual(rest,{scale:[1,1,1],translation:[0,0,0]})
+  const seat=groundShadow([0,-.5,-.04],1)
+  const hop=groundShadow([0,.14,0])
+  assert.ok(seat.scale[0]>hop.scale[0]&&hop.scale[0]>1)
+  assert.equal(seat.translation[1],0)
+  assert.equal(hop.translation[1],0)
+  assert.ok(Math.abs(.264*seat.scale[2]+seat.translation[2]-.238)<1e-6)
 })

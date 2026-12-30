@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { gestureTracks, solveArm, solveLapArm, solveGreetingArm } from "./whale_arms.mjs"
+import { gestureTracks, solveArm, solveLapArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
 
 // Forward kinematics independent of the solver, without local character assets.
 function rotate([x, y, z, w], [a, b, c]) {
@@ -70,5 +70,17 @@ test("greeting keeps the palm open above the elbow throughout the wrist beat",()
     const fore=rotate(a,rotate(b,lower))
     const palm=rotate(a,rotate(b,rotate(c,[0,-1,0])))
     assert.ok(fore[1]>.1 && palm[1]>.7 && palm[2]>.1)
+  }
+})
+
+test("thinking raises the index toward the chin with the elbow outside the wrist",()=>{
+  const upper=[-.245,-.053,.007],lower=[-.248,-.014,.004]
+  for(let step=-10;step<=10;step++){
+    const [a,b,c]=solveThinkingArm(upper,lower,step/10)
+    const elbow=rotate(a,upper)
+    const fore=rotate(a,rotate(b,lower))
+    const finger=rotate(a,rotate(b,rotate(c,[-1,0,0])))
+    assert.ok(elbow[0]<-.08 && fore[1]>.07)
+    assert.ok(elbow[2]+fore[2]>.32 && finger[1]>.6 && finger[2]<-.5)
   }
 })

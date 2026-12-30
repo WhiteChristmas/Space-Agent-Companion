@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { whaleRest, whaleTouch, glance } from "./whaleBehavior.mjs"
+import { whaleRest, whaleTouch, glance, PreviewSpeech } from "./whaleBehavior.mjs"
 
 test("rest skips missing clips and preserves the sequence across sitting",()=>{
   const clips=new Set(["sitSeiza","yawn","doubleWave","slowBlink","airHeart"])
@@ -20,4 +20,20 @@ test("head shoulders and hands react on both sides without capturing the hem",()
 })
 test("short glances return to the viewer",()=>{
   assert.deepEqual([0,3,4,8,9,14].map(glance),[0,.22,0,-.26,0,.22])
+})
+
+test("preview blends vowels through body loops and releases on interruption",()=>{
+  const speech=new PreviewSpeech()
+  let previous=0, overlaps=0, pauses=0
+  for(let i=0;i<400;i++){
+    const weights=speech.step(.01,true)
+    const total=weights.reduce((a,b)=>a+b,0)
+    assert.ok(total<=.52&&Math.abs(previous-total)<.09)
+    if(weights.filter(v=>v>0).length>1)overlaps++
+    if(!total)pauses++
+    previous=total
+  }
+  assert.ok(overlaps>0&&pauses>0&&previous>0)
+  assert.ok(speech.step(.02,false).some(v=>v>0))
+  assert.ok(speech.step(.14,false).every(v=>v===0))
 })

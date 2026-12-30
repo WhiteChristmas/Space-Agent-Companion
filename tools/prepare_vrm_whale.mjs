@@ -3,9 +3,9 @@
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
 // Batch matching hair meshes while retaining all skin joints and Head morphs.
 import {batchHair, packVrm} from "./vrm_hair.mjs"
-import { faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
+import { conversationFace, groundShadow, faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
-import { solveLapArm, solveHeartArm, solveGreetingArm } from "./whale_arms.mjs"
+import { solveLapArm, solveHeartArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
@@ -1284,6 +1284,7 @@ export function prepareVrmWhale({
   }
 
   const animations = []
+  const shadowNode = doc.nodes.push({ name: "ContactShadow" }) - 1
   function addClip(name, duration, frames, fn, { includeMorph = true, loop = true } = {}) {
     const times = new Float32Array(frames)
     const rotTracks = new Map()
@@ -1296,6 +1297,8 @@ export function prepareVrmWhale({
       times[i] = duration * u
       const p = basePose()
       fn(p, u, duration * u)
+      const face = conversationFace(name, u)
+      if (face) for (const [key, value] of Object.entries(face)) p.setM(key, value)
       // Bias the resting elbow forward and out of the loose hair. Extra
       // clearance on wide head turns keeps the authored wrist arcs intact.
       if (loop) {
@@ -1377,6 +1380,17 @@ export function prepareVrmWhale({
       for(const key of ["C_UpperR","L_Upper","R_Upper"])gather(byName("DS_skirtFold_"+key),.86)
       for(const key of ["C_LowerR","L_Lower","R_Lower"])gather(byName("DS_skirtFold_"+key),.74)
     }
+    if (loop) {
+      const shadows = sampled.map(p => groundShadow(p.pos.get(B.hips) ?? [0,0,0], p.settle))
+      for (const path of ["scale", "translation"]) {
+        const rest = path === "scale" ? 1 : 0
+        const values = shadows.flatMap(shadow => shadow[path])
+        if (values.every(value => Math.abs(value - rest) < 1e-6)) continue
+        const output = appendAccessor(new Float32Array(values), "VEC3", 5126, false)
+        const sampler = samplers.push({ input: timeAcc, interpolation: "LINEAR", output }) - 1
+        channels.push({ sampler, target: { node: shadowNode, path } })
+      }
+    }
     if (morphBuf) {
       for (let i = 0; i < frames; i++) morphBuf.set(sampled[i].morph, i * nTargets)
       const outAcc = appendAccessor(morphBuf, "SCALAR", 5126, false)
@@ -1429,7 +1443,6 @@ export function prepareVrmWhale({
     p.addR(B.lArmL, -26 - 10 * s, 10, 0)
     p.addR(B.uArmR, -28 + 8 * s, 0, -10)
     p.addR(B.lArmR, -44 + 14 * s, -12, 0)
-    p.setM("EA_happy_mouth", 0.35 + 0.15 * s)
     addSecondaryMotion(p, u, 1.1)
   })
   addClip("explain", 2.2, 27, (p, u) => {
@@ -1446,10 +1459,10 @@ export function prepareVrmWhale({
     const s = Math.sin(u * TAU), w = Math.sin(u * Math.PI)
     p.addR(B.spine, 3, -3 * s, 0)
     p.addR(B.head, -3 + 2 * s, -8, 9 * w)
-    // Right arm lifted forward & forearm folded up under chin
-    p.addR(B.uArmR, -68, -14, -18)
-    p.addR(B.lArmR, -72, -24, -10)
-    p.addR(B.handR, -12, 0, 0)
+    const chain = solveThinkingArm(bindLink(B.lArmR), bindLink(B.handR), s)
+    p.armWeight = smooth(.02,.33,u)*(1-smooth(.68,.98,u))
+    p.armPose = new Map([B.uArmR,B.lArmR,B.handR].map((node,i)=>[node,bindRotation(node,chain[i])]))
+    fingerCurlBones.R.forEach((f,i)=>{p.rot.get(f)[2] *= 1 + (i<3 ? -.6 : 1.6)*p.armWeight})
     p.addR(B.uArmL, -18, 0, 6)
     p.addR(B.lArmL, -36, 12, 0)
     addSecondaryMotion(p, u, 0.7)
@@ -1994,7 +2007,8 @@ export function prepareVrmWhale({
     indices: appendAccessor(new Uint16Array(shadow.indices), "SCALAR", 5123, true),
     material: shadowMaterial,
   }] }) - 1
-  doc.scenes[doc.scene ?? 0].nodes.push(doc.nodes.push({ name: "ContactShadow", mesh: shadowMesh }) - 1)
+  doc.nodes[shadowNode].mesh = shadowMesh
+  doc.scenes[doc.scene ?? 0].nodes.push(shadowNode)
   doc.animations = animations
   batchHair(doc,Buffer.concat(chunks),appendAccessor,desktop)
   const packed = packVrm(doc,Buffer.concat(chunks))

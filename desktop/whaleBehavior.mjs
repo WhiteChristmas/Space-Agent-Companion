@@ -16,3 +16,35 @@ export function glance(seconds){
   const t=seconds%11
   return t>=2.75&&t<=3.35 ? .22 : t>=7.35&&t<=8.25 ? -.26 : 0
 }
+
+// State-only desktop preview. Sentence rhythm is independent of body clip loops.
+// [seconds, vowel index, aperture]; -1 is a closed pause.
+const phrase=[
+  [0,-1,0],[.09,0,.46],[.21,1,.24],[.3,4,.35],[.42,-1,0],
+  [.54,3,.33],[.68,0,.51],[.79,2,.26],[.91,1,.19],[1.02,-1,0],
+  [1.23,-1,0],[1.34,4,.41],[1.48,0,.28],[1.57,3,.4],[1.73,2,.23],[1.86,-1,0],
+]
+export const previewVowels=["EA_aa","EA_ih","EA_ou","EA_ee","EA_oh"]
+export class PreviewSpeech {
+  time=0
+  weights=new Float32Array(previewVowels.length)
+  step(dt,talking){
+    if(!talking){
+      this.time=0
+      const decay=Math.exp(-dt*38)
+      for(let i=0;i<this.weights.length;i++){
+        this.weights[i]*=decay
+        if(this.weights[i]<.005)this.weights[i]=0
+      }
+      return this.weights
+    }
+    this.time=(this.time+dt)%phrase.at(-1)[0]
+    const next=phrase.findIndex(point=>point[0]>this.time)
+    const [start,a,x]=phrase[next-1], [end,b,y]=phrase[next]
+    const blend=.5-.5*Math.cos(Math.PI*(this.time-start)/(end-start))
+    this.weights.fill(0)
+    if(a>=0)this.weights[a]=x*(1-blend)
+    if(b>=0)this.weights[b]=y*blend
+    return this.weights
+  }
+}
