@@ -1,4 +1,4 @@
-import {hitsHem,HemSpring} from "./hem.mjs"
+import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
 import React,{useEffect,useRef,useState} from "react"
 import * as THREE from "three"
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js"
@@ -106,7 +106,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let nextBlink=performance.now()+2800, blinkStart=-1
     const cloth=new HemSpring(),hemJoints=[]
     let grip=null,dragged=false
-    const hemActive=()=>hemJoints.length>0&&active!=null&&!["sitSeiza","jump","bow"].includes(active.getClip().name)
+    const hemActive=()=>hemJoints.length>0&&active!=null&&canPullHem(active.getClip().name,isVrm)
     function grab(e){
       dragged=false
       if(!hemActive()||!e.isPrimary||e.button!==0)return
@@ -199,7 +199,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
       mixer.update(dt);last=t
       if(grip&&!hemActive())release()
       if(hemJoints.length>0){
-        cloth.step(dt)
+        if(isVrm&&!hemActive())cloth.reset()
+        else cloth.step(dt)
         const l=cloth.lift,s=cloth.side
         for(const {bone,base,pitch,liftRoll,sideDir,sideRoll,worldRest,worldRestInv} of hemJoints){
           base.copy(bone.quaternion)
@@ -282,18 +283,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
       if(head)headBase.copy(head.quaternion)
       if(portrait&&modelFile==="whale.glb"){
         model.updateMatrixWorld(true)
-        const spec=isVrm?[
-          ["DS_skirtFold_C_UpperR",68,0,0,14],
-          ["DS_skirtFold_C_LowerR",24,0,0,10],
-          ["DS_skirtFold_L_Upper",64,18,1,14],
-          ["DS_skirtFold_L_Lower",22,10,1,10],
-          ["DS_skirtFold_R_Upper",64,18,-1,14],
-          ["DS_skirtFold_R_Lower",22,10,-1,10],
-          ["DS_skirt_8_01",50,24,1,10],
-          ["DS_skirt_6_01",50,24,-1,10],
-          ["DS_skirt_1_01",22,30,1,12],
-          ["DS_skirt_5_01",22,30,-1,12],
-        ]:[
+        const spec=isVrm?vrmHemJoints:[
           ["SkirtFront",58,0,0,8],
           ["HemFront",85,0,0,14],
           ["SkirtRight",16,8,1,4],

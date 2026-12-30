@@ -801,6 +801,37 @@ export function prepareVrmWhale({
     return { data: out, width: w, componentType: a.componentType, count: a.count }
   }
 
+  // Keep the roots on the head, but let the ends of long locks hang
+  // against the back instead of swinging rigidly through the forearms.
+  const chestIndex = doc.skins[0].joints.indexOf(B.chest)
+  if (chestIndex < 0) throw Error("VRM chest joint missing")
+  for (const mesh of doc.meshes) for (const prim of mesh.primitives) {
+    if (doc.materials[prim.material].name !== "Material_hair") continue
+    const a = prim.attributes
+    const { data: pos, count } = readAcc(a.POSITION)
+    const { data: joints, componentType } = readAcc(a.JOINTS_0)
+    const { data: weights } = readAcc(a.WEIGHTS_0)
+    let changed = false
+    for (let i = 0; i < count; i++) {
+      const anchor = .94 * (1 - smooth(1.15, 1.47, pos[i * 3 + 1]))
+      if (!anchor) continue
+      changed = true
+      const offset = 4 * i
+      let slot = offset
+      for (let j = offset + 1; j < offset + 4; j++) {
+        if (weights[j] < weights[slot]) slot = j
+      }
+      const scale = (1 - anchor) / (1 - weights[slot])
+      for (let j = offset; j < offset + 4; j++) weights[j] *= scale
+      joints[slot] = chestIndex
+      weights[slot] = anchor
+    }
+    if (changed) {
+      a.JOINTS_0 = appendAccessor(joints, "VEC4", componentType)
+      a.WEIGHTS_0 = appendAccessor(weights, "VEC4")
+    }
+  }
+
   // Split M0.P1 into Shoes (Material_lower_body) + Legs/Briefs (WhaleStockingsBriefs)
   {
     const p1 = doc.meshes[0].primitives[1]

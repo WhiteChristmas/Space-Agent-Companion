@@ -3,6 +3,12 @@ package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 import kotlin.math.abs
 import kotlin.math.min
 
+private val blocked = setOf("sitSeiza", "jump", "bow")
+private val raisedArms = setOf("wave", "hello", "cheer", "stretch", "puzzle")
+
+internal fun canPullHem(clip: String?, vrm: Boolean): Boolean =
+    !clip.isNullOrEmpty() && clip !in blocked && !(vrm && clip in raisedArms)
+
 /** Coordinates relative to the centre of the standing model, positive Y down. */
 internal fun hitsHem(x: Float, y: Float): Boolean =
     y in 0.06f..0.45f && abs(x) <= 0.17f + (y - 0.06f) * 0.38f
@@ -22,6 +28,13 @@ internal class HemMotion {
     private var side = 0f
     private var upSpeed = 0f
     private var sideSpeed = 0f
+
+    fun reset() {
+        lift = 0f
+        side = 0f
+        upSpeed = 0f
+        sideSpeed = 0f
+    }
 
     fun step(seconds: Float, target: HemPull): HemPull {
         var remaining = if (seconds.isFinite()) seconds.coerceIn(0f, .08f) else 0f

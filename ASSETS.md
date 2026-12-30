@@ -60,11 +60,13 @@ npm.cmd install --prefix build/seatqa --no-save --ignore-scripts --no-audit --no
 # 当前 VRM 版，分别检查两端生成物
 node tools/check_vrm_motion.mjs
 node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb
+node tools/check_vrm_motion.mjs app/src/main/assets/whale-portrait.glb --overlays
+node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb --overlays
 # 仅旧版 Tripo
 node tools/check_whale_seat.mjs
 ```
 
-VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、头发、头部、躯干、裙摆、腿部的相交和腿裙相交。按主导骨骼划分完整三角形，每段检查关键帧、半帧和 8 个待机切入样本。混合接缝、同一只手的指间、面部形态键、实时追视及拖裙叠加仍需人工检查。
+VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、头发、头部、躯干、裙摆、腿部的相交和腿裙相交。按主导骨骼划分完整三角形，每段检查关键帧、半帧和 8 个待机切入样本。加上 --overlays 后另测左右 28°、俯仰 15° 与多档提拉和侧拖组合。混合接缝、指间、面部形态键、连续运动与设备上的实际响应仍需人工检查。
 
 白龙娘的头显版在生成时从 48 个方向计算环境遮蔽，结果存入顶点颜色 `COLOR_0`，仅影响漫反射。面部遮蔽强度平滑减弱，避免刘海下方过暗。遮蔽颜色跟随顶点移动，不会随动作重算。模型更换后要重新检查。公开仓库可用 `node --test tools/portrait_shading.test.mjs` 在合成几何体上检查遮蔽，无需下载角色。
 

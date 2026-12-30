@@ -4,7 +4,8 @@ export function hitsHem(x,y){
 }
 
 export class HemSpring{
-  constructor(){
+  constructor(){this.reset()}
+  reset(){
     this.lift=0
     this.side=0
     this.upSpeed=0
@@ -29,3 +30,27 @@ export class HemSpring{
     }
   }
 }
+
+
+// Keep authored overhead gestures free of secondary shoulder rotation.
+const blocked=new Set(["sitSeiza","jump","bow"])
+const raisedArms=new Set(["wave","hello","cheer","stretch","puzzle"])
+export function canPullHem(clip,vrm){
+  return !!clip&&!blocked.has(clip)&&!(vrm&&raisedArms.has(clip))
+}
+
+// Bone, pitch, lift roll, side, extra roll on the pulled side.
+export const vrmHemJoints=[
+  ["DS_skirtFold_C_UpperR",68,0,0,14],
+  ["DS_skirtFold_C_LowerR",24,0,0,10],
+  ["DS_skirtFold_L_Upper",64,18,1,14],
+  ["DS_skirtFold_L_Lower",22,10,1,10],
+  ["DS_skirtFold_R_Upper",64,18,-1,14],
+  ["DS_skirtFold_R_Lower",22,10,-1,10],
+  ["DS_skirt_8_01",50,24,1,10],
+  ["DS_skirt_6_01",50,24,-1,10],
+  ["DS_skirt_1_01",22,30,1,12],
+  ["DS_skirt_5_01",22,30,-1,12],
+  ["upper_arm.L",0,32,1,12],
+  ["upper_arm.R",0,32,-1,12],
+]

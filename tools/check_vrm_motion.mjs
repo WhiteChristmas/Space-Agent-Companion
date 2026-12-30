@@ -1,6 +1,7 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
 import assert from "node:assert/strict"
 import {inflateSync} from "node:zlib"
+import {canPullHem,vrmHemJoints} from "../desktop/hem.mjs"
 import fs from "node:fs"
 import * as T from "../build/seatqa/node_modules/three/build/three.module.js"
 import {MeshBVH} from "../build/seatqa/node_modules/three-mesh-bvh/src/index.js"
@@ -101,12 +102,34 @@ const rest=new Map(idle.channels.map(({target:t,sampler:s})=>[
 let total=0,bad=0,floor=Infinity
 const clips=j.animations.filter(a=>!["jawLevel","blinkLevel","gazeLevel","gazePitch"].includes(a.name))
 assert.ok(clips.length>=33)
+roots.forEach(o=>o.updateMatrixWorld(true))
+const head=nodes[j.nodes.findIndex(n=>n.name==="head")],rad=Math.PI/180
+const spec=vrmHemJoints.map(([name,p,l,d,r])=>{
+  const bone=nodes[j.nodes.findIndex(n=>n.name===name)]
+  const rest=bone.getWorldQuaternion(new T.Quaternion())
+  return {bone,rest,inverse:rest.clone().invert(),p,l,d,r}
+})
+// Local tracking delta followed by bind-space arm and skirt corrections.
+function overlay([yaw,pitch,lift,side]){
+  head.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(pitch*rad,yaw*rad,0)))
+  for(const {bone,rest,inverse,p,l,d,r} of spec){
+    const roll=d===0?r*side:d*(l*lift+r*Math.max(0,d*side))
+    const delta=new T.Quaternion().setFromEuler(new T.Euler(-p*lift*rad,0,roll*rad))
+    bone.quaternion.multiply(delta.premultiply(inverse).multiply(rest))
+  }
+}
+const tracking=[[28,15,0,0],[-28,15,0,0],[28,-15,0,0],[-28,-15,0,0]]
+const pulls=[[0,0,.25,0],[0,0,.5,0],[0,0,.75,0],[0,0,1,0],
+  [28,15,1,1],[-28,15,1,-1],[0,0,.5,-1],[0,0,.5,1],[0,0,0,1],[0,0,0,-1]]
+const overlays=process.argv.includes("--overlays")
 for(const clip of clips){
   const count=arrays[clip.samplers[0].input].length
   const issues={}
   const q=new T.Quaternion(),vec=new T.Vector3()
   // Negative indices sample a crossfade from idle into the first four frames.
-  for(let f=-4;f<=count-1;f+=.5){
+  const cases=overlays?(canPullHem(clip.name,true)?tracking.concat(pulls):tracking):[null]
+  const step=overlays?Math.max(1,Math.floor((count-1)/8)):.5
+  for(let f=overlays?0:-4;f<=count-1;f+=step)for(const test of cases){
     const weight=f<0?(f+4)/4:1
     const at=f<0?weight*4:f
     const frame=Math.floor(at),mix=at-frame
@@ -124,6 +147,7 @@ for(const clip of clips){
         if(weight<1&&base)o.position.lerp(vec.fromArray(base),1-weight)
       }
     }
+    if(test)overlay(test)
     update()
     total++
     if(clip.name==="sitSeiza"){
@@ -132,7 +156,7 @@ for(const clip of clips){
     let fail=false
     for(const [a,b] of pairs){
       if(trees[a].bvhcast(trees[b],identity,{intersectsTriangles:(u,v)=>u.intersectsTriangle(v)})){
-        ;(issues[a+"-"+b]??=[]).push(f)
+        ;(issues[a+"-"+b+(test?"@"+test:"")]??=[]).push(f)
         fail=true
       }
     }

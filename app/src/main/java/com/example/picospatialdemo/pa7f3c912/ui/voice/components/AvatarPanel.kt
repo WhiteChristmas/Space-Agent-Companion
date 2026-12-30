@@ -420,7 +420,7 @@ private fun countPortraitHemJoints(
 ): Int = when {
     avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
         val n = p.getJointNames(); "DS_skirtFold_C_UpperR" in n && "DS_skirtFold_L_Upper" in n
-    } -> 10
+    } -> 12
     avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
         val n = p.getJointNames(); "SkirtFront" in n && "HemFront" in n
     } -> 6
@@ -618,6 +618,9 @@ private fun MascotModelViewport(
         }
         when {
             hasVrmSkirt -> listOf(
+                // Raise each elbow away from the moving fold on its own side.
+                HemJoint("upper_arm.L", 0f, 32f, 1, 12f, Quat(.543944f, .450911f, .556556f, -.437093f)),
+                HemJoint("upper_arm.R", 0f, 32f, -1, 12f, Quat(-.543944f, .450911f, .556556f, .437092f)),
                 HemJoint("DS_skirtFold_C_UpperR", 68f, 0f, 0, 14f, Quat(0f, 0.9427f, 0f, -0.3337f)),
                 HemJoint("DS_skirtFold_C_LowerR", 24f, 0f, 0, 10f, Quat(0f, -0.5027f, 0f, -0.8645f)),
                 HemJoint("DS_skirtFold_L_Upper", 64f, 18f, 1, 14f, Quat(0f, 0.9427f, 0f, 0.3337f)),
@@ -641,7 +644,8 @@ private fun MascotModelViewport(
         }
     }
     val hemPull = remember(activeRig) { mutableStateOf(HemPull()) }
-    val hemEnabled = hemJoints.isNotEmpty() && playingClip != null && playingClip !in setOf("sitSeiza", "jump", "bow")
+    val vrmHem = hemJoints.firstOrNull()?.name == "upper_arm.L"
+    val hemEnabled = hemJoints.isNotEmpty() && canPullHem(playingClip, vrmHem)
     val currentHemEnabled = rememberUpdatedState(hemEnabled)
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
@@ -687,7 +691,10 @@ private fun MascotModelViewport(
                 val skelPoses = activeRig.skeletonPoses
                 if (skelPoses.isNotEmpty() && hemJoints.isNotEmpty()) {
                     val targetPull = if (currentHemEnabled.value) hemPull.value else released
-                    val pull = cloth.step(event.deltaTime, targetPull)
+                    val pull = if (vrmHem && !currentHemEnabled.value) {
+                        cloth.reset()
+                        released
+                    } else cloth.step(event.deltaTime, targetPull)
                     for (hemJoint in hemJoints) hemJoint.updateAll(skelPoses, pull)
                 }
                 val joint = activeRig.headJoint

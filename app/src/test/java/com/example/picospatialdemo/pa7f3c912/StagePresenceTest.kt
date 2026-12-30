@@ -8,6 +8,22 @@ import org.junit.Test
 class StagePresenceTest {
     private val clips = PetMove.entries.map { it.name }.toSet() + "idle"
 
+    @Test fun raisedArmClipsClearBothHemAndShoulderOffsets() {
+        for (clip in listOf("wave", "hello", "cheer", "stretch", "puzzle")) {
+            assertFalse(canPullHem(clip, true))
+            assertTrue(canPullHem(clip, false))
+        }
+        for (clip in listOf(null, "sitSeiza", "jump", "bow")) {
+            assertFalse(canPullHem(clip, true))
+            assertFalse(canPullHem(clip, false))
+        }
+        assertTrue(canPullHem("talk", true))
+        val motion = HemMotion()
+        assertTrue(motion.step(.06f, HemPull(1f, -1f)).lift > 0f)
+        motion.reset()
+        assertEquals(HemPull(), motion.step(.016f, HemPull()))
+    }
+
     @Test fun hemGripIsSeparateFromTorsoAndClampsToTheModel() {
         assertTrue(hitsHem(.14f, .3f))
         assertTrue(hitsHem(0f, .12f))
