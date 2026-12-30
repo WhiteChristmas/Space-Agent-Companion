@@ -1,12 +1,13 @@
 import {rebuildHands} from "./whale_hands.mjs"
-// Prepare locally supplied AI Girls 3D v1.0.0 GLBs. Never download or publish assets.
+import {prepareVrmWhale} from "./prepare_vrm_whale.mjs"
+// Prepare locally supplied AI Girls 3D v1.0.0 GLBs or VRM 1.0 DeepSeek-chan. Never download or publish assets.
 import {rigWhale} from "./whale_rig.mjs"
 import {rigDragon} from "./dragon_rig.mjs"
 import {portraitShading} from "./portrait_shading.mjs"
 import {applyWhaleClothMaterial} from "./cloth_material.mjs"
 import {rebuildWhaleLegs} from "./whale_legs.mjs"
 import {addWhaleEyelids} from "./whale_eyelids.mjs"
-import {readFileSync,writeFileSync} from "node:fs"
+import {existsSync,readFileSync,writeFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {MeshoptSimplifier as opt} from "../build/portraits/node_modules/meshoptimizer/index.js"
 
@@ -22,6 +23,10 @@ const sources = {
 await opt.ready
 for(const [name,[role,hash]] of Object.entries(sources)){
   if(process.argv.includes("--whale")&&role!=="whale")continue
+  if(role==="whale"&&!process.argv.includes("--tripo")&&existsSync("build/portraits/DeepSeek-chan.vrm")){
+    prepareVrmWhale({desktop})
+    continue
+  }
   const file=readFileSync("build/portraits/"+name+"-classic.glb")
   if(createHash("sha256").update(file).digest("hex")!==hash)throw Error("Unexpected input: "+name)
   const end=20+file.readUInt32LE(12)

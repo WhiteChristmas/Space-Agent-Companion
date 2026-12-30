@@ -33,6 +33,7 @@ powershell -ExecutionPolicy Bypass -File desktop/build.ps1 -OriginalDragon
 ## 本地形象署名
 
 - DeepSeek 鲸鱼女仆。原型来自[上善无形](https://space.bilibili.com/4456176)，女仆装及 DeepSeek 设计来自 [ZipZipPipe](https://www.pixiv.net/users/18604994)。[原作视频](https://www.bilibili.com/video/BV1tE9XBbErS/?t=5)。模型馆按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 分享，保留署名、非商业、相同方式共享和修改标记。
+- **VRM 1.0 高精版（当前大肥鱼优先方案）**：[tegnike/deepseek-chan-vrm](https://github.com/tegnike/deepseek-chan-vrm)（3D 模型作者：ニケ / Nike，基于 Charakuru 制作，CC BY-NC-SA 4.0）。含 66 个分离网格、6 张 4K 贴图、229 个蒙皮关节、40 条发丝/裙摆/尾巴/丝带骨架、真实 3D 口腔与 23 个面部形态键（约 9.2 万三角面）。本地放置于 `build/portraits/DeepSeek-chan.vrm`（被 Git 忽略）后运行 `node tools/prepare_portraits.mjs --whale`（及 `--desktop`）生成干净 PBR GLB，保留 `--tripo` 回退旧管线。
 - GPT 白龙娘。设计来自 ZipZipPipe 的[《AI 娘化》](https://www.pixiv.net/artworks/148186519)与[原作视频](https://www.bilibili.com/video/BV1tE9XBbErS/?t=23)。按模型馆说明限署名、非商业展示，未确认独立模型再分发许可。
 - 3D 改编来自 [AI Girls 3D v1.0.0](https://github.com/dora2114/ai-girls-3d/releases/tag/v1.0.0)，由 Tripo 辅助生成。参见[上游署名与条件](https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md)。本地处理做几何减面、法线和朝向调整，保留原贴图与生成器标记。大肥鱼结合用户提供的全身参考加入蒙皮与动作，改作沿用 CC BY-NC-SA 4.0。白龙娘依据用户提供的 GLB 添加骨骼、蒙皮、动作与头显遮蔽，沿用上游展示条件。无官方合作关系。
 

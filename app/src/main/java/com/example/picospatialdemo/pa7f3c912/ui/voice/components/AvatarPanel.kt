@@ -52,9 +52,11 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.core.ecs.BlendShapeControllerComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.LookAtComponent
 import com.pico.spatial.core.ecs.LookAtForwardDirection
+import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.SkeletonPoseComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.event.AnimationEvents
@@ -292,6 +294,7 @@ private class HemJoint(
     val liftRoll: Float,
     val sideDir: Int,
     val sideRoll: Float,
+    val worldRest: Quat? = null,
 ) {
     private val states = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
 
@@ -317,7 +320,11 @@ private class HemJoint(
         } else {
             sideDir * (liftRoll * pull.lift + sideRoll * maxOf(0f, sideDir * pull.side))
         }
-        val delta = EulerAngles(pitch = -pitch * pull.lift, yaw = 0f, roll = roll).toQuat()
+        val worldDelta = EulerAngles(pitch = -pitch * pull.lift, yaw = 0f, roll = roll).toQuat()
+        val delta = if (worldRest != null) {
+            val inv = Quat(-worldRest.x, -worldRest.y, -worldRest.z, worldRest.w)
+            inv * worldDelta * worldRest
+        } else worldDelta
         for ((skel, authored, _) in snapshots) {
             val result = authored * delta
             if (skel.setJointRotation(name, result)) {
@@ -325,6 +332,17 @@ private class HemJoint(
             }
         }
     }
+}
+
+private data class BlendShapeTarget(
+    val entity: Entity,
+    val controller: BlendShapeControllerComponent,
+    val names: Set<String>,
+)
+
+private fun collectEntities(root: Entity, out: MutableList<Entity>) {
+    out.add(root)
+    for (child in root.getChildren()) collectEntities(child, out)
 }
 
 private class LoadedEntityRig(
@@ -337,7 +355,9 @@ private class LoadedEntityRig(
     val animTarget: Entity?,
     val skinnedMesh: Entity?,
     val skeletonPoses: List<Pair<Entity, SkeletonPoseComponent>>,
+    val blendShapes: List<BlendShapeTarget>,
     val headJoint: String?,
+    val headFlippedY: Boolean,
     val rigPlayer: RigPlayer?,
     val clips: Set<String>,
 ) {
@@ -428,6 +448,8 @@ private fun MascotModelViewport(
     val currentUserGaze = rememberUpdatedState(userGazeTarget)
     val currentFollow = rememberUpdatedState(state.followUserGaze)
     val currentEyeGaze = rememberUpdatedState(eyeGaze)
+    val currentPlayingClip = rememberUpdatedState(playingClip)
+    val currentSpeechLevel = rememberUpdatedState(speechLevel)
 
     MotionEffect(display, avatar) {
         val motion = EyeGazeMotion()
@@ -474,12 +496,26 @@ private fun MascotModelViewport(
     }
     val hemJoints = remember(activeRig) {
         val poses = if (avatar == "whale-portrait.glb") activeRig?.skeletonPoses.orEmpty() else emptyList()
-        val hasSkirt = poses.any { (_, pose) ->
+        val hasVrmSkirt = poses.any { (_, pose) ->
+            val names = pose.getJointNames()
+            "DS_skirt_7_01" in names && "DS_skirt_6_01" in names
+        }
+        val hasLegacySkirt = poses.any { (_, pose) ->
             val names = pose.getJointNames()
             "SkirtFront" in names && "HemFront" in names
         }
-        if (hasSkirt) {
-            listOf(
+        when {
+            hasVrmSkirt -> listOf(
+                HemJoint("DS_skirt_7_01", 68f, 0f, 0, 10f, Quat(0.992f, 0f, 0f, 0.130f)),
+                HemJoint("DS_skirt_7_02", 28f, 0f, 0, 6f, Quat(0.986f, 0f, 0f, 0.166f)),
+                HemJoint("DS_skirt_6_01", 52f, 22f, -1, 8f, Quat(0.964f, -0.168f, -0.168f, 0.118f)),
+                HemJoint("DS_skirt_6_02", 20f, 10f, -1, 5f, Quat(0.964f, -0.168f, -0.168f, 0.118f)),
+                HemJoint("DS_skirt_8_01", 52f, 22f, 1, 8f, Quat(0.965f, 0.165f, 0.165f, 0.117f)),
+                HemJoint("DS_skirt_8_02", 20f, 10f, 1, 5f, Quat(0.965f, 0.165f, 0.165f, 0.117f)),
+                HemJoint("DS_skirt_5_01", 18f, 32f, -1, 10f, Quat(0.937f, -0.243f, -0.243f, -0.063f)),
+                HemJoint("DS_skirt_1_01", 18f, 32f, 1, 10f, Quat(0.936f, 0.244f, 0.244f, -0.064f)),
+            )
+            hasLegacySkirt -> listOf(
                 HemJoint("SkirtFront", 58f, 0f, 0, 8f),
                 HemJoint("HemFront", 85f, 0f, 0, 14f),
                 HemJoint("SkirtRight", 16f, 8f, 1, 4f),
@@ -487,7 +523,8 @@ private fun MascotModelViewport(
                 HemJoint("SkirtLeft", 16f, 8f, -1, 4f),
                 HemJoint("HemLeft", 16f, 12f, -1, 6f),
             )
-        } else emptyList()
+            else -> emptyList()
+        }
     }
     val hemPull = remember(activeRig) { mutableStateOf(HemPull()) }
     val hemEnabled = hemJoints.isNotEmpty() && playingClip != null && playingClip !in setOf("sitSeiza", "jump", "bow")
@@ -536,7 +573,7 @@ private fun MascotModelViewport(
                     (headStates.isNotEmpty() || abs(userPose.neckYawDeg) > 0.05f || abs(userPose.neckPitchDeg) > 0.05f)
                 ) {
                     val delta = EulerAngles(
-                        pitch = userPose.neckPitchDeg,
+                        pitch = if (activeRig.headFlippedY) -userPose.neckPitchDeg else userPose.neckPitchDeg,
                         yaw = userPose.neckYawDeg,
                         roll = 0f,
                     ).toQuat()
@@ -553,6 +590,17 @@ private fun MascotModelViewport(
                         if (skel.setJointRotation(joint, result)) {
                             headStates[skel] = result to base
                         }
+                    }
+                }
+                if (activeRig.blendShapes.isNotEmpty()) {
+                    val clipName = currentPlayingClip.value
+                    val blinkVal = if (clipName in setOf("sleep", "wink")) 0f
+                        else currentEyeGaze.value.blink.coerceIn(0f, 1f)
+                    val voiceVal = currentSpeechLevel.value().coerceIn(0f, 1f)
+                    for (bs in activeRig.blendShapes) {
+                        if ("EA_blink" in bs.names) bs.controller.setBlendShapeWeight("EA_blink", blinkVal)
+                        if ("EA_aa" in bs.names) bs.controller.setBlendShapeWeight("EA_aa", voiceVal * 0.85f)
+                        if ("EA_oh" in bs.names) bs.controller.setBlendShapeWeight("EA_oh", voiceVal * 0.30f)
                     }
                 }
             }
@@ -610,6 +658,9 @@ private fun MascotModelViewport(
                         rig.postUpdateSub = null
                         for ((mesh, _) in rig.skeletonPoses) {
                             runCatching { mesh.components.remove(SkeletonPoseComponent::class.java) }
+                        }
+                        for (bs in rig.blendShapes) {
+                            runCatching { bs.entity.components.remove(BlendShapeControllerComponent::class.java) }
                         }
                         runCatching { rig.containerEntity.destroy(recursively = true) }
                     }
@@ -681,15 +732,38 @@ private fun MascotModelViewport(
                                 mesh.components.remove(SkeletonPoseComponent::class.java)
                             }
                         }
+                        val initHeadQ = headJoint?.let { j ->
+                            skeletonPoses.firstNotNullOfOrNull { (_, p) -> p.getJointTransform(j)?.quaternion }
+                        }
+                        val headFlippedY = initHeadQ != null && abs(initHeadQ.y) > 0.7f
+                        val allEntities = mutableListOf<Entity>()
+                        collectEntities(loadedModel, allEntities)
+                        val blendShapes = mutableListOf<BlendShapeTarget>()
+                        for (entity in allEntities) {
+                            val names = runCatching {
+                                entity.components[ModelComponent::class.java]?.mesh?.getBlendShapeNames()
+                            }.getOrNull().orEmpty()
+                            if (names.isNotEmpty()) {
+                                val controller = BlendShapeControllerComponent()
+                                entity.components.set(controller)
+                                blendShapes.add(BlendShapeTarget(entity, controller, names.toSet()))
+                            }
+                        }
                         if (isPortrait) {
-                            val hemCount = if (avatar == "whale-portrait.glb" &&
-                                skeletonPoses.any { (_, p) ->
-                                    val n = p.getJointNames()
-                                    "SkirtFront" in n && "HemFront" in n
-                                }
-                            ) 6 else 0
+                            val hemCount = when {
+                                avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
+                                    val n = p.getJointNames(); "DS_skirt_7_01" in n && "DS_skirt_6_01" in n
+                                } -> 8
+                                avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
+                                    val n = p.getJointNames(); "SkirtFront" in n && "HemFront" in n
+                                } -> 6
+                                else -> 0
+                            }
                             android.util.Log.i("PortraitPreview", "Loaded $avatar")
-                            android.util.Log.i("PortraitPreview", "Bound ${skeletonPoses.size} skinned meshes, hemJoints=$hemCount")
+                            android.util.Log.i("PortraitPreview", "Bound ${skeletonPoses.size} skinned meshes, hemJoints=$hemCount, headFlippedY=$headFlippedY")
+                            if (blendShapes.isNotEmpty()) {
+                                android.util.Log.i("PortraitPreview", "Bound BlendShapes: ${blendShapes.maxOf { it.names.size }} (${blendShapes.size} meshes)")
+                            }
                         }
                         val clips = if (isRig || isPortrait) {
                             runCatching {
@@ -708,7 +782,9 @@ private fun MascotModelViewport(
                             animTarget = animTarget,
                             skinnedMesh = skinnedMesh,
                             skeletonPoses = skeletonPoses,
+                            blendShapes = blendShapes,
                             headJoint = headJoint,
+                            headFlippedY = headFlippedY,
                             rigPlayer = animTarget?.asRigPlayer(),
                             clips = clips,
                         )

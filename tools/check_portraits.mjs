@@ -14,6 +14,59 @@ for(const role of ["whale","dragon"]){
     const end=20+b.readUInt32LE(12)
     const doc=JSON.parse(b.toString("utf8",20,end))
     assert.equal(b.readUInt32LE(8),b.length)
+    if(role==="whale"&&doc.asset?.extras?.vrm===true){
+      const bytes=i=>{
+        const v=doc.bufferViews[i],start=end+8+(v.byteOffset||0)
+        assert.ok(start+v.byteLength<=b.length)
+        return b.subarray(start,start+v.byteLength)
+      }
+      let triTotal=0
+      for(const m of doc.meshes)for(const p of m.primitives)triTotal+=doc.accessors[p.indices].count/3
+      assert.ok(triTotal<=limit,`VRM triangle count ${triTotal} > ${limit}`)
+      const names=(doc.animations||[]).map(a=>a.name)
+      texture??=hash(bytes(doc.images[0].bufferView))
+      clips??=names
+      assert.deepEqual(names,clips)
+      assert.equal(names.length,37)
+      for(const req of ["idle","talk","listen","think","wave","sitSeiza","jawLevel","blinkLevel","gazeLevel","gazePitch"]){
+        assert.ok(names.includes(req),"VRM missing clip "+req)
+      }
+      const headMesh=doc.meshes.find(m=>m.extras?.targetNames?.includes("EA_blink"))
+      assert.ok(headMesh&&headMesh.extras.targetNames.length>=20,"VRM missing Head morph targets")
+      assert.ok(headMesh.extras.targetNames.includes("EA_aa"),"VRM missing EA_aa")
+      for(const anim of doc.animations){
+        const isLoop=!["jawLevel","blinkLevel","gazeLevel","gazePitch"].includes(anim.name)
+        for(const {target,sampler} of anim.channels){
+          if(target.path!=="rotation")continue
+          const out=doc.accessors[anim.samplers[sampler].output]
+          const values=bytes(out.bufferView)
+          for(let i=0;i<out.count;i++){
+            const q=[0,1,2,3].map(k=>values.readFloatLE(16*i+4*k))
+            assert.ok(Math.abs(Math.hypot(...q)-1)<1e-4,`${anim.name} non-unit quat`)
+          }
+          if(isLoop){
+            for(let k=0;k<4;k++){
+              const first=values.readFloatLE(4*k)
+              const last=values.readFloatLE(16*(out.count-1)+4*k)
+              assert.ok(Math.abs(first-last)<1e-4,`${anim.name} loop discontinuity`)
+            }
+          }
+        }
+      }
+      if(target==="headset"){
+        for(const m of doc.materials){
+          const pbr=m.pbrMetallicRoughness
+          if(pbr?.baseColorTexture){
+            assert.equal(m.emissiveTexture?.index,pbr.baseColorTexture.index,m.name)
+            for(let i=0;i<3;i++){
+              assert.ok(pbr.baseColorFactor[i]+m.emissiveFactor[i]<=1.01,m.name)
+            }
+          }
+        }
+      }
+      console.log(role+" (VRM)",target,{triangles:triTotal,meshes:doc.meshes.length,clips:names.length,materials:doc.materials.length,morphs:headMesh.extras.targetNames.length})
+      continue
+    }
     const prims=doc.meshes[0].primitives
     const prim=prims[0],attr=prim.attributes
     assert.equal(prims.length,role==="whale"?5:1)

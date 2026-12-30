@@ -1,0 +1,775 @@
+// Converts locally supplied VRM 1.0 DeepSeek-chan (tegnike/deepseek-chan-vrm,
+// CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 33 expressive body animations
+// and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
+// Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
+import { createHash } from "node:crypto"
+import { readFileSync, writeFileSync } from "node:fs"
+
+const sha256 = data => createHash("sha256").update(data).digest("hex")
+const DEG = Math.PI / 180
+const TAU = Math.PI * 2
+
+function qNorm([x, y, z, w]) {
+  const l = Math.hypot(x, y, z, w) || 1
+  return [x / l, y / l, z / l, w / l]
+}
+function qConj([x, y, z, w]) { return [-x, -y, -z, w] }
+function qMul([ax, ay, az, aw], [bx, by, bz, bw]) {
+  return [
+    aw * bx + ax * bw + ay * bz - az * by,
+    aw * by - ax * bz + ay * bw + az * bx,
+    aw * bz + ax * by - ay * bx + az * bw,
+    aw * bw - ax * bx - ay * by - az * bz,
+  ]
+}
+function qFromEulerXYZ(rxDeg, ryDeg, rzDeg) {
+  const hx = rxDeg * DEG * 0.5, hy = ryDeg * DEG * 0.5, hz = rzDeg * DEG * 0.5
+  const cx = Math.cos(hx), sx = Math.sin(hx)
+  const cy = Math.cos(hy), sy = Math.sin(hy)
+  const cz = Math.cos(hz), sz = Math.sin(hz)
+  // Intrinsic XYZ = Rx * Ry * Rz
+  return qNorm([
+    sx * cy * cz + cx * sy * sz,
+    cx * sy * cz - sx * cy * sz,
+    cx * cy * sz + sx * sy * cz,
+    cx * cy * cz - sx * sy * sz,
+  ])
+}
+function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x }
+function smooth(a, b, x) {
+  const t = clamp01((x - a) / (b - a))
+  return t * t * (3 - 2 * t)
+}
+
+function stripExt(obj) {
+  if (!obj || typeof obj !== "object") return
+  if (obj.extensions) {
+    for (const k of [
+      "VRMC_vrm", "VRMC_springBone", "VRMC_node_constraint",
+      "VRMC_materials_mtoon", "KHR_materials_emissive_strength", "KHR_materials_unlit",
+    ]) delete obj.extensions[k]
+    if (!Object.keys(obj.extensions).length) delete obj.extensions
+  }
+}
+
+export function prepareVrmWhale({
+  inputPath = "build/portraits/DeepSeek-chan.vrm",
+  desktop = false,
+  outPath = desktop ? "build/portraits/whale-desktop.glb" : "app/src/main/assets/whale-portrait.glb",
+  mobilePath = "app/src/main/assets/whale-portrait.glb",
+  hashPath = desktop ? "build/portraits/whale-desktop.glb.sha256" : null,
+} = {}) {
+  const src = readFileSync(inputPath)
+  if (src.toString("ascii", 0, 4) !== "glTF") throw Error("Invalid VRM/GLB magic: " + inputPath)
+  const jsonLen = src.readUInt32LE(12)
+  const doc = JSON.parse(src.subarray(20, 20 + jsonLen).toString("utf8"))
+  const binStart = 20 + jsonLen + 8
+  const origBin = src.subarray(binStart, binStart + doc.buffers[0].byteLength)
+
+  const vrm = doc.extensions?.VRMC_vrm
+  if (!vrm?.humanoid?.humanBones) throw Error("Missing VRMC_vrm humanoid definition")
+  const hb = vrm.humanoid.humanBones
+  const byName = name => doc.nodes.findIndex(n => n.name === name)
+  const boneIdx = key => hb[key]?.node ?? -1
+
+  // Walk parent tree to compute bind-pose world quaternions.
+  const parent = new Int32Array(doc.nodes.length).fill(-1)
+  doc.nodes.forEach((n, i) => (n.children || []).forEach(c => { parent[c] = i }))
+  const localRestQ = doc.nodes.map(n => qNorm(n.rotation || [0, 0, 0, 1]))
+  const localRestT = doc.nodes.map(n => n.translation ? [...n.translation] : [0, 0, 0])
+  const worldRestQ = new Array(doc.nodes.length)
+  const getWorldQ = i => {
+    if (worldRestQ[i]) return worldRestQ[i]
+    const p = parent[i]
+    worldRestQ[i] = p >= 0 ? qNorm(qMul(getWorldQ(p), localRestQ[i])) : localRestQ[i]
+    return worldRestQ[i]
+  }
+  for (let i = 0; i < doc.nodes.length; i++) getWorldQ(i)
+
+  // Convert a desired world-space delta EulerXYZ (degrees) into a local node rotation quaternion.
+  function worldRot(nodeIdx, rx, ry, rz) {
+    if (nodeIdx < 0) return [0, 0, 0, 1]
+    const rW = qFromEulerXYZ(rx, ry, rz)
+    const qW = worldRestQ[nodeIdx]
+    const qLocalDelta = qMul(qMul(qConj(qW), rW), qW)
+    return qNorm(qMul(localRestQ[nodeIdx], qLocalDelta))
+  }
+
+  // Convert a desired world-space translation delta into a local node translation.
+  function worldTrans(nodeIdx, dx, dy, dz) {
+    if (nodeIdx < 0) return [0, 0, 0]
+    const p = parent[nodeIdx]
+    let d = [dx, dy, dz]
+    if (p >= 0) {
+      const qInv = qConj(worldRestQ[p])
+      const [rx, ry, rz] = qMul(qMul(qInv, [dx, dy, dz, 0]), worldRestQ[p])
+      d = [rx, ry, rz]
+    }
+    const r = localRestT[nodeIdx]
+    return [r[0] + d[0], r[1] + d[1], r[2] + d[2]]
+  }
+
+  // Identify Head mesh node and morph target names.
+  const headMeshNode = doc.nodes.findIndex(n => n.mesh !== undefined && doc.meshes[n.mesh]?.extras?.targetNames?.includes("EA_blink"))
+  if (headMeshNode < 0) throw Error("Could not find Head mesh node with EA_blink morph target")
+  const targetNames = doc.meshes[doc.nodes[headMeshNode].mesh].extras.targetNames
+  const targetIdx = Object.fromEntries(targetNames.map((n, i) => [n, i]))
+  const nTargets = targetNames.length
+
+  // Exact humanoid bone indices
+  const B = {
+    hips: boneIdx("hips"), spine: boneIdx("spine"), chest: boneIdx("chest"),
+    neck: boneIdx("neck"), head: boneIdx("head"),
+    eyeL: boneIdx("leftEye"), eyeR: boneIdx("rightEye"),
+    shL: boneIdx("leftShoulder"), shR: boneIdx("rightShoulder"),
+    uArmL: boneIdx("leftUpperArm"), uArmR: boneIdx("rightUpperArm"),
+    lArmL: boneIdx("leftLowerArm"), lArmR: boneIdx("rightLowerArm"),
+    handL: boneIdx("leftHand"), handR: boneIdx("rightHand"),
+    uLegL: boneIdx("leftUpperLeg"), uLegR: boneIdx("rightUpperLeg"),
+    lLegL: boneIdx("leftLowerLeg"), lLegR: boneIdx("rightLowerLeg"),
+    footL: boneIdx("leftFoot"), footR: boneIdx("rightFoot"),
+    toeL: boneIdx("leftToes"), toeR: boneIdx("rightToes"),
+  }
+  const fingerCurlBones = {
+    L: ["Index", "Middle", "Ring", "Little"].flatMap(f => [
+      boneIdx(`left${f}Proximal`), boneIdx(`left${f}Intermediate`), boneIdx(`left${f}Distal`),
+    ]).filter(i => i >= 0),
+    R: ["Index", "Middle", "Ring", "Little"].flatMap(f => [
+      boneIdx(`right${f}Proximal`), boneIdx(`right${f}Intermediate`), boneIdx(`right${f}Distal`),
+    ]).filter(i => i >= 0),
+  }
+  const skirtFront = ["DS_skirt_7_01", "DS_skirt_6_01", "DS_skirt_8_01"].map(byName).filter(i => i >= 0)
+  const skirtBack = ["DS_skirt_3_01", "DS_skirt_2_01", "DS_skirt_4_01"].map(byName).filter(i => i >= 0)
+  const skirtLeft = [byName("DS_skirt_1_01")].filter(i => i >= 0)
+  const skirtRight = [byName("DS_skirt_5_01")].filter(i => i >= 0)
+  const skirtAll = [...skirtFront, ...skirtLeft, ...skirtRight, ...skirtBack]
+  const tailBones = [1, 2, 3, 4, 5].map(k => byName(`DS_whale_tail_0${k}`)).filter(i => i >= 0)
+  const ahogeBones = [1, 2, 3, 4].map(k => byName(`DS_ahoge_0${k}`)).filter(i => i >= 0)
+  const ribbonBones = [
+    "DS_ribbon_tail_L_01", "DS_ribbon_tail_L_02", "DS_ribbon_tail_R_01", "DS_ribbon_tail_R_02",
+  ].map(byName).filter(i => i >= 0)
+
+  // Clean VRM extensions & normalize materials for PICO OS 6.3.3 & Three.js PBR.
+  stripExt(doc)
+  delete doc.extensionsRequired
+  if (doc.extensionsUsed) {
+    const drop = new Set([
+      "VRMC_vrm", "VRMC_springBone", "VRMC_node_constraint",
+      "VRMC_materials_mtoon", "KHR_materials_emissive_strength", "KHR_materials_unlit",
+    ])
+    doc.extensionsUsed = doc.extensionsUsed.filter(x => !drop.has(x))
+    if (!doc.extensionsUsed.length) delete doc.extensionsUsed
+  }
+  for (const n of doc.nodes) stripExt(n)
+  for (const m of doc.materials || []) {
+    stripExt(m)
+    m.doubleSided = true
+    const pbr = (m.pbrMetallicRoughness ||= {})
+    pbr.metallicFactor = 0
+    pbr.roughnessFactor = 1
+    const base = pbr.baseColorFactor ? [...pbr.baseColorFactor] : [1, 1, 1, 1]
+    if (!desktop) {
+      if (pbr.baseColorTexture) {
+        const texIdx = pbr.baseColorTexture.index
+        pbr.baseColorFactor = [base[0] * 0.42, base[1] * 0.42, base[2] * 0.42, base[3] ?? 1]
+        m.emissiveTexture = { index: texIdx }
+        m.emissiveFactor = [base[0] * 0.58, base[1] * 0.58, base[2] * 0.58]
+      } else {
+        pbr.baseColorFactor = [base[0] * 0.42, base[1] * 0.42, base[2] * 0.42, base[3] ?? 1]
+        m.emissiveFactor = [base[0] * 0.58, base[1] * 0.58, base[2] * 0.58]
+      }
+    } else {
+      pbr.baseColorFactor = base
+      delete m.emissiveTexture
+      delete m.emissiveFactor
+    }
+  }
+
+  doc.asset.copyright = "上善无形 / ZipZipPipe / ニケ (tegnike/deepseek-chan-vrm) / CC BY-NC-SA 4.0"
+  doc.asset.extras = {
+    source: "https://github.com/tegnike/deepseek-chan-vrm",
+    change: "clean PBR material normalization, relaxed pose, 33 body clips and 4 facial control layers",
+    vrm: true,
+    format: "vrm-1.0",
+    headFlippedY: true,
+    skirtFrontChains: ["DS_skirt_7_01", "DS_skirt_6_01", "DS_skirt_8_01"],
+    skirtSideChains: ["DS_skirt_1_01", "DS_skirt_5_01"],
+  }
+
+  // Binary appender (keeps original VRM buffer bytes untouched and 4-byte aligned).
+  const chunks = [origBin]
+  let offset = origBin.length
+  if (offset & 3) {
+    const pad = Buffer.alloc(4 - (offset & 3))
+    chunks.push(pad)
+    offset += pad.length
+  }
+  function appendAccessor(data, type, componentType = 5126, includeMinMax = false) {
+    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+    const padLen = (-bytes.length) & 3
+    const bvIdx = doc.bufferViews.push({
+      buffer: 0,
+      byteOffset: offset,
+      byteLength: bytes.length,
+    }) - 1
+    chunks.push(bytes)
+    offset += bytes.length
+    if (padLen) {
+      chunks.push(Buffer.alloc(padLen))
+      offset += padLen
+    }
+    const width = type === "SCALAR" ? 1 : type === "VEC3" ? 3 : 4
+    const acc = {
+      bufferView: bvIdx,
+      componentType,
+      count: data.length / width,
+      type,
+    }
+    if (includeMinMax) {
+      let lo = Infinity, hi = -Infinity
+      for (let i = 0; i < data.length; i++) {
+        if (data[i] < lo) lo = data[i]
+        if (data[i] > hi) hi = data[i]
+      }
+      acc.min = [lo]
+      acc.max = [hi]
+    }
+    return doc.accessors.push(acc) - 1
+  }
+
+  // Build relaxed standing pose overrides (lower T-pose arms gently to sides + soft finger curl).
+  // Remember world axes: +X = left, +Y = up, +Z = forward.
+  // Left arm (+X) rotates -Z to hang down; Right arm (-X) rotates +Z to hang down.
+  function basePose() {
+    const rot = new Map()
+    const pos = new Map()
+    const morph = new Float32Array(nTargets)
+    const addR = (node, rx, ry, rz) => {
+      if (node < 0) return
+      const prev = rot.get(node) || [0, 0, 0]
+      rot.set(node, [prev[0] + rx, prev[1] + ry, prev[2] + rz])
+    }
+    const setP = (node, dx, dy, dz) => { if (node >= 0) pos.set(node, [dx, dy, dz]) }
+    const setM = (name, val) => { const k = targetIdx[name]; if (k !== undefined) morph[k] = clamp01(val) }
+
+    // Default relaxed standing arms & soft finger curl
+    addR(B.shL, 0, 0, -4)
+    addR(B.shR, 0, 0, 4)
+    addR(B.uArmL, 0, 0, -64)
+    addR(B.uArmR, 0, 0, 64)
+    addR(B.lArmL, -8, 12, -6)
+    addR(B.lArmR, -8, -12, 6)
+    for (const f of fingerCurlBones.L) addR(f, 0, 0, -14)
+    for (const f of fingerCurlBones.R) addR(f, 0, 0, 14)
+
+    return { rot, pos, morph, addR, setP, setM }
+  }
+
+  function addSecondaryMotion(p, t, amp = 1, sit = 0) {
+    const s1 = Math.sin(t * TAU), c1 = Math.cos(t * TAU), s2 = Math.sin(t * TAU * 2)
+    tailBones.forEach((b, k) => {
+      const ph = t * TAU - k * 0.45
+      p.addR(b, (2.2 * Math.sin(ph) * amp), (7.5 * Math.sin(ph) * amp) / (1 + k * 0.15), 0)
+    })
+    ahogeBones.forEach((b, k) => {
+      const ph = t * TAU - k * 0.5
+      p.addR(b, 3.0 * Math.sin(ph) * amp, 0, 2.2 * Math.cos(ph) * amp)
+    })
+    ribbonBones.forEach((b, k) => {
+      const side = k < 2 ? -1 : 1
+      p.addR(b, 2.5 * s1 * amp, 0, side * 3.0 * c1 * amp)
+    })
+    if (sit === 0) {
+      skirtFront.forEach(b => p.addR(b, -1.8 * s1 * amp, 0, 0))
+      skirtBack.forEach(b => p.addR(b, 1.8 * s1 * amp, 0, 0))
+      skirtLeft.forEach(b => p.addR(b, 0, 0, -1.4 * c1 * amp))
+      skirtRight.forEach(b => p.addR(b, 0, 0, 1.4 * c1 * amp))
+      // Very subtle alive micro-breathing sway in torso
+      p.addR(B.spine, 0.8 * s1 * amp, 0, 0)
+      p.addR(B.chest, 0.9 * s2 * 0.35 * amp, 0, 0)
+    }
+  }
+
+  const animations = []
+  function addClip(name, duration, frames, fn, { includeMorph = true, loop = true } = {}) {
+    const times = new Float32Array(frames)
+    const rotTracks = new Map()
+    const posTracks = new Map()
+    let morphBuf = includeMorph ? new Float32Array(frames * nTargets) : null
+
+    const sampled = []
+    for (let i = 0; i < frames; i++) {
+      const u = frames > 1 ? i / (frames - 1) : 0
+      times[i] = duration * u
+      const p = basePose()
+      fn(p, u, duration * u)
+      // Enforce exact loop closure on looping body clips.
+      if (loop && i === frames - 1 && sampled.length) {
+        sampled.push(sampled[0])
+      } else {
+        sampled.push(p)
+      }
+    }
+
+    const allRotNodes = new Set()
+    const allPosNodes = new Set()
+    for (const p of sampled) {
+      for (const n of p.rot.keys()) allRotNodes.add(n)
+      for (const n of p.pos.keys()) allPosNodes.add(n)
+    }
+    // Ensure key core joints are always written in body clips so switching clips resets cleanly.
+    if (loop) {
+      for (const k of Object.values(B)) {
+        if (k >= 0 && k !== B.eyeL && k !== B.eyeR) allRotNodes.add(k)
+      }
+      if (B.hips >= 0) allPosNodes.add(B.hips)
+      for (const b of skirtAll) allRotNodes.add(b)
+      for (const b of tailBones) allRotNodes.add(b)
+    }
+
+    const timeAcc = appendAccessor(times, "SCALAR", 5126, true)
+    const samplers = []
+    const channels = []
+
+    for (const node of allRotNodes) {
+      const buf = new Float32Array(frames * 4)
+      for (let i = 0; i < frames; i++) {
+        const e = sampled[i].rot.get(node) || [0, 0, 0]
+        const q = worldRot(node, e[0], e[1], e[2])
+        buf.set(q, i * 4)
+      }
+      const outAcc = appendAccessor(buf, "VEC4", 5126, false)
+      const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
+      channels.push({ sampler: sIdx, target: { node, path: "rotation" } })
+    }
+    for (const node of allPosNodes) {
+      const buf = new Float32Array(frames * 3)
+      for (let i = 0; i < frames; i++) {
+        const d = sampled[i].pos.get(node) || [0, 0, 0]
+        buf.set(worldTrans(node, d[0], d[1], d[2]), i * 3)
+      }
+      const outAcc = appendAccessor(buf, "VEC3", 5126, false)
+      const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
+      channels.push({ sampler: sIdx, target: { node, path: "translation" } })
+    }
+    if (morphBuf) {
+      for (let i = 0; i < frames; i++) morphBuf.set(sampled[i].morph, i * nTargets)
+      const outAcc = appendAccessor(morphBuf, "SCALAR", 5126, false)
+      const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
+      channels.push({ sampler: sIdx, target: { node: headMeshNode, path: "weights" } })
+    }
+    animations.push({ name, samplers, channels })
+  }
+
+  // 33 expressive body clips calibrated to DeepSeek-chan.vrm world axes.
+  addClip("idle", 3.6, 37, (p, u) => {
+    const s = Math.sin(u * TAU)
+    p.setP(B.hips, 0, 0.008 * s, 0)
+    p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 1.8 * Math.sin(u * TAU))
+    p.addR(B.uArmL, 0, 0, -2.5 * s)
+    p.addR(B.uArmR, 0, 0, 2.5 * s)
+    addSecondaryMotion(p, u, 0.85)
+  })
+  addClip("listen", 2.6, 27, (p, u) => {
+    const s = Math.sin(u * TAU)
+    p.addR(B.spine, 4 + 1.5 * s, 0, 0)
+    p.addR(B.head, 3 + 2.5 * s, 0, 6)
+    p.addR(B.uArmL, -10, 0, 2)
+    p.addR(B.uArmR, -10, 0, -2)
+    p.addR(B.lArmL, -12, 0, 0)
+    p.addR(B.lArmR, -12, 0, 0)
+    addSecondaryMotion(p, u, 0.9)
+  })
+  addClip("talk", 1.6, 25, (p, u) => {
+    const s = Math.sin(u * TAU), s2 = Math.sin(u * TAU * 2)
+    p.addR(B.spine, 2 * s, 3 * s, 0)
+    p.addR(B.head, 3 * s2, 4 * s, 2.5 * s)
+    p.addR(B.uArmL, -22 + 6 * s, 0, 8)
+    p.addR(B.lArmL, -42 - 12 * s, 10, 0)
+    p.addR(B.uArmR, -18 - 5 * s, 0, -6)
+    p.addR(B.lArmR, -34 + 10 * s, -8, 0)
+    addSecondaryMotion(p, u, 1.0)
+  })
+  addClip("chat", 1.9, 25, (p, u) => {
+    const s = Math.sin(u * TAU)
+    p.addR(B.spine, 2.5, -4 * s, 2 * s)
+    p.addR(B.head, 2 * s, -6 * s, -4 * s)
+    p.addR(B.uArmL, -16, 0, 6)
+    p.addR(B.lArmL, -26 - 10 * s, 10, 0)
+    p.addR(B.uArmR, -28 + 8 * s, 0, -10)
+    p.addR(B.lArmR, -44 + 14 * s, -12, 0)
+    p.setM("EA_happy_mouth", 0.35 + 0.15 * s)
+    addSecondaryMotion(p, u, 1.1)
+  })
+  addClip("explain", 2.2, 27, (p, u) => {
+    const s = Math.sin(u * TAU)
+    p.addR(B.chest, 3, 4 * s, 0)
+    p.addR(B.head, 2, -3 * s, 2 * s)
+    p.addR(B.uArmL, -34 + 6 * s, 0, 14)
+    p.addR(B.lArmL, -48 - 10 * s, 18, 0)
+    p.addR(B.uArmR, -34 - 6 * s, 0, -14)
+    p.addR(B.lArmR, -48 + 10 * s, -18, 0)
+    addSecondaryMotion(p, u, 1.0)
+  })
+  addClip("think", 3.2, 33, (p, u) => {
+    const s = Math.sin(u * TAU), w = Math.sin(u * Math.PI)
+    p.addR(B.spine, 3, -3 * s, 0)
+    p.addR(B.head, -3 + 2 * s, -8, 9 * w)
+    // Right arm lifted forward & forearm folded up under chin
+    p.addR(B.uArmR, -68, -14, -18)
+    p.addR(B.lArmR, -72, -24, -10)
+    p.addR(B.handR, -12, 0, 0)
+    p.addR(B.uArmL, -18, 0, 6)
+    p.addR(B.lArmL, -36, 12, 0)
+    addSecondaryMotion(p, u, 0.7)
+  })
+  addClip("work", 1.8, 25, (p, u) => {
+    const s = Math.sin(u * TAU), s3 = Math.sin(u * TAU * 3)
+    p.addR(B.spine, 7, 0, 0)
+    p.addR(B.head, 12 + 2 * s, 3 * s, 0)
+    p.addR(B.uArmL, -36, 0, 14)
+    p.addR(B.lArmL, -62 + 6 * s3, 24, 0)
+    p.addR(B.uArmR, -36, 0, -14)
+    p.addR(B.lArmR, -62 - 6 * s3, -24, 0)
+    addSecondaryMotion(p, u, 0.85)
+  })
+  addClip("wave", 2.4, 37, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    const wag = Math.sin(u * TAU * 3) * env
+    p.addR(B.spine, 0, -4 * env, 2 * env)
+    p.addR(B.head, -2 * env, -5 * env, -5 * env)
+    // Raise right arm up & wave side-to-side (basePose had +64 Z -> subtract 140 to reach ~-76 above shoulder)
+    p.addR(B.uArmR, -18 * env, 0, -132 * env)
+    p.addR(B.lArmR, -16 * env, -12 * env, -34 * env + 22 * wag)
+    p.addR(B.handR, 0, 0, 18 * wag)
+    for (const f of fingerCurlBones.R) p.addR(f, 0, 0, -12 * env) // open hand for waving
+    p.setM("EA_happy_mouth", 0.55 * env)
+    p.setM("EA_happy_eye", 0.25 * env)
+    addSecondaryMotion(p, u, 1.2)
+  })
+  addClip("hello", 2.6, 37, (p, u) => {
+    const env = Math.sin(u * Math.PI), wag = Math.sin(u * TAU * 2) * env
+    p.addR(B.spine, 0, 4 * env, -2 * env)
+    p.addR(B.head, -2 * env, 5 * env, 5 * env)
+    p.addR(B.uArmL, -18 * env, 0, 132 * env)
+    p.addR(B.lArmL, -16 * env, 12 * env, 34 * env - 22 * wag)
+    for (const f of fingerCurlBones.L) p.addR(f, 0, 0, 12 * env)
+    p.setM("EA_happy_mouth", 0.5 * env)
+    addSecondaryMotion(p, u, 1.15)
+  })
+  addClip("nod", 1.2, 19, (p, u) => {
+    const n = Math.sin(u * TAU * 2) * Math.sin(u * Math.PI)
+    p.addR(B.neck, 6 * Math.max(0, n), 0, 0)
+    p.addR(B.head, 15 * Math.max(0, n), 0, 0)
+    p.setM("EA_happy_mouth", 0.25 * Math.sin(u * Math.PI))
+    addSecondaryMotion(p, u, 0.8)
+  })
+  addClip("shake", 1.6, 25, (p, u) => {
+    const s = Math.sin(u * TAU * 2) * Math.sin(u * Math.PI)
+    p.addR(B.head, 0, 20 * s, 3 * s)
+    p.addR(B.neck, 0, 6 * s, 0)
+    addSecondaryMotion(p, u, 1.0)
+  })
+  addClip("bow", 2.1, 29, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.addR(B.spine, 18 * env, 0, 0)
+    p.addR(B.chest, 16 * env, 0, 0)
+    p.addR(B.head, 12 * env, 0, 0)
+    p.addR(B.uArmL, -16 * env, 0, 14 * env)
+    p.addR(B.uArmR, -16 * env, 0, -14 * env)
+    p.addR(B.lArmL, -22 * env, 18 * env, 0)
+    p.addR(B.lArmR, -22 * env, -18 * env, 0)
+    p.setP(B.hips, 0, -0.025 * env, -0.02 * env)
+    skirtBack.forEach(b => p.addR(b, 14 * env, 0, 0))
+    addSecondaryMotion(p, u, 0.7)
+  })
+  addClip("cheer", 1.3, 25, (p, u) => {
+    const hop = Math.abs(Math.sin(u * TAU))
+    const env = Math.sin(u * Math.PI)
+    p.setP(B.hips, 0, 0.065 * hop, 0)
+    p.addR(B.uArmL, -15 * env, 0, 138 * env)
+    p.addR(B.uArmR, -15 * env, 0, -138 * env)
+    p.addR(B.lArmL, -18 * env, 0, 16 * env)
+    p.addR(B.lArmR, -18 * env, 0, -16 * env)
+    p.addR(B.head, -6 * env, 0, 0)
+    p.setM("EA_happy_eye", 0.9 * env)
+    p.setM("EA_happy_mouth", 0.85 * env)
+    p.setM("EA_brow_happy", 0.7 * env)
+    addSecondaryMotion(p, u, 1.6)
+  })
+  addClip("clap", 2.4, 37, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    const c = Math.max(0, Math.sin(u * TAU * 4)) * env
+    p.addR(B.uArmL, -42 * env, 24 * env, 18 * env)
+    p.addR(B.uArmR, -42 * env, -24 * env, -18 * env)
+    p.addR(B.lArmL, -46 * env, (36 + 18 * c) * env, 0)
+    p.addR(B.lArmR, -46 * env, (-36 - 18 * c) * env, 0)
+    p.setM("EA_happy_mouth", 0.6 * env)
+    addSecondaryMotion(p, u, 1.2)
+  })
+  addClip("hug", 2.8, 33, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.addR(B.spine, 4 * env, 0, 0)
+    p.addR(B.uArmL, -62 * env, 28 * env, 16 * env)
+    p.addR(B.uArmR, -62 * env, -28 * env, -16 * env)
+    p.addR(B.lArmL, -18 * env, 22 * env, 0)
+    p.addR(B.lArmR, -18 * env, -22 * env, 0)
+    p.setM("EA_happy_eye", 0.6 * env)
+    p.setM("EA_happy_mouth", 0.6 * env)
+    addSecondaryMotion(p, u, 1.1)
+  })
+  addClip("dance", 3.05, 49, (p, u) => {
+    const s = Math.sin(u * TAU * 2), c = Math.cos(u * TAU * 2)
+    p.setP(B.hips, 0.035 * s, 0.025 * Math.abs(c), 0)
+    p.addR(B.hips, 0, 8 * s, 5 * s)
+    p.addR(B.spine, 2 * c, -8 * s, -4 * s)
+    p.addR(B.head, 4 * c, 6 * s, 8 * c)
+    p.addR(B.uArmL, -25 + 22 * s, 0, 22 + 35 * Math.max(0, s))
+    p.addR(B.uArmR, -25 - 22 * s, 0, -22 - 35 * Math.max(0, -s))
+    p.addR(B.lArmL, -30 - 18 * c, 12, 0)
+    p.addR(B.lArmR, -30 + 18 * c, -12, 0)
+    skirtLeft.forEach(b => p.addR(b, 0, 0, -10 * Math.abs(s)))
+    skirtRight.forEach(b => p.addR(b, 0, 0, 10 * Math.abs(s)))
+    p.setM("EA_happy_mouth", 0.7)
+    addSecondaryMotion(p, u, 1.7)
+  })
+  addClip("sway", 2.3, 33, (p, u) => {
+    const s = Math.sin(u * TAU)
+    p.setP(B.hips, 0.025 * s, 0.008 * Math.cos(u * TAU * 2), 0)
+    p.addR(B.spine, 0, 0, -5 * s)
+    p.addR(B.head, 0, 0, 7 * s)
+    p.addR(B.uArmL, 0, 0, -6 * s)
+    p.addR(B.uArmR, 0, 0, -6 * s)
+    addSecondaryMotion(p, u, 1.2)
+  })
+  addClip("wink", 1.6, 25, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.addR(B.head, 2 * env, -7 * env, 11 * env)
+    p.addR(B.spine, 0, -3 * env, -2 * env)
+    p.setM("EA_blink_R", Math.min(1, env * 1.4))
+    p.setM("EA_happy_mouth", 0.75 * env)
+    addSecondaryMotion(p, u, 1.1)
+  })
+  addClip("laugh", 1.4, 25, (p, u) => {
+    const b = Math.abs(Math.sin(u * TAU * 3)), env = Math.sin(u * Math.PI)
+    p.addR(B.spine, -4 * env + 4 * b, 0, 0)
+    p.addR(B.head, -8 * env + 6 * b, 0, 4 * Math.sin(u * TAU))
+    p.addR(B.uArmL, -22 * env, 0, 12 * env)
+    p.addR(B.uArmR, -22 * env, 0, -12 * env)
+    p.addR(B.lArmL, -52 * env, 18 * env, 0)
+    p.addR(B.lArmR, -52 * env, -18 * env, 0)
+    p.setM("EA_happy_eye", env)
+    p.setM("EA_aa", 0.55 * b)
+    p.setM("EA_happy_mouth", 0.8 * env)
+    addSecondaryMotion(p, u, 1.4)
+  })
+  addClip("surprise", 1.4, 25, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.setP(B.hips, 0, 0.03 * env, -0.02 * env)
+    p.addR(B.spine, -7 * env, 0, 0)
+    p.addR(B.uArmL, -24 * env, 0, 32 * env)
+    p.addR(B.uArmR, -24 * env, 0, -32 * env)
+    p.addR(B.lArmL, -46 * env, 0, 0)
+    p.addR(B.lArmR, -46 * env, 0, 0)
+    p.setM("EA_surprised_eye", env)
+    p.setM("EA_surprised_mouth", 0.9 * env)
+    p.setM("EA_brow_surprised", env)
+    addSecondaryMotion(p, u, 1.3)
+  })
+  addClip("peek", 3.4, 37, (p, u) => {
+    const s = Math.sin(u * TAU)
+    p.addR(B.spine, 4, 8 * s, 0)
+    p.addR(B.head, 2, 22 * s, 5 * s)
+    addSecondaryMotion(p, u, 1.0)
+  })
+  addClip("stretch", 3.1, 37, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.addR(B.spine, -8 * env, 0, 0)
+    p.addR(B.chest, -6 * env, 0, 0)
+    p.addR(B.uArmL, -16 * env, 0, 152 * env)
+    p.addR(B.uArmR, -16 * env, 0, -152 * env)
+    p.addR(B.lArmL, -6 * env, 0, 0)
+    p.addR(B.lArmR, -6 * env, 0, 0)
+    p.addR(B.head, -8 * env, 0, 0)
+    p.setM("EA_relaxed_eye", 0.7 * env)
+    p.setM("EA_oh", 0.35 * env)
+    addSecondaryMotion(p, u, 1.1)
+  })
+  addClip("sleep", 4.4, 37, (p, u) => {
+    const s = Math.sin(u * TAU)
+    p.addR(B.spine, 6 + 1.5 * s, 0, 0)
+    p.addR(B.head, 16 + 3 * s, 0, 9)
+    p.setM("EA_blink", 1)
+    p.setM("EA_relaxed_mouth", 0.4)
+    addSecondaryMotion(p, u, 0.4)
+  })
+  addClip("shy", 2.8, 33, (p, u) => {
+    const env = Math.sin(u * Math.PI), s = Math.sin(u * TAU * 2) * env
+    p.addR(B.spine, 5 * env, 6 * s, 0)
+    p.addR(B.head, 9 * env, -8 * s, 8 * env)
+    p.addR(B.uArmL, -34 * env, 22 * env, 8 * env)
+    p.addR(B.uArmR, -34 * env, -22 * env, -8 * env)
+    p.addR(B.lArmL, -68 * env, 28 * env, 0)
+    p.addR(B.lArmR, -68 * env, -28 * env, 0)
+    p.setM("EA_relaxed_eye", 0.55 * env)
+    p.setM("EA_happy_mouth", 0.45 * env)
+    addSecondaryMotion(p, u, 0.85)
+  })
+  addClip("puzzle", 2.6, 33, (p, u) => {
+    const env = Math.sin(u * Math.PI), s = Math.sin(u * TAU * 2) * env
+    p.addR(B.head, 3 * env, -6 * env, -12 * env)
+    p.addR(B.uArmR, -32 * env, 0, -116 * env)
+    p.addR(B.lArmR, -28 * env, -18 * env, -44 * env + 14 * s)
+    p.setM("EA_brow_sad", 0.45 * env)
+    p.setM("EA_sad_mouth", 0.3 * env)
+    addSecondaryMotion(p, u, 0.9)
+  })
+  addClip("shrug", 2.2, 29, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.addR(B.shL, 0, 0, 12 * env)
+    p.addR(B.shR, 0, 0, -12 * env)
+    p.addR(B.head, 0, 0, 9 * env)
+    p.addR(B.uArmL, -16 * env, 0, 26 * env)
+    p.addR(B.uArmR, -16 * env, 0, -26 * env)
+    p.addR(B.lArmL, -48 * env, 18 * env, 22 * env)
+    p.addR(B.lArmR, -48 * env, -18 * env, -22 * env)
+    addSecondaryMotion(p, u, 1.0)
+  })
+  addClip("proud", 2.6, 33, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.addR(B.spine, -5 * env, 0, 0)
+    p.addR(B.chest, -4 * env, 0, 0)
+    p.addR(B.head, -5 * env, 0, 0)
+    p.addR(B.uArmL, -12 * env, 0, 28 * env)
+    p.addR(B.uArmR, -12 * env, 0, -28 * env)
+    p.addR(B.lArmL, -46 * env, 32 * env, 0)
+    p.addR(B.lArmR, -46 * env, -32 * env, 0)
+    p.setM("EA_happy_eye", 0.7 * env)
+    p.setM("EA_happy_mouth", 0.85 * env)
+    addSecondaryMotion(p, u, 1.2)
+  })
+  addClip("jump", 1.5, 25, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.setP(B.hips, 0, 0.14 * env, 0)
+    p.addR(B.uLegL, -14 * env, 0, 0)
+    p.addR(B.lLegL, 28 * env, 0, 0)
+    p.addR(B.uLegR, -14 * env, 0, 0)
+    p.addR(B.lLegR, 28 * env, 0, 0)
+    p.addR(B.uArmL, -16 * env, 0, 62 * env)
+    p.addR(B.uArmR, -16 * env, 0, -62 * env)
+    p.setM("EA_happy_mouth", 0.65 * env)
+    addSecondaryMotion(p, u, 1.5)
+  })
+  addClip("kick", 1.7, 25, (p, u) => {
+    const env = Math.sin(u * Math.PI)
+    p.addR(B.uLegR, -48 * env, 0, 0)
+    p.addR(B.lLegR, 14 * env, 0, 0)
+    p.addR(B.spine, -6 * env, 0, 0)
+    skirtFront.forEach(b => p.addR(b, -32 * env, 0, 0))
+    addSecondaryMotion(p, u, 1.2)
+  })
+  addClip("march", 2.0, 29, (p, u) => {
+    const s = Math.sin(u * TAU * 2)
+    p.setP(B.hips, 0, 0.02 * Math.abs(s), 0)
+    p.addR(B.uLegL, -26 * Math.max(0, s), 0, 0)
+    p.addR(B.lLegL, 38 * Math.max(0, s), 0, 0)
+    p.addR(B.uLegR, -26 * Math.max(0, -s), 0, 0)
+    p.addR(B.lLegR, 38 * Math.max(0, -s), 0, 0)
+    p.addR(B.uArmL, 22 * s, 0, 0)
+    p.addR(B.uArmR, -22 * s, 0, 0)
+    skirtFront.forEach(b => p.addR(b, -16 * Math.abs(s), 0, 0))
+    addSecondaryMotion(p, u, 1.2)
+  })
+  addClip("pat", 1.8, 25, (p, u) => {
+    const env = Math.sin(u * Math.PI), b = Math.sin(u * TAU * 3) * env
+    p.addR(B.uArmL, -28 * env, 22 * env, 12 * env)
+    p.addR(B.uArmR, -28 * env, -22 * env, -12 * env)
+    p.addR(B.lArmL, (-54 - 10 * b) * env, 24 * env, 0)
+    p.addR(B.lArmR, (-54 + 10 * b) * env, -24 * env, 0)
+    p.setM("EA_happy_mouth", 0.55 * env)
+    addSecondaryMotion(p, u, 1.0)
+  })
+  addClip("rub", 2.0, 29, (p, u) => {
+    const env = Math.sin(u * Math.PI), s = Math.sin(u * TAU * 4) * env
+    p.addR(B.uArmL, -36 * env, 22 * env, 14 * env)
+    p.addR(B.uArmR, -36 * env, -22 * env, -14 * env)
+    p.addR(B.lArmL, -52 * env + 8 * s, 32 * env, 0)
+    p.addR(B.lArmR, -52 * env - 8 * s, -32 * env, 0)
+    p.setM("EA_happy_mouth", 0.45 * env)
+    addSecondaryMotion(p, u, 1.0)
+  })
+  // Japanese Seiza (正座) — 10s, 241 frames with asymmetric kneel-down & stand-up.
+  addClip("sitSeiza", 10.0, 241, (p, u) => {
+    const kneel = u < 0.5 ? smooth(0.02, 0.22, u) : smooth(0.95, 0.78, u)
+    const hipDrop = u < 0.5 ? smooth(0.04, 0.22, u) : smooth(0.92, 0.74, u)
+    const skirtFlare = u < 0.5 ? smooth(0.02, 0.20, u) : smooth(0.96, 0.80, u)
+    // Lower hips onto horizontal calves (~0.515 m drop from standing hips y=0.989 -> knee y ~ 0.055)
+    p.setP(B.hips, 0, -0.515 * hipDrop, 0.02 * hipDrop)
+    // Kneel shins flat backward along the floor (world shin angle ~ +92 deg from -Y)
+    p.addR(B.uLegL, -12 * kneel, 0, -3 * kneel)
+    p.addR(B.uLegR, -12 * kneel, 0, 3 * kneel)
+    p.addR(B.lLegL, 102 * kneel, 0, 0)
+    p.addR(B.lLegR, 102 * kneel, 0, 0)
+    p.addR(B.footL, 62 * kneel, 0, 0)
+    p.addR(B.footR, 62 * kneel, 0, 0)
+    // Hands resting gracefully on lap
+    p.addR(B.uArmL, -22 * kneel, 0, 6 * kneel)
+    p.addR(B.uArmR, -22 * kneel, 0, -6 * kneel)
+    p.addR(B.lArmL, -46 * kneel, 22 * kneel, 0)
+    p.addR(B.lArmR, -46 * kneel, -22 * kneel, 0)
+    // Flare skirt radially around kneeling knees
+    skirtFront.forEach(b => p.addR(b, -62 * skirtFlare, 0, 0))
+    skirtBack.forEach(b => p.addR(b, 44 * skirtFlare, 0, 0))
+    skirtLeft.forEach(b => p.addR(b, 0, 0, -38 * skirtFlare))
+    skirtRight.forEach(b => p.addR(b, 0, 0, 38 * skirtFlare))
+    addSecondaryMotion(p, u, 0.45, kneel)
+  })
+
+  // 4 facial control layers matching PlayPet.kt (jawLevel, blinkLevel, gazeLevel, gazePitch).
+  addClip("jawLevel", 1.0, 2, (p, u) => {
+    p.setM("EA_aa", 0.85 * u)
+    p.setM("EA_oh", 0.30 * u)
+  }, { includeMorph: true, loop: false })
+
+  addClip("blinkLevel", 1.0, 2, (p, u) => {
+    p.setM("EA_blink", u)
+  }, { includeMorph: true, loop: false })
+
+  function addEyeClip(name, fn) {
+    const times = new Float32Array([0, 0.5, 1.0])
+    const timeAcc = appendAccessor(times, "SCALAR", 5126, true)
+    const samplers = []
+    const channels = []
+    for (const node of [B.eyeL, B.eyeR]) {
+      if (node < 0) continue
+      const buf = new Float32Array(12)
+      for (let i = 0; i < 3; i++) {
+        const [rx, ry, rz] = fn(i - 1) // -1, 0 (exact neutral), +1
+        buf.set(worldRot(node, rx, ry, rz), i * 4)
+      }
+      const outAcc = appendAccessor(buf, "VEC4", 5126, false)
+      const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
+      channels.push({ sampler: sIdx, target: { node, path: "rotation" } })
+    }
+    animations.push({ name, samplers, channels })
+  }
+  addEyeClip("gazeLevel", s => [0, 18 * s, 0])
+  addEyeClip("gazePitch", s => [12 * s, 0, 0])
+
+  doc.animations = animations
+  doc.buffers[0].byteLength = offset
+
+  const json = Buffer.from(JSON.stringify(doc))
+  const padded = Buffer.concat([json, Buffer.alloc((-json.length) & 3, 32)])
+  const totalLen = 28 + padded.length + offset
+  const header = Buffer.from(new Uint32Array([0x46546c67, 2, totalLen, padded.length, 0x4e4f534a]).buffer)
+  const binHdr = Buffer.from(new Uint32Array([offset, 0x004e4942]).buffer)
+  const output = Buffer.concat([header, padded, binHdr, ...chunks])
+
+  writeFileSync(outPath, output)
+  if (hashPath) {
+    writeFileSync(hashPath, sha256(readFileSync(mobilePath)) + " " + sha256(output))
+  }
+  const totalTris = doc.meshes.reduce((s, m) => s + m.primitives.reduce((ps, p) => ps + doc.accessors[p.indices].count / 3, 0), 0)
+  console.log(`VRM whale (${desktop ? "desktop" : "headset"}): ${outPath} (${(output.length / 1024 / 1024).toFixed(2)} MB, ${totalTris} tris, ${doc.meshes.length} meshes, ${animations.length} clips, ${nTargets} morphs)`)
+}

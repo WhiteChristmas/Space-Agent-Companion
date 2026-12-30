@@ -102,10 +102,11 @@ export function Avatar({pet,modelFile,onPortrait}) {
     rim.position.set(-4,3,-3);scene.add(rim)
     let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0,eyeX=0,eyeY=0
     let head,horizontal,vertical,blinker,seatExit=null
+    let isVrm=false,headMeshes=[]
     let nextBlink=performance.now()+2800, blinkStart=-1
     const cloth=new HemSpring(),hemJoints=[]
     let grip=null,dragged=false
-    const hemActive=()=>hemJoints.length===6&&active!=null&&!["sitSeiza","jump","bow"].includes(active.getClip().name)
+    const hemActive=()=>(hemJoints.length===6||hemJoints.length===8)&&active!=null&&!["sitSeiza","jump","bow"].includes(active.getClip().name)
     function grab(e){
       dragged=false
       if(!hemActive()||!e.isPrimary||e.button!==0)return
@@ -160,10 +161,10 @@ export function Avatar({pet,modelFile,onPortrait}) {
       eyeY+=(focus.y-eyeY)*fast
       if(horizontal)horizontal.time=(1+eyeX)*.5
       if(vertical)vertical.time=(1+eyeY)*.5
-      if(blinker){
+      if(blinker||headMeshes.length){
         const clipName=active?.getClip().name
+        let blinkVal=0
         if(clipName==="sleep"||clipName==="wink"){
-          blinker.time=0
           blinkStart=-1
         }else{
           if(blinkStart<0&&t>=nextBlink){
@@ -172,11 +173,18 @@ export function Avatar({pet,modelFile,onPortrait}) {
           }
           if(blinkStart>=0){
             const elapsed=t-blinkStart
-            if(elapsed<50)blinker.time=elapsed/50
-            else if(elapsed<90)blinker.time=1
-            else if(elapsed<180)blinker.time=1-(elapsed-90)/90
-            else{blinker.time=0;blinkStart=-1}
-          }else blinker.time=0
+            if(elapsed<50)blinkVal=elapsed/50
+            else if(elapsed<90)blinkVal=1
+            else if(elapsed<180)blinkVal=1-(elapsed-90)/90
+            else{blinkVal=0;blinkStart=-1}
+          }
+        }
+        if(blinker)blinker.time=blinkVal
+        if(headMeshes.length){
+          for(const hm of headMeshes){
+            const idx=hm.morphTargetDictionary?.EA_blink
+            if(idx!==undefined)hm.morphTargetInfluences[idx]=blinkVal
+          }
         }
       }
       if(seatExit){
@@ -190,7 +198,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
       for(const {bone,base} of hemJoints)bone.quaternion.copy(base)
       mixer.update(dt);last=t
       if(grip&&!hemActive())release()
-      if(hemJoints.length===6){
+      if(hemJoints.length===6||hemJoints.length===8){
         cloth.step(dt)
         const l=cloth.lift,s=cloth.side
         for(const {bone,base,pitch,liftRoll,sideDir,sideRoll} of hemJoints){
@@ -205,7 +213,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
       curY+=(focus.y-curY)*alpha
       if(head){
         headBase.copy(head.quaternion)
-        head.quaternion.multiply(turn.setFromEuler(angles.set(-curY*.08,curX*.16,0)))
+        const pitchSign=isVrm?1:-1
+        head.quaternion.multiply(turn.setFromEuler(angles.set(pitchSign*curY*.08,curX*.16,0)))
       }
       renderer.render(scene,camera)
     }
@@ -228,10 +237,21 @@ export function Avatar({pet,modelFile,onPortrait}) {
       model.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-scale)
       scene.add(model)
       if(portrait&&modelFile!=="avatar.glb"){
-        model.userData.painted=true
+        isVrm=Boolean(g.parser.json.asset.extras?.vrm)
+        model.userData.painted=!isVrm
         model.traverse(o=>{if(o.isMesh){
           const source=o.material
-          o.material=portraitMaterial(source,renderer,modelFile)
+          if(isVrm){
+            if(source.map)source.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+            o.material=new THREE.MeshLambertMaterial({
+              map:source.map||null,
+              color:source.color?source.color.clone():new THREE.Color(1,1,1),
+              side:THREE.DoubleSide,
+            })
+            if(o.morphTargetDictionary?.EA_blink!==undefined)headMeshes.push(o)
+          }else{
+            o.material=portraitMaterial(source,renderer,modelFile)
+          }
           source.dispose()
         }})
       }
@@ -241,7 +261,16 @@ export function Avatar({pet,modelFile,onPortrait}) {
       model.traverse(o=>{if(o.isBone&&o.name.toLowerCase()==="head")head=o})
       if(head)headBase.copy(head.quaternion)
       if(portrait&&modelFile==="whale.glb"){
-        const spec=[
+        const spec=isVrm?[
+          ["DS_skirt_7_01",68,0,0,10],
+          ["DS_skirt_7_02",28,0,0,6],
+          ["DS_skirt_6_01",52,22,-1,8],
+          ["DS_skirt_6_02",20,10,-1,5],
+          ["DS_skirt_8_01",52,22,1,8],
+          ["DS_skirt_8_02",20,10,1,5],
+          ["DS_skirt_5_01",18,32,-1,10],
+          ["DS_skirt_1_01",18,32,1,10],
+        ]:[
           ["SkirtFront",58,0,0,8],
           ["HemFront",85,0,0,14],
           ["SkirtRight",16,8,1,4],
@@ -253,7 +282,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
           const bone=model.getObjectByName(name)
           if(bone?.isBone)hemJoints.push({bone,base:bone.quaternion.clone(),pitch,liftRoll,sideDir,sideRoll})
         }
-        if(hemJoints.length!==6)hemJoints.length=0
+        if(hemJoints.length!==spec.length)hemJoints.length=0
       }
       function gazeLayer(name){
         const clip=g.animations.find(a=>a.name===name)

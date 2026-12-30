@@ -2,6 +2,16 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 大肥鱼切换为 VRM 1.0 高精分层模型
+
+- **替换旧 Tripo 单壳雕像为 VRM 1.0 `DeepSeek-chan.vrm`**（[prepare_vrm_whale.mjs](tools/prepare_vrm_whale.mjs)、[prepare_portraits.mjs](tools/prepare_portraits.mjs)、[check_portraits.mjs](tools/check_portraits.mjs)，CC BY-NC-SA 4.0，上善无形 / ZipZipPipe / ニケ）：
+  - 完整保留 **92,344 三角面（无损，低于头显 12 万上限）、66 个分离网格、6 张 4K 独立贴图 + 2 张 1K 口腔贴图、229 个蒙皮关节、10 个干净 PBR 材质、真实 3D 口腔/牙齿/舌头与 23 个面部形态键**。
+  - 通过世界空间相似变换合成全部 **33 段身体动作**（含自然垂臂放松待机、挥手、思考托腮、日式跪坐 `sitSeiza` 及尾巴/呆毛/丝带/裙摆动态）与 **4 个面部控制层**（`jawLevel`、`blinkLevel`、`gazeLevel`、`gazePitch`）；自动检测 `build/portraits/DeepSeek-chan.vrm`（保留 `--tripo` 回退旧管线）。
+- **头显与桌面端原生 BlendShape 与裙摆联动**（[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)、[Avatar.jsx](desktop/Avatar.jsx)）：
+  - 头显端遍历挂载 `BlendShapeControllerComponent` 实时驱动 `EA_blink`、`EA_aa`、`EA_oh`，自动检测 `head` 节点 Y 轴翻转并修正抬头/低头方向，兼容 VRM `DS_skirt_*` 8 骨前/侧裙摆（按绑定世界四元数做局部相似变换）与旧版 6 骨裙摆。
+  - 桌面端识别 `asset.extras.vrm`，保留每块网格独立 4K 贴图，直接驱动 `morphTargetInfluences` 自然眨眼与 `DS_skirt_*` 鼠标掀裙。
+- **验证**：双端 VRM GLB 生成（各 `33.87 MB`、`92,344` 面、`66` 网格、`37` 动画、`23` 形态键），`check_portraits.mjs`、Node `28/28`、Android 单元测试与 `assembleDebug`、`desktop/build.ps1` 全部通过。12 视角离屏渲染 [vrm_whale_views.png] 目视确认分层发丝、4K 刺绣、3D 张嘴口腔、眨眼、wink、挥手、思考、跪坐平脚与掀裙效果大幅优于旧 Tripo 雕像。注：构建完成后头显 `PB3110MGL9260015B` 处于离线状态，待重新连接后安装并实机核对 66 网格加载、BlendShape 驱动与等身观感。
+
 ## 未发布 · 角色尺寸调节（25–165 cm，最大等身大小）
 
 - **物理等身尺寸调节**（[CharacterSize.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/CharacterSize.kt)、[Main.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/Main.kt)、[AndroidManifest.xml](app/src/main/AndroidManifest.xml)、[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)）：

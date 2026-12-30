@@ -23,6 +23,8 @@
 - [ ] 佩戴大肥鱼站立待机时，核对深蓝裙色与围裙/袖口一致性，从裙摆向上和左右拖动确认纯白内裤上方腰腹连续无露空、无穿插、松手回落自然，并重启桌面客户端复测。
 - [x] 新增角色尺寸调节（25–165 cm，含 `迷你 30cm` / `桌面 40cm` / `大号 95cm` / `等身 160cm` 预设、滑块与底栏快捷切换，Volumetric `ContentSize` + `WorldScale.Fixed` 动态扩容与零重载缩放）；94 项 Android 单测通过，真机 `PB3110MGL9260015B` 实测 `dpPerMeter=1250.0001`、无报错。
 - [ ] 佩戴切换至 `等身 160cm`，核对物理身高感、底栏/字幕间距、拖拽与掀裙命中，以及重启后尺寸恢复。
+- [x] 大肥鱼离线切换为 VRM 1.0 `DeepSeek-chan.vrm`（无损 92,344 面、66 分离网格、6×4K 贴图、3D 口腔、23 个 BlendShape、37 段动画）；`check_portraits.mjs`、Node 28/28、Android 单测/`assembleDebug`、`desktop/build.ps1` 与 12 视角离线渲染通过。
+- [ ] 重连头显后安装并验证 66 网格 VRM 加载、`BlendShapeControllerComponent` 眨眼/口型、等身 1.6 m 近景画质与裙摆拖拽。
 - [ ] 佩戴时从正侧面、背面和斜下方看起身顺序、手部姿态、双腿与过膝白袜与 `WhaleCloth` 布料光泽，留意动作打断后腿部与裙摆复位。
 
 <a id="portrait-qa"></a>
