@@ -31,8 +31,18 @@ export function solveArm(s, target, pole, direction, normal) {
   const shoulder = [s < 0 ? -0.11 : 0.056, 0.715, 0.05]
   const upper = sub([-0.025 + s * 0.106, 0.605, 0.06], shoulder)
   const lower = [s * 0.064, -0.09, -0.001]
-  const delta = sub(target, shoulder),
-    axis = unit(delta)
+  return solveChain(upper, lower, sub(target, shoulder), pole, direction, normal, [s * .6,-.8,0], [0,0,1])
+}
+
+export function solveLapArm(s, upper, lower) {
+  // Relative to the shoulder in the VRM bind frame. Keep the wrists apart,
+  // elbows outside the apron and fingertips pointing down its slope.
+  return solveChain(upper, lower, [-.005*s,-.222,.362], [s,-.1,-.15],
+    [-.22*s,-.34,1], [0,-1,-.34], [s,0,0], [0,-1,0])
+}
+
+function solveChain(upper, lower, delta, pole, direction, normal, palmAxis, palmNormal) {
+  const axis = unit(delta)
   const a = norm(upper),
     b = norm(lower),
     r = Math.min(a + b - 0.001, Math.max(0.055, norm(delta)))
@@ -44,8 +54,8 @@ export function solveArm(s, target, pole, direction, normal) {
   const fore = sub(scale(axis, r), elbow)
   const q1 = align(upper, elbow)
   const aim = unit(direction)
-  const palm = align([s * 0.6, -0.8, 0], aim)
-  const q3 = mul(align(turn(palm, [0, 0, 1]), project(normal, aim)), palm)
+  const palm = align(palmAxis, aim)
+  const q3 = mul(align(turn(palm, palmNormal), project(normal, aim)), palm)
   // Split twist between the forearm and the wrist without changing reach.
   const quiet = mul(align(turn(q1, lower), fore), q1)
   const twisted = mul(align(turn(q3, lower), fore), q3)

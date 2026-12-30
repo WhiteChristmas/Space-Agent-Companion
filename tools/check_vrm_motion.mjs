@@ -150,6 +150,17 @@ for(const clip of clips){
     if(test)overlay(test)
     update()
     total++
+    if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
+      for(const side of ["L","R"]){
+        let gap=Infinity
+        for(const i of new Set(groups[side])){
+          const point=new T.Vector3().fromBufferAttribute(attr,i)
+          gap=Math.min(gap,trees.skirt.closestPointToPoint(point).distance)
+        }
+        console.log(side,"lap clearance (mm)",(gap*1000).toFixed(1))
+        assert.ok(gap>.002&&gap<.015,"Forearm cuff should settle just above the apron")
+      }
+    }
     if(clip.name==="sitSeiza"){
       for(let k=1;k<coords.length;k+=3)floor=Math.min(floor,coords[k])
     }

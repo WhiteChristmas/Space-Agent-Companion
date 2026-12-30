@@ -2,6 +2,7 @@
 // CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 33 expressive body animations
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
 // Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
+import { solveLapArm } from "./whale_arms.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
@@ -538,7 +539,9 @@ export function prepareVrmWhale({
   // Convert a desired world-space delta EulerXYZ (degrees) into a local node rotation quaternion.
   function worldRot(nodeIdx, rx, ry, rz) {
     if (nodeIdx < 0) return [0, 0, 0, 1]
-    const rW = qFromEulerXYZ(rx, ry, rz)
+    return bindRotation(nodeIdx, qFromEulerXYZ(rx, ry, rz))
+  }
+  function bindRotation(nodeIdx, rW) {
     const qW = worldRestQ[nodeIdx]
     const qLocalDelta = qMul(qMul(qConj(qW), rW), qW)
     return qNorm(qMul(localRestQ[nodeIdx], qLocalDelta))
@@ -586,6 +589,18 @@ export function prepareVrmWhale({
     R: ["Index", "Middle", "Ring", "Little"].flatMap(f => [
       boneIdx(`right${f}Proximal`), boneIdx(`right${f}Intermediate`), boneIdx(`right${f}Distal`),
     ]).filter(i => i >= 0),
+  }
+  // The source T-pose is asymmetric. Measure each link from the actual rig.
+  function bindLink(node) {
+    const q = worldRestQ[parent[node]]
+    return qMul(qMul(q, [...localRestT[node], 0]), qConj(q)).slice(0, 3)
+  }
+  const lap = new Map()
+  for (const [side, upper, lower, hand] of [
+    [1, B.uArmL, B.lArmL, B.handL], [-1, B.uArmR, B.lArmR, B.handR],
+  ]) {
+    const chain = solveLapArm(side, bindLink(lower), bindLink(hand))
+    for (const [i, node] of [upper, lower, hand].entries()) lap.set(node, bindRotation(node, chain[i]))
   }
   const skirtFoldFront = [
     "DS_skirtFold_C_UpperR", "DS_skirtFold_L_Upper", "DS_skirtFold_R_Upper",
@@ -1068,8 +1083,12 @@ export function prepareVrmWhale({
     addR(B.uArmR, 0, 0, 54)
     addR(B.lArmL, -10, 12, -8)
     addR(B.lArmR, -10, -12, 8)
-    for (const f of fingerCurlBones.L) addR(f, 0, 0, -14)
-    for (const f of fingerCurlBones.R) addR(f, 0, 0, 14)
+    for (const [side, fingers] of [[1, fingerCurlBones.L], [-1, fingerCurlBones.R]]) {
+      fingers.forEach((f, i) => {
+        const curl = [10, 16, 8][i % 3] * [.8, 1, 1.12, 1.25][Math.floor(i / 3)]
+        addR(f, 0, 0, -side * curl)
+      })
+    }
 
     return { rot, pos, morph, addR, setP, setM }
   }
@@ -1156,7 +1175,12 @@ export function prepareVrmWhale({
       for (let i = 0; i < frames; i++) {
         const e = sampled[i].rot.get(node) || [0, 0, 0]
         const q = worldRot(node, e[0], e[1], e[2])
-        buf.set(q, i * 4)
+        const target = name === "sitSeiza" && lap.get(node)
+        if (target) {
+          const t = sampled[i].lapWeight
+          const sign = q.reduce((sum, x, k) => sum + x * target[k], 0) < 0 ? -1 : 1
+          buf.set(qNorm(q.map((x,k) => x * (1-t) + target[k] * sign * t)), i * 4)
+        } else buf.set(q, i * 4)
       }
       const outAcc = appendAccessor(buf, "VEC4", 5126, false)
       const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
@@ -1262,7 +1286,7 @@ export function prepareVrmWhale({
     p.addR(B.uArmR, -18 * env, 0, -122 * env)
     p.addR(B.lArmR, -16 * env, -12 * env, -34 * env + 22 * wag)
     p.addR(B.handR, 0, 0, 18 * wag)
-    for (const f of fingerCurlBones.R) p.addR(f, 0, 0, -12 * env) // open hand for waving
+    for (const f of fingerCurlBones.R) p.rot.get(f)[2] *= 1 - .9 * env
     p.setM("EA_happy_mouth", 0.55 * env)
     p.setM("EA_happy_eye", 0.25 * env)
     addSecondaryMotion(p, u, 1.2)
@@ -1273,7 +1297,7 @@ export function prepareVrmWhale({
     p.addR(B.head, -2 * env, 5 * env, 5 * env)
     p.addR(B.uArmL, -18 * env, 0, 122 * env)
     p.addR(B.lArmL, -16 * env, 12 * env, 34 * env - 22 * wag)
-    for (const f of fingerCurlBones.L) p.addR(f, 0, 0, 12 * env)
+    for (const f of fingerCurlBones.L) p.rot.get(f)[2] *= 1 - .9 * env
     p.setM("EA_happy_mouth", 0.5 * env)
     addSecondaryMotion(p, u, 1.15)
   })
@@ -1555,6 +1579,8 @@ export function prepareVrmWhale({
     p.addR(B.head, 4 * kneel, 0, 0)
     p.setM("EA_happy_mouth", 0.22 * kneel)
     // Guide both hands around the apron before lowering them side by side.
+    p.lapWeight = smooth(.72, 1, kneel)
+    for (const f of [...fingerCurlBones.L, ...fingerCurlBones.R]) p.rot.get(f)[2] *= 1 - .8 * p.lapWeight
     const clearApron = 12 * Math.sin(Math.PI * kneel)
     p.addR(B.uArmL, -34 * kneel - clearApron, 0, -6 * kneel)
     p.addR(B.uArmR, -34 * kneel - clearApron, 0, 6 * kneel)

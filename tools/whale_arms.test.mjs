@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { gestureTracks, solveArm } from "./whale_arms.mjs"
+import { gestureTracks, solveArm, solveLapArm } from "./whale_arms.mjs"
 
 // Forward kinematics independent of the solver, without local character assets.
 function rotate([x, y, z, w], [a, b, c]) {
@@ -44,5 +44,21 @@ test("gesture tracks return to rest and have no sudden flips", () => {
         assert.ok(dot(prev, sample(0, 0)) > 0.999999)
       }
     }
+  }
+})
+
+test("VRM lap pose directs palms down and keeps elbows outside the wrists", () => {
+  for (const s of [-1, 1]) {
+    const upper = [s * .245, -.053, .007], lower = [s * .248, -.014, .004]
+    const [a,b,c] = solveLapArm(s, upper, lower)
+    const elbow = rotate(a, upper)
+    const fore = rotate(a, rotate(b, lower))
+    const wrist = fore.map((x,i) => x + elbow[i])
+    assert.ok(s * elbow[0] > .10)
+    assert.ok(Math.abs(wrist[0]) < .01 && wrist[1] < -.2 && wrist[2] > .35)
+    const palm = rotate(a, rotate(b, rotate(c, [0,-1,0])))
+    assert.ok(palm[1] < -.9)
+    const tip = rotate(a, rotate(b, rotate(c, [s,0,0])))
+    assert.ok(tip[1] < -.2 && tip[2] > .9 && s * tip[0] < 0)
   }
 })
