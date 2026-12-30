@@ -51,7 +51,9 @@ internal fun attentionCycle(act: Act, clips: Set<String>): List<Pair<String, Lon
         Act.WORK -> listOf(PetMove.work, PetMove.think, PetMove.work, PetMove.peek)
         else -> emptyList()
     }
-    return moves.filter { it.name in clips }.map { it.name to it.ms }
+    val cycle = moves.filter { it.name in clips }.map { it.name to it.ms }
+    if (act == Act.WORK && "report" in clips) return cycle + ("report" to 2400L)
+    return cycle
         .ifEmpty { listOf("idle" to 5200L) }
 }
 
@@ -70,7 +72,7 @@ internal fun seatExitSeconds(at: Float, elapsed: Float): Float {
 @Composable
 internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any, role: CompanionRole, act: Act, action: String?, step: Long, style: IdleStyle,
                      onPlaying: (String?) -> Unit, feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
-                     blinkLevel: () -> Float = { 0f }, gazeX: () -> Float = { 0f },
+                     nativeFace: Boolean = false, blinkLevel: () -> Float = { 0f }, gazeX: () -> Float = { 0f },
                      gazeY: () -> Float = { 0f }, fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
     val currentFeeling = rememberUpdatedState(feeling)
@@ -81,6 +83,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
         report.value(name)
     }
     val rounds = remember(modelKey, role) { intArrayOf(0) }
+    val lastIdleReaction = remember(modelKey, role) { longArrayOf(-1L) }
     val lastReaction = remember(modelKey) { longArrayOf(-1L) }
     val pending = reactionId.takeIf { idle != null }
     // A display wake restarts the controller, not the spoken turn's greeting.
@@ -124,7 +127,10 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
             val started = System.nanoTime()
             while (true) {
                 val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-                val cycle = sequence ?: role.restRoutine(style, currentFeeling.value, elapsedMs, rounds[0]++, clips.keys)
+                val cycle = sequence ?: role.restRoutine(
+                    style, currentFeeling.value, elapsedMs, rounds[0]++, clips.keys,
+                    newReaction = lastIdleReaction[0] != reactionId,
+                ).also { lastIdleReaction[0] = reactionId }
                 for ((name, duration) in cycle) {
                     val controller = checkNotNull(player.playAnimation(clips.getValue(name), config))
                     try {
@@ -169,7 +175,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
     }
 
     // Keep authored speech on older rigs and players without layered animation.
-    if (act == Act.TALK) MotionEffect(display, modelKey) {
+    if (act == Act.TALK && !nativeFace) MotionEffect(display, modelKey) {
         try {
             val jaw = player.getAnimationResources().firstOrNull { it.getName() == "jawLevel" }
                 ?: return@MotionEffect
@@ -206,7 +212,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
     }
 
     // Layered blink (blendLayer 2) for rigs that export blinkLevel.
-    if (!suppressBlink(act, action ?: bodyClip)) MotionEffect(display, modelKey) {
+    if (!nativeFace && !suppressBlink(act, action ?: bodyClip)) MotionEffect(display, modelKey) {
         try {
             val blinkClip = player.getAnimationResources().firstOrNull { it.getName() == "blinkLevel" }
                 ?: return@MotionEffect

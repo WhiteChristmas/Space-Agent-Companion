@@ -5,6 +5,8 @@ import kotlin.math.sqrt
 /** 20 ms RMS windows of 24 kHz mono PCM16, indexed by the output clock. */
 internal class SpeechEnvelope {
     private val levels = FloatArray(256)
+    private val vowels = Array(levels.size) { Vowel.A }
+    private val window = FloatArray(WINDOW)
     private var frames = 0L
     private var energy = 0.0
     private var wraps = 0L
@@ -20,20 +22,35 @@ internal class SpeechEnvelope {
     @Synchronized fun append(bytes: ByteArray, offset: Int, size: Int) {
         for (i in offset until offset + size - 1 step 2) {
             val sample = (bytes[i].toInt() and 255) or (bytes[i + 1].toInt() shl 8)
+            window[(frames % WINDOW).toInt()] = sample.toFloat()
             energy += sample * sample
             frames++
             if (frames % WINDOW == 0L) {
-                levels[slot(frames / WINDOW - 1)] = strength(WINDOW)
+                val i = slot(frames / WINDOW - 1)
+                levels[i] = strength(WINDOW)
+                vowels[i] = if (levels[i] > .025f) Vowel.detect(window) else Vowel.A
                 energy = 0.0
             }
         }
     }
 
-    @Synchronized fun level(position: Int): Float {
+    private fun playFrame(position: Int): Long {
         val head = position.toLong() and 0xffffffffL
         if (previous - head > Int.MAX_VALUE) wraps++
         previous = head
-        val frame = (wraps shl 32) + head
+        return (wraps shl 32) + head
+    }
+
+    @Synchronized fun vowel(position: Int): Vowel {
+        val frame = playFrame(position)
+        val complete = frames / WINDOW
+        if (frame >= frames || complete == 0L) return Vowel.A
+        val bin = minOf(frame / WINDOW, complete - 1)
+        return if (complete - bin <= vowels.size) vowels[slot(bin)] else Vowel.A
+    }
+
+    @Synchronized fun level(position: Int): Float {
+        val frame = playFrame(position)
         if (frame >= frames) return 0f
         val bin = frame / WINDOW
         val completed = frames / WINDOW

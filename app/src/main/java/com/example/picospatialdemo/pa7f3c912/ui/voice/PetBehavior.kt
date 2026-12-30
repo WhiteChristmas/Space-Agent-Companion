@@ -101,17 +101,47 @@ private val habits = mapOf(
 )
 
 /** One short routine per cycle. The rig keeps its own breathing between gestures. */
+// Private VRM clips stay out of the command and gesture UI.
+private val whaleHabits = listOf(
+    "tailGreeting" to 2600L, "curiousLean" to 3200L, "slowBlink" to 2400L,
+    "shiftWeight" to 4200L, "peek" to 3400L, "tiptoe" to 2800L,
+    "bashfulTurn" to 3000L, "offerHands" to 3000L, "sway" to 2300L,
+    "doubleWave" to 2800L, "airHeart" to 3600L, "yawn" to 3800L, "stretch" to 3100L,
+)
+
 internal fun CompanionRole.restRoutine(
     style: IdleStyle, feeling: Feeling, elapsedMs: Long, round: Int, clips: Set<String>,
+    newReaction: Boolean = false,
 ): List<Pair<String, Long>> {
     val quiet = listOf("idle" to 7200L)
     if (style == IdleStyle.QUIET) return quiet
+    // The idle rotation persists across conversations, but a mood response belongs to one turn.
+    if (this == CompanionRole.WHALE && newReaction && elapsedMs < 360_000L) {
+        val followUp = when (feeling) {
+            Feeling.CALM -> null
+            Feeling.CARING -> "offerHands"
+            Feeling.BASHFUL -> "bashfulTurn"
+            Feeling.PUZZLED -> "curiousLean"
+            Feeling.DELIGHTED -> "airHeart"
+            Feeling.RELIEVED -> "tailGreeting"
+        }
+        whaleHabits.firstOrNull { it.first == followUp && it.first in clips }?.let {
+            return listOf("idle" to 2300L, it)
+        }
+    }
     if (feeling == Feeling.CARING || feeling == Feeling.PUZZLED || elapsedMs >= 360_000L) {
         return idleCycle(style, feeling, elapsedMs).filter { it.first in clips }.ifEmpty { quiet }
     }
     val lively = style == IdleStyle.PLAYFUL || feeling == Feeling.DELIGHTED || feeling == Feeling.RELIEVED
     if (this == CompanionRole.WHALE && "sitSeiza" in clips && round % 4 == 0) {
         return listOf("idle" to 2200L, "sitSeiza" to 10000L)
+    }
+    if (this == CompanionRole.WHALE && "tailGreeting" in clips) {
+        val cycle = whaleHabits.filter { it.first in clips }
+        // Skip the rounds reserved for seated rest without skipping a habit.
+        val index = if ("sitSeiza" in clips) round - round / 4 - 1 else round
+        val pause = if (lively) 2300L else if (elapsedMs > 120_000L) 8000L else 4500L
+        return listOf("idle" to pause, cycle[index.mod(cycle.size)])
     }
     val moves = habits.getValue(this).filter { it.name in clips }
     if (moves.isEmpty()) return quiet

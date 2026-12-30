@@ -62,6 +62,8 @@ git check-ignore app/src/main/assets/whale-portrait.glb app/src/main/assets/drag
 ```powershell
 npm.cmd install --prefix build/seatqa --no-save --ignore-scripts --no-audit --no-fund three@0.188.0 three-mesh-bvh@0.10.1
 # 当前 VRM 版，分别检查两端生成物
+node tools/check_portraits.mjs
+node --test desktop/whaleBehavior.test.mjs
 node tools/check_vrm_motion.mjs
 node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb
 node tools/check_vrm_motion.mjs app/src/main/assets/whale-portrait.glb --overlays
@@ -72,6 +74,8 @@ node tools/check_vrm_motion.mjs app/src/main/assets/whale-portrait.glb --overlay
 # 仅旧版 Tripo
 node tools/check_whale_seat.mjs
 ```
+
+P1、P2 版大肥鱼导出 44 段动作和 4 层控制。更新生成脚本后需重新生成头显与桌面两份 GLB。旧模型缺少新动作时沿用已有动作，缺少完整五元音时保留原口型控制。生成物和预览图只保存在本机。
 
 VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、头发、头部、躯干、裙摆、腿部的相交和腿裙相交。按主导骨骼划分完整三角形，每段检查关键帧、半帧和 8 个待机切入样本。加上 --overlays 后另测左右 28°、俯仰 15° 与多档提拉和侧拖组合。混合接缝、指间、面部形态键、连续运动与设备上的实际响应仍需人工检查。
 

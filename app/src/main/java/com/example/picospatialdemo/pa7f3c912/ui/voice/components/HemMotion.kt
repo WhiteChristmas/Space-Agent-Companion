@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.min
 
 private val blocked = setOf("sitSeiza", "jump", "bow")
-private val raisedArms = setOf("wave", "hello", "cheer", "stretch", "puzzle")
+private val raisedArms = setOf("wave", "hello", "cheer", "stretch", "puzzle", "doubleWave", "offerHands", "airHeart", "report")
 
 internal fun canPullHem(clip: String?, vrm: Boolean): Boolean =
     !clip.isNullOrEmpty() && clip !in blocked && !(vrm && clip in raisedArms)

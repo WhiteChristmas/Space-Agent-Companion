@@ -1,3 +1,4 @@
+import {whaleRest,whaleTouch,glance} from "./whaleBehavior.mjs"
 import {WhaleDynamics} from "./dynamics.mjs"
 import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
 import React,{useEffect,useRef,useState} from "react"
@@ -105,6 +106,12 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let head,horizontal,vertical,blinker,seatExit=null
     let dynamics
     let isVrm=false,headMeshes=[]
+    const overrides=[]
+    function overlayFace(mesh,index,value){
+      const weights=mesh.morphTargetInfluences
+      overrides.push({weights,index,base:weights[index]})
+      weights[index]=value
+    }
     let nextBlink=performance.now()+2800, blinkStart=-1
     const cloth=new HemSpring(),hemJoints=[]
     let grip=null,dragged=false
@@ -131,7 +138,11 @@ export function Avatar({pet,modelFile,onPortrait}) {
       cloth.release()
     }
     function click(e){
-      if(dragged){e.stopPropagation();dragged=false}
+      if(dragged){e.stopPropagation();dragged=false;return}
+      if(!isVrm||active?.getClip().name!=="idle")return
+      const box=el.getBoundingClientRect(),h=.96*box.height/camera.top
+      const reaction=whaleTouch((e.clientX-box.left-box.width/2)/h,(e.clientY-box.top-box.height/2)/h)
+      if(reaction){e.stopPropagation();act.current?.(reaction,true)}
     }
     const handlers={pointerdown:grab,pointermove:pull,pointerup:release,pointercancel:release,lostpointercapture:release,click}
     for(const [type,fn] of Object.entries(handlers))el.addEventListener(type,fn,true)
@@ -156,18 +167,23 @@ export function Avatar({pet,modelFile,onPortrait}) {
       frame=requestAnimationFrame(draw)
       if(!model || document.hidden || t-last<32)return
       const dt=Math.min(0.08,(t-last)/1000)
+      // Three skips unchanged property writes. Return each override before
+      // sampling the next clip so a vowel or blink cannot get stuck.
+      for(const {weights,index,base} of overrides)weights[index]=base
+      overrides.length=0
       dynamics?.restore()
       if(head)head.quaternion.copy(headBase)
       const focus=["sleep","bow","peek","shake","shy"].includes(active?.getClip().name)?{x:0,y:0}:gaze.current
       const fast=1-Math.exp(-dt/.065)
-      eyeX+=(focus.x-eyeX)*fast
-      eyeY+=(focus.y-eyeY)*fast
+      const shift=isVrm&&active?.getClip().name==="idle"&&!focus.pointing?glance(t/1000):0
+      eyeX+=(focus.x+shift-eyeX)*fast
+      eyeY+=(focus.y-Math.abs(shift)*.48-eyeY)*fast
       if(horizontal)horizontal.time=(1+eyeX)*.5
       if(vertical)vertical.time=(1+eyeY)*.5
+      const clipName=active?.getClip().name
+      let blinkVal=0
       if(blinker||headMeshes.length){
-        const clipName=active?.getClip().name
-        let blinkVal=0
-        if(clipName==="sleep"||clipName==="wink"){
+        if(["sleep","wink","slowBlink","yawn"].includes(clipName)){
           blinkStart=-1
         }else{
           if(blinkStart<0&&t>=nextBlink){
@@ -183,12 +199,6 @@ export function Avatar({pet,modelFile,onPortrait}) {
           }
         }
         if(blinker)blinker.time=blinkVal
-        if(headMeshes.length){
-          for(const hm of headMeshes){
-            const idx=hm.morphTargetDictionary?.EA_blink
-            if(idx!==undefined)hm.morphTargetInfluences[idx]=blinkVal
-          }
-        }
       }
       if(seatExit){
         const exit=seatExit
@@ -200,6 +210,16 @@ export function Avatar({pet,modelFile,onPortrait}) {
       }
       for(const {bone,base} of hemJoints)bone.quaternion.copy(base)
       mixer.update(dt);last=t
+      for(const hm of headMeshes){
+        const morph=hm.morphTargetDictionary,weights=hm.morphTargetInfluences
+        if(blinkVal>0)overlayFace(hm,morph.EA_blink,Math.max(blinkVal,weights[morph.EA_blink]))
+        // The preview receives speaking state only, never headset PCM.
+        if(clipName==="talk"){
+          const k=active.time*6
+          const key=["EA_aa","EA_ih","EA_ou","EA_ee","EA_oh"][Math.floor(k)%5]
+          if(morph[key]!=null)overlayFace(hm,morph[key],.46*Math.sin(Math.PI*k)**2)
+        }
+      }
       if(grip&&!hemActive())release()
       if(hemJoints.length>0){
         if(isVrm&&!hemActive())cloth.reset()
@@ -319,14 +339,16 @@ export function Avatar({pet,modelFile,onPortrait}) {
       horizontal=gazeLayer("gazeLevel")
       vertical=gazeLayer("gazePitch")
       const blinkClip=g.animations.find(a=>a.name==="blinkLevel")
-      if(blinkClip){
+      if(blinkClip&&!headMeshes.length){
         blinker=mixer.clipAction(blinkClip)
         blinker.time=0
         blinker.paused=true
         blinker.play()
       }
       const canSit=g.animations.some(a=>a.name==="sitSeiza")
-      let hasSat=false
+      let restRound=0
+      const clips=new Set(g.animations.map(a=>a.name))
+      const hasHabits=isVrm&&clips.has("tailGreeting")
       act.current=(name,once=false)=>{
         clearTimeout(seatTimer)
         // Keep the latest request while the legs follow the original arc to standing.
@@ -337,11 +359,17 @@ export function Avatar({pet,modelFile,onPortrait}) {
           seatExit={name,once,reverse}
           return
         }
+        if(hasHabits&&name==="work"&&!once&&clips.has("report")){
+          seatTimer=setTimeout(()=>act.current?.("report",true),6500)
+        }
         if(canSit&&name==="idle"&&!once){
-          seatTimer=setTimeout(()=>{
-            hasSat=true
-            act.current?.("sitSeiza",true)
-          },hasSat?35000:2200)
+          const schedule=()=>{
+            if(grip){seatTimer=setTimeout(schedule,800);return}
+            const move=hasHabits?whaleRest(clips,restRound):"sitSeiza"
+            restRound++
+            if(move)act.current?.(move,true)
+          }
+          seatTimer=setTimeout(schedule,restRound===0?2200:hasHabits?5500:35000)
         }
         const clip=g.animations.find(a=>a.name===name)||g.animations[0]
         const next=mixer.clipAction(clip)
@@ -384,7 +412,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     if(!rect.width||!rect.height)return
     const nx=Math.max(-1,Math.min(1,((e.clientX-rect.left)/rect.width)*2-1))
     const ny=Math.max(-1,Math.min(1,1-((e.clientY-rect.top)/rect.height)*2))
-    gaze.current={x:nx,y:ny}
+    gaze.current={x:nx,y:ny,pointing:true}
   }
   function onPointerLeave(){gaze.current={x:0,y:0}}
 

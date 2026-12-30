@@ -1,5 +1,6 @@
 package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 
+import com.example.picospatialdemo.pa7f3c912.platform.Vowel
 import android.media.MediaPlayer
 import com.example.picospatialdemo.pa7f3c912.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
@@ -93,6 +94,7 @@ internal fun availableGestures(clips: Set<String>): Set<String> =
 fun MascotStage(
     state: VoiceUiState,
     speechLevel: () -> Float,
+    vowel: () -> Vowel,
     onMotion: (Set<String>) -> Unit,
     onStopPreview: () -> Unit,
     onViewpoint: (String) -> Unit,
@@ -200,6 +202,7 @@ fun MascotStage(
             avatar = avatar,
             canPerform = canPerform || state.preview != null,
             speechLevel = speechLevel,
+            vowel = vowel,
             clip = clip,
             onTap = {
                 when {
@@ -495,6 +498,7 @@ private fun MascotModelViewport(
     dims: StageDimensions,
     dpPerMeter: Float,
     speechLevel: () -> Float,
+    vowel: () -> Vowel,
     onMotion: (Set<String>) -> Unit,
     onRigError: () -> Unit,
     onReact: (PetMove) -> Unit,
@@ -541,6 +545,7 @@ private fun MascotModelViewport(
     val currentFollow = rememberUpdatedState(state.followUserGaze)
     val currentEyeGaze = rememberUpdatedState(eyeGaze)
     val currentPlayingClip = rememberUpdatedState(playingClip)
+    val currentVowel = rememberUpdatedState(vowel)
     val currentSpeechLevel = rememberUpdatedState(speechLevel)
 
     MotionEffect(display, avatar) {
@@ -557,6 +562,7 @@ private fun MascotModelViewport(
                 style = currentStyle.value,
                 viewpoint = if (currentFollow.value) currentViewpoint.value else "正面",
                 pointer = effectiveTarget,
+                glance = avatar == "whale-portrait.glb" && !pointer.active && currentAction.value == "idle",
             ) ?: continue
             eyeGaze = next
         }
@@ -659,6 +665,9 @@ private fun MascotModelViewport(
             var probeLogged = false
             target?.setViewerAsTarget()
             val dynamics = if (vrmHem) WhaleDynamics(activeRig.skeletonPoses) else null
+            val authoredLids = setOf("sleep", "wink", "yawn", "slowBlink")
+            val mouth = FloatArray(Vowel.entries.size)
+            var voiced = false
             val headStates = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
                 val suppressed = suppressGaze(currentAct.value, currentAction.value)
@@ -726,14 +735,24 @@ private fun MascotModelViewport(
                 dynamics?.step(event.deltaTime, currentPlayingClip.value)
                 if (activeRig.blendShapes.isNotEmpty()) {
                     val clipName = currentPlayingClip.value
-                    val blinkVal = if (clipName in setOf("sleep", "wink")) 0f
-                        else currentEyeGaze.value.blink.coerceIn(0f, 1f)
+                    val blinkVal = currentEyeGaze.value.blink.coerceIn(0f, 1f)
                     val voiceVal = currentSpeechLevel.value().coerceIn(0f, 1f)
-                    for (bs in activeRig.blendShapes) {
-                        if ("EA_blink" in bs.names) bs.controller.setBlendShapeWeight("EA_blink", blinkVal)
-                        if ("EA_aa" in bs.names) bs.controller.setBlendShapeWeight("EA_aa", voiceVal * 0.85f)
-                        if ("EA_oh" in bs.names) bs.controller.setBlendShapeWeight("EA_oh", voiceVal * 0.30f)
+                    val drive = voiceVal > .012f
+                    val shape = if (drive) currentVowel.value() else Vowel.A
+                    val alpha = 1f - kotlin.math.exp(-event.deltaTime.coerceIn(.001f, .1f) * 32f)
+                    if (drive || voiced) for (v in Vowel.entries) {
+                        val target = if (v == shape) voiceVal * v.gain else 0f
+                        mouth[v.ordinal] = if (!drive) 0f else mouth[v.ordinal] + (target - mouth[v.ordinal]) * alpha
                     }
+                    for (bs in activeRig.blendShapes) {
+                        if ("EA_blink" in bs.names && clipName !in authoredLids) {
+                            bs.controller.setBlendShapeWeight("EA_blink", blinkVal)
+                        }
+                        if (drive || voiced) for (v in Vowel.entries) {
+                            if (v.key in bs.names) bs.controller.setBlendShapeWeight(v.key, mouth[v.ordinal])
+                        }
+                    }
+                    voiced = drive
                 }
             }
             activeRig.postUpdateSub = subscription
@@ -770,6 +789,7 @@ private fun MascotModelViewport(
         onReact = onReact,
         onDrop = { onReact(state.role.landingMove()) },
         onGaze = { pointerGaze = it },
+        regionalTap = vrmHem && act == Act.IDLE && playingClip != "sitSeiza",
         hemEnabled = hemEnabled,
         hemPose = pose,
         hemExtentDp = dims.boxDp,
@@ -952,6 +972,7 @@ private fun MascotModelViewport(
                     feeling = state.feeling,
                     reactionId = state.reactionId,
                     speechLevel = speechLevel,
+                    nativeFace = activeRig.blendShapes.any { bs -> Vowel.entries.all { it.key in bs.names } },
                     blinkLevel = { eyeGaze.blink },
                     gazeX = { eyeGaze.gazeX },
                     gazeY = { eyeGaze.gazeY },

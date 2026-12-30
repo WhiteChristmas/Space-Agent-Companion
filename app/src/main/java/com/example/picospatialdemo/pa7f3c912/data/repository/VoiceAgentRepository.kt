@@ -1,10 +1,12 @@
 package com.example.picospatialdemo.pa7f3c912.data.repository
 
+import com.example.picospatialdemo.pa7f3c912.platform.Vowel
 import com.example.picospatialdemo.pa7f3c912.domain.model.VoiceBridgeEvent
 import kotlinx.coroutines.flow.Flow
 
 /** Contract for connecting to the PC Gemini Live bridge and streaming audio/text. */
 interface VoiceAgentRepository {
+    fun vowel() = Vowel.A
     fun speechLevel(): Float = 0f
     val events: Flow<VoiceBridgeEvent>
 

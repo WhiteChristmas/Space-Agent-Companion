@@ -1,10 +1,10 @@
 // Converts locally supplied VRM 1.0 DeepSeek-chan (tegnike/deepseek-chan-vrm,
-// CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 33 expressive body animations
+// CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 44 expressive body animations
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
 // Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
 import { faceTint, irisMask, footprint, knitRoughness } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
-import { solveLapArm } from "./whale_arms.mjs"
+import { solveLapArm, solveHeartArm } from "./whale_arms.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
@@ -609,10 +609,11 @@ export function prepareVrmWhale({
     const q = worldRestQ[parent[node]]
     return qMul(qMul(q, [...localRestT[node], 0]), qConj(q)).slice(0, 3)
   }
-  const lap = new Map()
-  for (const [side, upper, lower, hand] of [
+  const arms = [
     [1, B.uArmL, B.lArmL, B.handL], [-1, B.uArmR, B.lArmR, B.handR],
-  ]) {
+  ]
+  const lap = new Map()
+  for (const [side, upper, lower, hand] of arms) {
     const chain = solveLapArm(side, bindLink(lower), bindLink(hand))
     for (const [i, node] of [upper, lower, hand].entries()) lap.set(node, bindRotation(node, chain[i]))
   }
@@ -702,7 +703,7 @@ export function prepareVrmWhale({
   doc.asset.copyright = "上善无形 / ZipZipPipe / ニケ (tegnike/deepseek-chan-vrm) / CC BY-NC-SA 4.0"
   doc.asset.extras = {
     source: "https://github.com/tegnike/deepseek-chan-vrm",
-    change: "clean PBR material normalization, classic periwinkle hair palette, relaxed pose, 33 body clips and 4 facial control layers",
+    change: "clean PBR material normalization, classic periwinkle hair palette, relaxed pose, 44 body clips and 4 facial control layers",
     vrm: true,
     format: "vrm-1.0",
     headFlippedY: true,
@@ -1248,9 +1249,9 @@ export function prepareVrmWhale({
       for (let i = 0; i < frames; i++) {
         const e = sampled[i].rot.get(node) || [0, 0, 0]
         const q = worldRot(node, e[0], e[1], e[2])
-        const target = name === "sitSeiza" && lap.get(node)
+        const target = name === "sitSeiza" ? lap.get(node) : sampled[i].armPose?.get(node)
         if (target) {
-          const t = sampled[i].lapWeight
+          const t = sampled[i].armWeight
           const sign = q.reduce((sum, x, k) => sum + x * target[k], 0) < 0 ? -1 : 1
           buf.set(qNorm(q.map((x,k) => x * (1-t) + target[k] * sign * t)), i * 4)
         } else buf.set(q, i * 4)
@@ -1278,10 +1279,15 @@ export function prepareVrmWhale({
     animations.push({ name, samplers, channels })
   }
 
-  // 33 expressive body clips calibrated to DeepSeek-chan.vrm world axes.
+  // 44 expressive body clips calibrated to DeepSeek-chan.vrm world axes.
   addClip("idle", 3.6, 37, (p, u) => {
     const s = Math.sin(u * TAU)
-    p.setP(B.hips, 0, 0.008 * s, 0)
+    // Breathe at the shoulders and chest without floating the soles.
+    const breath = (1 - Math.cos(u * TAU)) / 2
+    p.addR(B.shL, 0, 0, 2.4 * breath)
+    p.addR(B.shR, 0, 0, -2.4 * breath)
+    p.addR(B.chest, -1.4 * breath, 0, 0)
+    p.setM("EA_brow_relaxed", .21 * breath)
     p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 1.8 * Math.sin(u * TAU))
     p.addR(B.uArmL, 0, 0, -2.5 * s)
     p.addR(B.uArmR, 0, 0, 2.5 * s)
@@ -1615,6 +1621,119 @@ export function prepareVrmWhale({
     p.setM("EA_happy_mouth", 0.45 * env)
     addSecondaryMotion(p, u, 1.0)
   })
+  // Autonomous habits only. Actions settle on both sides of the loop so
+  // interruption and the return to listening use the normal standing pose.
+  function habit(name, seconds, animate) {
+    addClip(name, seconds, Math.round(seconds * 12) + 1, (p,u) => {
+      const ease = Math.sin(Math.PI*u)**2
+      animate(p, ease, Math.sin(TAU*u), u)
+      addSecondaryMotion(p,u,.55 + .45*ease)
+    })
+  }
+  habit("airHeart", 3.6, (p,e,s,u) => {
+    const phase = smooth(.24,.76,u)
+    p.armWeight = smooth(0,.24,u)*(1-smooth(.76,1,u))
+    p.armPose = new Map()
+    for (const [side, upper, lower, hand] of arms) {
+      const chain = solveHeartArm(side, bindLink(lower), bindLink(hand), phase)
+      for (const [i,node] of [upper,lower,hand].entries()) p.armPose.set(node,bindRotation(node,chain[i]))
+      const fingers = side===1 ? fingerCurlBones.L : fingerCurlBones.R
+      fingers.forEach((f,i) => { p.rot.get(f)[2] *= 1 + (i<3 ? -.95 : 1.35)*p.armWeight })
+    }
+    p.addR(B.head, 4*e, 0, 6*e)
+    p.setM("EA_happy_eye", .55*e)
+    p.setM("EA_happy_mouth", .72*e)
+    p.setM("EA_brow_happy", .42*e)
+  })
+  habit("slowBlink", 2.4, (p,e,s,u) => {
+    p.addR(B.head, 5*e, 0, -5*e)
+    p.setM("EA_blink", smooth(.2,.37,u)*(1-smooth(.46,.68,u)))
+    p.setM("EA_brow_relaxed", .7*e)
+    p.setM("EA_happy_mouth", .56*e)
+  })
+  habit("yawn", 3.8, (p,e,s,u) => {
+    p.addR(B.head, -12*e, -5*e, 4*e)
+    p.addR(B.spine, -4*e, 0, 0)
+    p.addR(B.shL,0,0,5*e)
+    p.addR(B.shR,0,0,-5*e)
+    p.setM("EA_blink", .94*smooth(.12,.36,u)*(1-smooth(.64,.94,u)))
+    p.setM("EA_oh", .56*e)
+    p.setM("EA_aa", .34*e)
+    p.setM("EA_brow_sad", .32*e)
+  })
+  habit("shiftWeight", 4.2, (p,e,s) => {
+    const lean = s * e
+    p.setP(B.hips,.024*lean,0,0)
+    for (const leg of [B.uLegL,B.uLegR]) p.addR(leg,0,0,-1.65*lean)
+    for (const foot of [B.footL,B.footR]) p.addR(foot,0,0,1.65*lean)
+    p.addR(B.spine,0,-6*e,4*lean)
+    p.addR(B.head,2*e,8*e,-5*lean)
+    p.setM("EA_relaxed_eye", .25*e)
+  })
+  habit("tiptoe", 2.8, (p,e,s) => {
+    p.setP(B.hips,0,.028*e,0)
+    for (const foot of [B.footL,B.footR]) p.addR(foot,10*e,0,0)
+    p.addR(B.spine,5*e,0,0)
+    p.addR(B.head,-9*e,10*s*e,0)
+    p.setM("EA_brow_surprised", .52*e)
+    p.setM("EA_ou", .28*e)
+  })
+  habit("tailGreeting", 2.6, (p,e,s,u) => {
+    p.addR(B.chest,3*e,6*e,-4*e)
+    p.addR(B.head,-3*e,-9*e,10*e)
+    tailBones.forEach((b,i)=>p.addR(b,3*e,10*e*Math.sin(2*TAU*u-i*.6),0))
+    p.setM("EA_happy_eye", .56*e)
+    p.setM("EA_happy_mouth", .72*e)
+  })
+  habit("curiousLean", 3.2, (p,e,s) => {
+    p.addR(B.spine,6*e,5*e,3*e)
+    p.addR(B.head,-4*e,-10*e,9*e)
+    p.setM("EA_brow_surprised", .64*e)
+    p.setM("EA_surprised_eye", .4*e)
+    p.setM("EA_ou", .3*e)
+  })
+  habit("bashfulTurn", 3.0, (p,e,s) => {
+    p.addR(B.spine,3*e,-8*e,0)
+    p.addR(B.head,7*e,-9*e,5*e)
+    p.addR(B.shL,0,0,4*e)
+    p.addR(B.shR,0,0,-4*e)
+    p.setM("EA_brow_happy", .65*e)
+    p.setM("EA_relaxed_eye", .5*e)
+    p.setM("EA_happy_mouth", .6*e)
+  })
+  habit("doubleWave", 2.8, (p,e,s,u) => {
+    const wag = Math.sin(TAU*3*u)*e
+    for (const side of [1,-1]) {
+      const left = side===1
+      p.addR(left?B.uArmL:B.uArmR,-15*e,0,side*90*e)
+      p.addR(left?B.lArmL:B.lArmR,-12*e,side*8*e,side*28*e+13*wag)
+      p.addR(left?B.handL:B.handR,0,0,16*wag)
+      for (const f of fingerCurlBones[left?"L":"R"]) p.rot.get(f)[2] *= 1-.88*e
+    }
+    p.setM("EA_happy_eye", .5*e)
+    p.setM("EA_happy_mouth", .8*e)
+  })
+  habit("offerHands", 3.0, (p,e,s) => {
+    p.addR(B.spine,4*e,0,0)
+    p.addR(B.head,3*e,0,4*e)
+    for (const side of [1,-1]) {
+      p.addR(side===1?B.uArmL:B.uArmR,-36*e,0,-4*side*e)
+      p.addR(side===1?B.lArmL:B.lArmR,-42*e,-9*side*e,-24*side*e)
+      p.addR(side===1?B.handL:B.handR,-16*e,0,6*side*e)
+    }
+    p.setM("EA_brow_sad", .3*e)
+    p.setM("EA_happy_mouth", .55*e)
+  })
+  habit("report", 2.4, (p,e,s) => {
+    p.addR(B.chest,2*e,-6*e,0)
+    p.addR(B.head,5*e,8*e,0)
+    p.addR(B.uArmL,-30*e,0,22*e)
+    p.addR(B.lArmL,(-50+7*s)*e,12*e,10*e)
+    for (const f of fingerCurlBones.L.slice(0,3)) p.rot.get(f)[2] *= 1-e
+    p.setM("EA_brow_happy", .58*e)
+    p.setM("EA_happy_mouth", .32*e)
+  })
+
   // Seiza: spread the skirt before bending the knees, then bring the hands in.
   addClip("sitSeiza", 10.0, 241, (p, u) => {
     const kneel = u < 0.5 ? smooth(0.04, 0.24, u) : smooth(0.96, 0.76, u)
@@ -1650,10 +1769,13 @@ export function prepareVrmWhale({
 
     p.addR(B.spine, 4 * kneel, 0, 0)
     p.addR(B.head, 4 * kneel, 0, 0)
-    p.setM("EA_happy_mouth", 0.22 * kneel)
+    const seated = smooth(.25,.34,u) * (1-smooth(.68,.75,u))
+    p.addR(B.head, 2 * seated * Math.sin(4 * TAU*u), 10 * seated * Math.sin(2 * TAU*u), -4 * seated)
+    p.setM("EA_brow_relaxed", .48 * seated)
+    p.setM("EA_happy_mouth", 0.22 * kneel + .14 * seated)
     // Guide both hands around the apron before lowering them side by side.
-    p.lapWeight = smooth(.72, 1, kneel)
-    for (const f of [...fingerCurlBones.L, ...fingerCurlBones.R]) p.rot.get(f)[2] *= 1 - .8 * p.lapWeight
+    p.armWeight = smooth(.72, 1, kneel)
+    for (const f of [...fingerCurlBones.L, ...fingerCurlBones.R]) p.rot.get(f)[2] *= 1 - .8 * p.armWeight
     const clearApron = 12 * Math.sin(Math.PI * kneel)
     p.addR(B.uArmL, -34 * kneel - clearApron, 0, -6 * kneel)
     p.addR(B.uArmR, -34 * kneel - clearApron, 0, 6 * kneel)

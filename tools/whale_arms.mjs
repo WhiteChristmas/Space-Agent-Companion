@@ -41,6 +41,16 @@ export function solveLapArm(s, upper, lower) {
     [-.22*s,-.34,1], [0,-1,-.34], [s,0,0], [0,-1,0])
 }
 
+// Trace two mirrored half-hearts in front of the chest. Leave room at
+// the centre for the flared cuffs when both wrists come together.
+export function solveHeartArm(s, upper, lower, phase) {
+  const a = Math.PI * phase
+  const x = .091 * Math.sin(a)**3
+  const y = .006 * (13*Math.cos(a) - 5*Math.cos(2*a) - 2*Math.cos(3*a) - Math.cos(4*a))
+  return solveChain(upper, lower, [s*(x-.006), y-.064, .438], [s,-.55,.3],
+    [-.23*s,.5,1], [-s,-.45,0], [s,0,0], [0,-1,0])
+}
+
 function solveChain(upper, lower, delta, pole, direction, normal, palmAxis, palmNormal) {
   const axis = unit(delta)
   const a = norm(upper),

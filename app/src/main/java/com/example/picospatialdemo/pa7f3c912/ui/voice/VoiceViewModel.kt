@@ -54,6 +54,7 @@ class VoiceViewModel(
         }
     }
 
+    fun vowel() = repository.vowel()
     fun speechLevel() = repository.speechLevel()
 
     private var feelingExpiry: Job? = null

@@ -27,8 +27,8 @@ for(const role of ["whale","dragon"]){
       texture??=hash(bytes(doc.images[0].bufferView))
       clips??=names
       assert.deepEqual(names,clips)
-      assert.equal(names.length,37)
-      for(const req of ["idle","talk","listen","think","wave","sitSeiza","jawLevel","blinkLevel","gazeLevel","gazePitch"]){
+      assert.equal(names.length,48)
+      for(const req of ["airHeart","slowBlink","yawn","tiptoe","curiousLean","tailGreeting","shiftWeight","doubleWave","offerHands","bashfulTurn","report","idle","talk","listen","think","wave","sitSeiza","jawLevel","blinkLevel","gazeLevel","gazePitch"]){
         assert.ok(names.includes(req),"VRM missing clip "+req)
       }
       const headMesh=doc.meshes.find(m=>m.extras?.targetNames?.includes("EA_blink"))

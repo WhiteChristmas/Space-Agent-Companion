@@ -19,8 +19,8 @@ internal data class EyeGazeSample(
     val headPitch: Float = 0f,
 )
 
-private val SUPPRESS_BLINK_ACTIONS = setOf("sleep", "wink", "laugh", "stretch", "bow", "sneeze", "shiver")
-private val SUPPRESS_GAZE_ACTIONS = setOf("sleep", "peek", "shake", "shy", "bow")
+private val SUPPRESS_BLINK_ACTIONS = setOf("yawn", "slowBlink", "sleep", "wink", "laugh", "stretch", "bow", "sneeze", "shiver")
+private val SUPPRESS_GAZE_ACTIONS = setOf("yawn", "slowBlink", "sleep", "peek", "shake", "shy", "bow")
 private val NATURAL_BLINK_CADENCE_MS = floatArrayOf(3400f, 4700f, 3100f, 5200f, 3900f)
 
 internal fun suppressBlink(act: Act, action: String?): Boolean =
@@ -52,6 +52,7 @@ internal class EyeGazeMotion {
         style: IdleStyle,
         viewpoint: String,
         pointer: GazeTarget,
+        glance: Boolean = false,
     ): EyeGazeSample? {
         val prev = lastSeekNs
         val rawElapsedNs = prev?.let { nowNs - it } ?: 33_000_000L
@@ -79,14 +80,21 @@ internal class EyeGazeMotion {
 
         val blink = stepBlink(dtMs, tx, act, style, noBlink)
 
-        val gazeGoal = if (noGaze) 0f else tx
+        // A short fixation, then return to the viewer. Do not steer the neck.
+        val phase = elapsedSec % 11.0
+        val shift = if (glance && act == Act.IDLE && style != IdleStyle.QUIET) when (phase) {
+            in 2.75..3.35 -> .22f
+            in 7.35..8.25 -> -.26f
+            else -> 0f
+        } else 0f
+        val gazeGoal = if (noGaze) 0f else (tx + shift).coerceIn(-1f,1f)
         val yawGoal = if (noGaze) 0f else (tx * 6.5f).coerceIn(-7f, 7f)
         val pitchGoal = if (noGaze) 0f else (-ty * 3.5f).coerceIn(-4f, 4f)
 
         val gazeAlpha = 1f - exp(-dtMs / 65f)
         val headAlpha = 1f - exp(-dtMs / 160f)
         gazeX += (gazeGoal - gazeX) * gazeAlpha
-        gazeY += ((if (noGaze) 0f else ty) - gazeY) * gazeAlpha
+        gazeY += ((if (noGaze) 0f else (ty - kotlin.math.abs(shift) * .48f).coerceIn(-1f,1f)) - gazeY) * gazeAlpha
         headYaw += (yawGoal - headYaw) * headAlpha
         headPitch += (pitchGoal - headPitch) * headAlpha
 

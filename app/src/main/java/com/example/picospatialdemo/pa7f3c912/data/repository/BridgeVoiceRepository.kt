@@ -386,6 +386,7 @@ class BridgeVoiceRepository(
         webSocket?.send(JSONObject().put("type", "mute").put("muted", muted).toString())
     }
 
+    override fun vowel() = audioEngine.vowel()
     override fun speechLevel() = audioEngine.speechLevel()
 
     override fun sendImage(question: String, jpeg: String): Boolean =

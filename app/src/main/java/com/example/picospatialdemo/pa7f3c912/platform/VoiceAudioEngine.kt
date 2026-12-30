@@ -44,6 +44,11 @@ class VoiceAudioEngine {
         }
     }
 
+    fun vowel(): Vowel {
+        val track = audioTrack ?: return Vowel.A
+        return runCatching { envelope.vowel(track.playbackHeadPosition) }.getOrDefault(Vowel.A)
+    }
+
     fun speechLevel(): Float {
         val track = audioTrack ?: return 0f
         return runCatching { envelope.level(track.playbackHeadPosition) }.getOrDefault(0f)

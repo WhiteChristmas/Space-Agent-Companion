@@ -34,7 +34,7 @@ export class HemSpring{
 
 // Keep authored overhead gestures free of secondary shoulder rotation.
 const blocked=new Set(["sitSeiza","jump","bow"])
-const raisedArms=new Set(["wave","hello","cheer","stretch","puzzle"])
+const raisedArms=new Set(["wave","hello","cheer","stretch","puzzle","doubleWave","offerHands","airHeart","report"])
 export function canPullHem(clip,vrm){
   return !!clip&&!blocked.has(clip)&&!(vrm&&raisedArms.has(clip))
 }

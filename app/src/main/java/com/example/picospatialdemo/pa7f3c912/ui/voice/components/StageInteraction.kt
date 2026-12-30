@@ -100,6 +100,13 @@ internal class StageDrag {
     fun finish(): StageOffset? = origin.also { origin = null }
 }
 
+internal fun whaleTouch(x: Float, y: Float): PetMove? = when {
+    y in -.48f..-.25f && kotlin.math.abs(x) <= .13f -> PetMove.wink
+    y in -.24f..-.12f && kotlin.math.abs(x) in .07f.. .18f -> PetMove.shy
+    y in -.12f.. .09f && kotlin.math.abs(x) in .145f.. .28f -> PetMove.hello
+    else -> null
+}
+
 internal data class StageInteraction(val input: Modifier, val placement: Modifier)
 
 @Composable
@@ -112,6 +119,7 @@ internal fun Modifier.stageInteraction(
     onReact: (PetMove) -> Unit,
     onDrop: () -> Unit,
     onGaze: (GazeTarget) -> Unit = {},
+    regionalTap: Boolean = false,
     hemEnabled: Boolean = false,
     hemPose: Pose = Pose(),
     hemExtentDp: Float = 412f,
@@ -127,6 +135,7 @@ internal fun Modifier.stageInteraction(
     val drop by rememberUpdatedState(onDrop)
     val gesture = remember { StageDrag() }
     val hem by rememberUpdatedState(onHem)
+    var tapReaction by remember { mutableStateOf<PetMove?>(null) }
     val allowHem by rememberUpdatedState(hemEnabled)
     val currentPose by rememberUpdatedState(hemPose)
     val currentHemExtentDp by rememberUpdatedState(hemExtentDp)
@@ -153,15 +162,16 @@ internal fun Modifier.stageInteraction(
     var pressed by remember { mutableStateOf(false) }
     val resetSeq by StagePositionStore.resetSeq.collectAsState()
     var position by remember { mutableStateOf(StagePositionStore.load(context)) }
-    fun isPointOnHem(x: Float, y: Float): Boolean {
-        if (boxSize.width <= 0 || boxSize.height <= 0) return false
+    fun modelPoint(x: Float, y: Float): Pair<Float, Float>? {
+        if (boxSize.width <= 0 || boxSize.height <= 0) return null
         val pose = currentPose
         val extent = currentHemExtentDp * scale * pose.scale
-        return hitsHem(
+        return Pair(
             (x - boxSize.width / 2f - (position.x + pose.side) * scale) / extent,
             (y - boxSize.height / 2f - (position.y - pose.lift) * scale) / extent,
         )
     }
+    fun isPointOnHem(x: Float, y: Float) = modelPoint(x, y)?.let { hitsHem(it.first, it.second) } == true
     var dragging by remember { mutableStateOf(false) }
     var handledReset by remember { mutableStateOf(resetSeq) }
     LaunchedEffect(resetSeq) {
@@ -199,6 +209,7 @@ internal fun Modifier.stageInteraction(
                     if (event.type == PointerEventType.Press && !dragging) {
                         gesture.press()
                         val point = event.changes.firstOrNull()?.position
+                        tapReaction = point?.let { modelPoint(it.x, it.y) }?.let { whaleTouch(it.first, it.second) }
                         hitHem = allowHem && point != null && isPointOnHem(point.x, point.y)
                     }
                     pressed = event.changes.any { it.pressed }
@@ -220,7 +231,12 @@ internal fun Modifier.stageInteraction(
         .combinedClickable(
             interactionSource = hover, indication = null,
             onClickLabel = label,
-            onClick = { if (canTap && !gesture.consumed && !dragging) onTap() },
+            onClick = {
+                if (canTap && !gesture.consumed && !dragging) {
+                    val move = tapReaction
+                    if (regionalTap && ready && move != null) react(move) else onTap()
+                }
+            },
             onDoubleClick = {
                 if (!gesture.consumed && !dragging) {
                     position = StageOffset()
