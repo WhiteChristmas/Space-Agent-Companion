@@ -13,6 +13,7 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
         lateinit var point: MotionVec
         lateinit var orientation: MotionRotation
         var bind: MotionVec? = null
+        var scale = 1f
         lateinit var targets: List<SkeletonPoseComponent>
         var input: Quat? = null
         var output: Quat? = null
@@ -21,11 +22,14 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
     private val segments = mutableListOf<Triple<Bone,Bone,Float>>()
     private var reported = false
     private var lastClip: String? = null
-    private val source = poses.first()
+    private val body = meshes.singleOrNull { it.first.getName() == "Body" }?.second
+    private val source = body ?: poses.first()
     private val names = source.getJointNames().toSet()
     // Only the weighted submeshes need spring translations. Fall back to all
     // poses if the importer does not preserve the VRM submesh names.
     private fun targets(name: String): List<SkeletonPoseComponent> {
+        if (body != null && (name.startsWith("shoulder.") || name.startsWith("upper_arm.") ||
+            name.startsWith("lower_arm.") || name.startsWith("hand."))) return listOf(body)
         val ids = when {
             name.startsWith("DS_skirt") -> setOf("59")
             name.startsWith("DS_hair_01") -> setOf("01","32","47","48")
@@ -89,7 +93,7 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
             val q = source.getJointTransform(b.name)?.quaternion ?: continue
             if (kotlin.math.abs(q.x*old.x+q.y*old.y+q.z*old.z+q.w*old.w) > .9999999f) {
                 val raw = b.input ?: continue
-                for (pose in poses) pose.setJointRotation(b.name, raw)
+                for (pose in b.targets) pose.setJointRotation(b.name, raw)
             }
             b.output = null
         }
@@ -106,13 +110,16 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
                 val out = Quat(rotation.v.x,rotation.v.y,rotation.v.z,rotation.w)
                 b.input = q
                 b.output = out
-                for (pose in poses) pose.setJointRotation(b.name,out)
+                for (pose in b.targets) pose.setJointRotation(b.name,out)
             }
             val p = local.position
             val point = b.bind ?: MotionVec(p.x,p.y,p.z)
             if (b.spring != null) b.bind = point
             val parent = b.parent
-            b.point = if (parent == null) point else parent.point + parent.orientation.rotate(point)
+            // The seated skirt gathers uniformly along each chain.
+            val parentScale = parent?.scale ?: 1f
+            b.scale = parentScale * local.scale.x
+            b.point = if (parent == null) point else parent.point + parent.orientation.rotate(point * parentScale)
             b.orientation = if (parent == null) rotation else parent.orientation * rotation
         }
         if (!reported) {
@@ -123,7 +130,8 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
         for (b in bones.values) {
             val spring = b.spring ?: continue
             val delta = spring.step(b.point,dt,obstacles)
-            val local = b.parent!!.orientation.inverse().rotate(delta)
+            val parent = checkNotNull(b.parent)
+            val local = parent.orientation.inverse().rotate(delta) * (1f / parent.scale.coerceAtLeast(.1f))
             publish(b, b.bind!! + local)
         }
     }

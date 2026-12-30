@@ -35,7 +35,13 @@ data class StageDimensions(
     val windowHeightDp: Float,
     val windowDepthDp: Float,
     val hudZDp: Float,
-)
+) {
+    // Keep the pick surface near the front fabric, behind the dock and inside the volume.
+    val gestureZDp get() = minOf(boxDp * .19f, hudZDp - 40f)
+    val sideDock get() = boxDp >= 1500f
+    val dockXDp get() = if (sideDock) boxDp * .305f else 0f
+    val dockRiseDp get() = if (sideDock) boxDp * .54f else 0f
+}
 
 fun resolveStageDimensions(
     heightMeters: Float,
@@ -48,7 +54,7 @@ fun resolveStageDimensions(
     val maxBoxDp = MAX_WINDOW_DP - VERTICAL_CHROME_DP
     val boxDp = (h * dpm).coerceIn(260f, maxBoxDp)
     val depthRatio = when {
-        isWhale -> 0.97f
+        isWhale -> 1.15f
         isPortrait -> 0.75f
         else -> 0.75f
     }
@@ -56,7 +62,7 @@ fun resolveStageDimensions(
     val windowWidthDp = (boxDp + HORIZONTAL_CHROME_DP).coerceIn(500f, MAX_WINDOW_DP)
     val windowHeightDp = (boxDp + VERTICAL_CHROME_DP).coerceIn(640f, MAX_WINDOW_DP)
     val windowDepthDp = (depthDp + DEPTH_PADDING_DP).coerceIn(360f, MAX_WINDOW_DP)
-    val hudZDp = (depthDp * 0.45f).coerceIn(48f, 880f)
+    val hudZDp = minOf(depthDp * .45f, boxDp * .36f, 760f)
     return StageDimensions(
         boxDp = boxDp,
         depthDp = depthDp,

@@ -1270,6 +1270,22 @@ export function prepareVrmWhale({
       const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
       channels.push({ sampler: sIdx, target: { node, path: "translation" } })
     }
+    // Uniform local gathering keeps each pleat continuous across skin weights.
+    // The first and last frames restore unit scale before the next clip.
+    if (name==="sitSeiza") {
+      const gather = (node, factor) => {
+        const buf=new Float32Array(frames*3)
+        for(let i=0;i<frames;i++)buf.fill(1-(1-factor)*sampled[i].settle,3*i,3*i+3)
+        const output=appendAccessor(buf,"VEC3",5126,false)
+        const sampler=samplers.push({input:timeAcc,interpolation:"LINEAR",output})-1
+        channels.push({sampler,target:{node,path:"scale"}})
+      }
+      for(const chain of [skirtSideL,skirtSideR,skirtBackL,skirtBackR])gather(chain[0],.52)
+      gather(skirtBackC[0],.65)
+      for(const chain of [skirtFrontL,skirtFrontR])gather(chain[0],.68)
+      for(const key of ["C_UpperR","L_Upper","R_Upper"])gather(byName("DS_skirtFold_"+key),.86)
+      for(const key of ["C_LowerR","L_Lower","R_Lower"])gather(byName("DS_skirtFold_"+key),.74)
+    }
     if (morphBuf) {
       for (let i = 0; i < frames; i++) morphBuf.set(sampled[i].morph, i * nTargets)
       const outAcc = appendAccessor(morphBuf, "SCALAR", 5126, false)
@@ -1739,8 +1755,8 @@ export function prepareVrmWhale({
     const kneel = u < 0.5 ? smooth(0.04, 0.24, u) : smooth(0.96, 0.76, u)
     const sf = u < 0.5 ? smooth(0.03, 0.22, u) : smooth(0.97, 0.78, u)
 
-    const uPitch = -52 * kneel
-    const lPitch = 144 * kneel
+    const uPitch = -64 * kneel
+    const lPitch = 156 * kneel
     const fPitch = 46 * kneel
     const uRad = uPitch * DEG
     const sRad = (uPitch + lPitch) * DEG
@@ -1782,53 +1798,32 @@ export function prepareVrmWhale({
     p.addR(B.lArmL, -28 * kneel, -16 * kneel, -38 * kneel)
     p.addR(B.lArmR, -28 * kneel, 16 * kneel, 38 * kneel)
 
-    // 360-degree skirt pooling gently onto floor plane (y >= 0, zero leg poke-through, no umbrella flip)
-    const foldCUp = byName("DS_skirtFold_C_UpperR")
-    const foldLUp = byName("DS_skirtFold_L_Upper")
-    const foldRUp = byName("DS_skirtFold_R_Upper")
-    const foldCLo = byName("DS_skirtFold_C_LowerR")
-    const foldLLo = byName("DS_skirtFold_L_Lower")
-    const foldRLo = byName("DS_skirtFold_R_Lower")
-    p.addR(foldCUp, -56 * sf, 0, 0)
-    p.addR(foldLUp, -56 * sf, 0, 16 * sf)
-    p.addR(foldRUp, -56 * sf, 0, -16 * sf)
-    p.addR(foldCLo, -2 * sf, 0, 0)
-    p.addR(foldLLo, 0, 0, 4 * sf)
-    p.addR(foldRLo, 0, 0, -4 * sf)
-
-    // Front-sides (8 = left +X, 6 = right -X): flare outward and level flat just above y=0
-    if (skirtFrontL[0] !== undefined) p.addR(skirtFrontL[0], -46 * sf, 0, 34 * sf)
-    if (skirtFrontL[1] !== undefined) p.addR(skirtFrontL[1], -6 * sf, 0, -4 * sf)
-    if (skirtFrontL[2] !== undefined) p.addR(skirtFrontL[2], -2 * sf, 0, -4 * sf)
-    if (skirtFrontR[0] !== undefined) p.addR(skirtFrontR[0], -46 * sf, 0, -34 * sf)
-    if (skirtFrontR[1] !== undefined) p.addR(skirtFrontR[1], -6 * sf, 0, 4 * sf)
-    if (skirtFrontR[2] !== undefined) p.addR(skirtFrontR[2], -2 * sf, 0, 4 * sf)
-
-    // Sides (1 = left +X -> +rz outward, 5 = right -X -> -rz outward): level pool beside knees
-    if (skirtSideL[0] !== undefined) p.addR(skirtSideL[0], -8 * sf, 0, 56 * sf)
-    if (skirtSideL[1] !== undefined) p.addR(skirtSideL[1], 0, 0, 6 * sf)
-    if (skirtSideL[2] !== undefined) p.addR(skirtSideL[2], 0, 0, 6 * sf)
-    if (skirtSideR[0] !== undefined) p.addR(skirtSideR[0], -8 * sf, 0, -56 * sf)
-    if (skirtSideR[1] !== undefined) p.addR(skirtSideR[1], 0, 0, -6 * sf)
-    if (skirtSideR[2] !== undefined) p.addR(skirtSideR[2], 0, 0, -6 * sf)
-
-    // Back & back-sides (2 = left +X, 3 = center, 4 = right -X): pool over folded shins/heels above y=0
-    if (skirtBackC[0] !== undefined) p.addR(skirtBackC[0], 56 * sf, 0, 0)
-    if (skirtBackC[1] !== undefined) p.addR(skirtBackC[1], 6 * sf, 0, 0)
-    if (skirtBackC[2] !== undefined) p.addR(skirtBackC[2], 6 * sf, 0, 0)
-    if (skirtBackL[0] !== undefined) p.addR(skirtBackL[0], 50 * sf, 0, 30 * sf)
-    if (skirtBackL[1] !== undefined) p.addR(skirtBackL[1], 6 * sf, 0, 6 * sf)
-    if (skirtBackL[2] !== undefined) p.addR(skirtBackL[2], 4 * sf, 0, 4 * sf)
-    if (skirtBackR[0] !== undefined) p.addR(skirtBackR[0], 50 * sf, 0, -30 * sf)
-    if (skirtBackR[1] !== undefined) p.addR(skirtBackR[1], 6 * sf, 0, -6 * sf)
-    if (skirtBackR[2] !== undefined) p.addR(skirtBackR[2], 4 * sf, 0, -4 * sf)
+    // First clear the knees, then fold the hem down as the hips settle.
+    const settle = smooth(.38, 1, kneel)
+    const fold = (node, pitch, roll=0) => p.addR(byName("DS_skirtFold_"+node), pitch*sf,0,roll*sf)
+    fold("C_UpperR",-56)
+    fold("L_Upper",-56,16)
+    fold("R_Upper",-56,-16)
+    p.addR(byName("DS_skirtFold_C_LowerR"), 32*settle,0,0)
+    for (const side of ["L","R"]) p.addR(byName("DS_skirtFold_"+side+"_Lower"),32*settle,0,0)
+    p.settle=settle
+    for(const side of [1,-1]){
+      const drape = (chain,rx,rz) => chain.forEach((node,i)=>{
+        const t=i===0?sf:settle
+        p.addR(node,rx[i]*t,0,side*rz[i]*t)
+      })
+      drape(side>0?skirtFrontL:skirtFrontR,[-44,18,4,-6],[29,-11,7,2])
+      drape(side>0?skirtSideL:skirtSideR,[-4,0,0,0],[12,6,22,12])
+      drape(side>0?skirtBackL:skirtBackR,[22,6,12,8],[9,3,10,4])
+    }
+    skirtBackC.forEach((node,i)=>p.addR(node,[29,0,16,6][i]*(i===0?sf:settle),0,0))
 
     // Back waist ribbons drape gently over the back skirt
     if (ribbonBones[0] !== undefined) p.addR(ribbonBones[0], 34 * sf, 0, 12 * sf)
     if (ribbonBones[2] !== undefined) p.addR(ribbonBones[2], 34 * sf, 0, -12 * sf)
 
     // Lift whale tail gracefully UP above the floor (+rx raises -Z tail upward)
-    const tailLift = [28, 16, 6, 0, 0]
+    const tailLift = [34, 12, 6, 0, 0]
     tailBones.forEach((b, k) => {
       p.addR(b, (tailLift[k] ?? 0) * kneel, 0, 0)
     })

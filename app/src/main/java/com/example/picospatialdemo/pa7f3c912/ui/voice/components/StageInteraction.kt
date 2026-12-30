@@ -124,6 +124,7 @@ internal fun Modifier.stageInteraction(
     hemPose: Pose = Pose(),
     hemExtentDp: Float = 412f,
     onHem: (HemPull) -> Unit = {},
+    onGrip: (Boolean) -> Unit = {},
 ): StageInteraction {
     val context = LocalContext.current
     val scale = LocalDensity.current.density
@@ -135,6 +136,7 @@ internal fun Modifier.stageInteraction(
     val drop by rememberUpdatedState(onDrop)
     val gesture = remember { StageDrag() }
     val hem by rememberUpdatedState(onHem)
+    val grip by rememberUpdatedState(onGrip)
     var tapReaction by remember { mutableStateOf<PetMove?>(null) }
     val allowHem by rememberUpdatedState(hemEnabled)
     val currentPose by rememberUpdatedState(hemPose)
@@ -144,7 +146,10 @@ internal fun Modifier.stageInteraction(
     var pulling by remember { mutableStateOf(false) }
     var pull by remember { mutableStateOf(HemPull()) }
     fun releaseHem() {
-        if (pulling) hem(HemPull())
+        if (pulling) {
+            hem(HemPull())
+            grip(false)
+        }
         hitHem = false
         pulling = false
         pull = HemPull()
@@ -156,6 +161,7 @@ internal fun Modifier.stageInteraction(
             if (pulling) {
                 pull = HemPull()
                 hem(pull)
+                grip(false)
             }
         }
     }
@@ -213,6 +219,7 @@ internal fun Modifier.stageInteraction(
                         hitHem = allowHem && point != null && isPointOnHem(point.x, point.y)
                     }
                     pressed = event.changes.any { it.pressed }
+                    if (!pressed && !dragging) hitHem = false
                     when (event.type) {
                         PointerEventType.Enter, PointerEventType.Move -> {
                             val pos = if (dragging) null else event.changes.firstOrNull()?.position
@@ -252,6 +259,7 @@ internal fun Modifier.stageInteraction(
                     context,
                     onDragStart = { startOffset, _ ->
                         pulling = allowHem && (hitHem || isPointOnHem(startOffset.x, startOffset.y))
+                        if (pulling) grip(true)
                         if (BuildConfig.DEBUG) {
                             android.util.Log.i(
                                 "PortraitPreview",
@@ -280,6 +288,7 @@ internal fun Modifier.stageInteraction(
                     val delta = event.dragAmount
                     if (pulling) {
                         if (allowHem) {
+                            grip(true)
                             val liftSpan = (currentHemExtentDp * 0.243f).coerceIn(100f, 220f)
                             val sideSpan = (currentHemExtentDp * 0.194f).coerceIn(80f, 180f)
                             pull = pull.move(delta.x / density, delta.y / density, liftSpan, sideSpan)

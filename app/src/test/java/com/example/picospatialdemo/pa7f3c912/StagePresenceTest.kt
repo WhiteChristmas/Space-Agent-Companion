@@ -24,6 +24,23 @@ class StagePresenceTest {
         assertEquals(HemPull(), motion.step(.016f, HemPull()))
     }
 
+    @Test fun dockStaysReachableAndLeavesTheSkirtFree() {
+        for (whale in listOf(false, true)) for (density in listOf(1000f, 1250f, 1500f)) {
+            for (preset in SizePreset.entries) {
+                val d = resolveStageDimensions(preset.meters, true, whale, density)
+                assertTrue(d.gestureZDp > 0f)
+                assertTrue(d.gestureZDp + 39f < d.hudZDp)
+                assertTrue(d.hudZDp < d.windowDepthDp / 2f)
+                if (preset == SizePreset.LIFE_SIZE) {
+                    assertTrue(d.sideDock)
+                    assertTrue(d.dockXDp + 260f < d.windowWidthDp / 2f)
+                    assertTrue(d.dockRiseDp >= d.boxDp / 2f)
+                }
+                if (preset == SizePreset.DESK) assertFalse(d.sideDock)
+            }
+        }
+    }
+
     @Test fun hemGripIsSeparateFromTorsoAndClampsToTheModel() {
         assertTrue(hitsHem(.14f, .3f))
         assertTrue(hitsHem(0f, .12f))

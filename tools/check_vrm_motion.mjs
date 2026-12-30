@@ -24,6 +24,7 @@ const nodes=j.nodes.map(n=>{
   if(n.translation)o.position.fromArray(n.translation)
   if(n.rotation)o.quaternion.fromArray(n.rotation)
   if(n.scale)o.scale.fromArray(n.scale)
+  if(n.scale)o.scale.fromArray(n.scale)
   return o
 })
 j.nodes.forEach((n,i)=>n.children?.forEach(k=>nodes[i].add(nodes[k])))
@@ -31,6 +32,24 @@ const roots=nodes.filter(o=>!o.parent)
 const skin=j.skins[0],names=skin.joints.map(i=>j.nodes[i].name)
 const inv=skin.joints.map((_,i)=>new T.Matrix4().fromArray(arrays[skin.inverseBindMatrices],16*i))
 const mats=inv.map(()=>new T.Matrix4())
+// The headset fast path targets Body and Spring_59_skirt only. Validate
+// ancestor influence too, including hands, sleeves and all child folds.
+const owner=skin.joints.map(i=>{
+  for(let o=nodes[i];o;o=o.parent){
+    const name=j.nodes[nodes.indexOf(o)].name
+    if(/^shoulder\./.test(name))return "Body"
+    if(/^DS_skirt/.test(name))return "Spring_59_skirt"
+  }
+})
+for(const node of j.nodes.filter(n=>n.skin!=null)){
+  for(const p of j.meshes[node.mesh].primitives){
+    const joints=arrays[p.attributes.JOINTS_0], weights=arrays[p.attributes.WEIGHTS_0]
+    for(let i=0;i<joints.length;i++){
+      const target=owner[joints[i]]
+      if(target&&weights[i]>0)assert.equal(node.name,target,"Revisit the scoped VRM pose writes")
+    }
+  }
+}
 // Check both halves of the generated RGB atlas relative to the actual knee.
 const knee=inv[names.indexOf("lower_leg.L")].clone().invert().elements[13]
 const material=j.materials.find(m=>m.name==="WhaleStockingsBriefs")
@@ -133,6 +152,11 @@ const overlays=process.argv.includes("--overlays")
 for(const clip of clips){
   const count=arrays[clip.samplers[0].input].length
   const issues={}
+  for(const {target:t,sampler:s} of clip.channels){
+    if(t.path!=="scale")continue
+    const values=arrays[clip.samplers[s].output]
+    assert.ok(values.slice(0,3).every(v=>v===1)&&values.slice(-3).every(v=>v===1),"Gather must release before exiting")
+  }
   const q=new T.Quaternion(),vec=new T.Vector3()
   // Negative indices sample a crossfade from idle into the first four frames.
   const cases=overlays?(canPullHem(clip.name,true)?tracking.concat(pulls):tracking):[null]
@@ -150,6 +174,11 @@ for(const clip of clips){
         if(mix)o.quaternion.slerp(q.fromArray(v,4*(frame+1)),mix)
         if(weight<1&&base)o.quaternion.slerp(q.fromArray(base),1-weight)
       }
+      if(t.path==="scale"){
+        o.scale.fromArray(v,3*frame)
+        if(mix)o.scale.lerp(vec.fromArray(v,3*(frame+1)),mix)
+        if(weight<1)o.scale.lerp(vec.set(1,1,1),1-weight)
+      }
       if(t.path==="translation"){
         o.position.fromArray(v,3*frame)
         if(mix)o.position.lerp(vec.fromArray(v,3*(frame+1)),mix)
@@ -161,6 +190,10 @@ for(const clip of clips){
     update()
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
+      const hem=new T.Box3(),vertex=new T.Vector3()
+      for(const i of groups.skirt)hem.expandByPoint(vertex.fromBufferAttribute(attr,i))
+      console.log("Seated hem (m)",hem.min.toArray(),hem.max.toArray())
+      assert.ok(hem.max.x-hem.min.x<1.08&&hem.max.z<.96&&hem.min.y<.05,"Seated hem must settle within the stage")
       for(const side of ["L","R"]){
         let gap=Infinity
         for(const i of new Set(groups[side])){

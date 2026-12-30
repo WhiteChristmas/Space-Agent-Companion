@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset as offsetXY
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -230,9 +231,9 @@ fun MascotStage(
                 ),
         )
 
-        MascotFootDock(
+        MascotDock(
             state = state,
-            hudZ = hudZ,
+            dims = dims,
             onCycleSize = onCycleSize,
             onStartListening = onStartListening,
             onTogglePanel = onTogglePanel,
@@ -609,7 +610,7 @@ private fun MascotModelViewport(
         applyFitTransform(rig.modelEntity, rig.boundsSize, rig.boundsCenter, boxWidthMeters, boxDepthMeters)
         android.util.Log.i(
             "PortraitPreview",
-            "Stage size: heightM=${state.characterHeightM}, dpPerMeter=$dpPerMeter, boxDp=${dims.boxDp}, hudZ=${dims.hudZDp}, win=${dims.windowWidthDp}x${dims.windowHeightDp}x${dims.windowDepthDp}",
+            "Stage size: heightM=${state.characterHeightM}, dpPerMeter=$dpPerMeter, boxDp=${dims.boxDp}, hudZ=${dims.hudZDp}, pickZ=${dims.gestureZDp}, sideDock=${dims.sideDock}, win=${dims.windowWidthDp}x${dims.windowHeightDp}x${dims.windowDepthDp}",
         )
     }
     val hemJoints = remember(activeRig) {
@@ -653,6 +654,8 @@ private fun MascotModelViewport(
     val vrmHem = hemJoints.firstOrNull()?.name == "upper_arm.L"
     val hemEnabled = hemJoints.isNotEmpty() && canPullHem(playingClip, vrmHem)
     val currentHemEnabled = rememberUpdatedState(hemEnabled)
+    var gripping by remember(activeRig) { mutableStateOf(false) }
+    val mayStand = vrmHem && act == Act.IDLE && activeAction == null && clip == null
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
             val cloth = HemMotion()
@@ -665,6 +668,13 @@ private fun MascotModelViewport(
             var probeLogged = false
             target?.setViewerAsTarget()
             val dynamics = if (vrmHem) WhaleDynamics(activeRig.skeletonPoses) else null
+            // Body carries the arms and the skirt mesh carries all hem weights.
+            // Include Body for the physics readback. Preserve the full fallback for other exports.
+            val hemPoses = if (vrmHem) {
+                val body = activeRig.skeletonPoses.singleOrNull { it.first.getName() == "Body" }
+                val skirt = activeRig.skeletonPoses.singleOrNull { it.first.getName() == "Spring_59_skirt" }
+                if (body != null && skirt != null) listOf(body, skirt) else activeRig.skeletonPoses
+            } else activeRig.skeletonPoses
             val authoredLids = setOf("sleep", "wink", "yawn", "slowBlink")
             val mouth = FloatArray(Vowel.entries.size)
             var voiced = false
@@ -706,7 +716,7 @@ private fun MascotModelViewport(
                         cloth.reset()
                         released
                     } else cloth.step(event.deltaTime, targetPull)
-                    for (hemJoint in hemJoints) hemJoint.updateAll(skelPoses, pull)
+                    for (hemJoint in hemJoints) hemJoint.updateAll(hemPoses, pull)
                 }
                 val joint = activeRig.headJoint
                 if (skelPoses.isNotEmpty() && joint != null &&
@@ -767,7 +777,7 @@ private fun MascotModelViewport(
                     dynamics?.close()
                     hemPull.value = released
                     if (activeRig.skeletonPoses.isNotEmpty()) {
-                        for (hemJoint in hemJoints) hemJoint.updateAll(activeRig.skeletonPoses, released)
+                        for (hemJoint in hemJoints) hemJoint.updateAll(hemPoses, released)
                     }
                     val joint = activeRig.headJoint
                     if (joint != null) {
@@ -790,7 +800,8 @@ private fun MascotModelViewport(
         onDrop = { onReact(state.role.landingMove()) },
         onGaze = { pointerGaze = it },
         regionalTap = vrmHem && act == Act.IDLE && playingClip != "sitSeiza",
-        hemEnabled = hemEnabled,
+        hemEnabled = mayStand || hemEnabled,
+        onGrip = { gripping = it },
         hemPose = pose,
         hemExtentDp = dims.boxDp,
         onHem = { hemPull.value = it },
@@ -966,7 +977,8 @@ private fun MascotModelViewport(
                     role = state.role,
                     onPlaying = { playingClip = it },
                     act = act,
-                    action = activeAction,
+                    // Request the usual safe seated exit, then hold idle for the whole drag.
+                    action = if (mayStand && gripping) "idle" else activeAction,
                     step = state.preview?.serial ?: state.actionSerial,
                     style = state.idleStyle,
                     feeling = state.feeling,
@@ -980,21 +992,20 @@ private fun MascotModelViewport(
                 )
             }
         }
-        // Place the 2D interaction plane near the character's 3D front (+depthDp * 0.56)
-        // so gaze-pinch drags hit the skirt directly instead of projecting below onto the dock.
+        // This surface must stay behind the controls even in life-size mode.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .offset(z = (dims.depthDp * 0.56f).dp)
+                .offset(z = dims.gestureZDp.dp)
                 .then(interaction.input),
         )
     }
 }
 
 @Composable
-private fun MascotFootDock(
+private fun MascotDock(
     state: VoiceUiState,
-    hudZ: androidx.compose.ui.unit.Dp,
+    dims: StageDimensions,
     onCycleSize: () -> Unit,
     onStartListening: () -> Unit,
     onTogglePanel: () -> Unit,
@@ -1033,7 +1044,8 @@ private fun MascotFootDock(
 
     Row(
         modifier = Modifier
-            .offset(z = hudZ)
+            .offsetXY(dims.dockXDp.dp, (-dims.dockRiseDp).dp)
+            .offset(z = dims.hudZDp.dp)
             .clip(shape)
             .backgroundMaterial(enable = true, style = Material.Regular)
             .background(colors.fillTertiary.copy(alpha = 0.25f), shape)
