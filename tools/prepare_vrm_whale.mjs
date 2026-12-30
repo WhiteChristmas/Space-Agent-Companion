@@ -382,14 +382,15 @@ function buildLegBriefsPng() {
         : 0.832 + 0.068 * smooth(0.018, 0.140, ax))
         + 0.003 * Math.sin(ax * 520)
 
-      if (y <= 0.705) {
-        // Crisp white over-the-knee stockings (14 cm above knee y=0.566)
-        const rib = Math.sin(ax * 620) * 3.5
+      // Cuff sits 10 cm above the bind-pose knee, clear of the bending zone.
+      const belowCuff = .666 - y
+      if (belowCuff >= 0) {
+        const rib = Math.sin(ax * 620) * 2
         const sideShade = -10 * smooth(0.06, 0.15, ax)
-        const cuff = y >= 0.676
-        const cuffRib = cuff ? Math.sin((y - 0.676) * 900) * 4.5 : 0
-        const cuffEdge = cuff ? -10 * smooth(0.676, 0.680, y) * (1 - smooth(0.680, 0.686, y)) : 0
-        const topRim = y >= 0.701 ? -14 * smooth(0.701, 0.705, y) : 0
+        const cuff = 1 - smooth(.030, .032, belowCuff)
+        const cuffRib = cuff * (3 + 4 * Math.sin(ax * 1180))
+        const cuffEdge = -18 * (1 - smooth(.001, .003, Math.abs(belowCuff - .028)))
+        const topRim = -24 * (1 - smooth(.002, .005, belowCuff))
         const ankleSoft = -5 * (1 - smooth(0.08, 0.22, y))
         const d = rib + sideShade + cuffRib + cuffEdge + topRim + ankleSoft
         r = 246 + d
@@ -397,7 +398,7 @@ function buildLegBriefsPng() {
         b = 255 + d * 0.6
       } else if (y < yBriefEdge) {
         // Bare anime upper thighs ("绝对领域") matching UpperSkin_MatchedToFace [237,201,198]
-        const bandShadow = -12 * (1 - smooth(0.705, 0.724, y))
+        const bandShadow = -12 * (1 - smooth(0, .014, -belowCuff))
         const innerShade = -7 * (1 - smooth(0.0, 0.055, ax))
         const outerShade = -5 * smooth(0.11, 0.16, ax)
         const briefShadow = -10 * smooth(yBriefEdge - 0.018, yBriefEdge, y)
@@ -852,6 +853,10 @@ export function prepareVrmWhale({
       vertMap.set(key, ni)
       let x = posA.data[origV * 3], y = posA.data[origV * 3 + 1], z = posA.data[origV * 3 + 2]
       const nx = nrmA.data[origV * 3], ny = nrmA.data[origV * 3 + 1], nz = nrmA.data[origV * 3 + 2]
+      // Ease the upper leg into the fitted waist without moving the knee.
+      const taper = smooth(.84,.92,y)
+      x *= 1 - .12 * taper
+      z = .268 + (z - .268) * (1 - .18 * taper)
       if (pelvisRoots.has(find(origV))) {
         const nl = Math.hypot(nx, ny, nz) || 1
         x += (nx / nl) * 0.0012
@@ -1076,6 +1081,13 @@ export function prepareVrmWhale({
       times[i] = duration * u
       const p = basePose()
       fn(p, u, duration * u)
+      // Bias the resting elbow forward and out of the loose hair. Extra
+      // clearance on wide head turns keeps the authored wrist arcs intact.
+      if (loop) {
+        const reach = name === "peek" || name === "shake" ? -31 : -22
+        p.addR(B.uArmL, reach, 0, 8)
+        p.addR(B.uArmR, reach, 0, -8)
+      }
       // Enforce exact loop closure on looping body clips.
       if (loop && i === frames - 1 && sampled.length) {
         sampled.push(sampled[0])
@@ -1243,8 +1255,8 @@ export function prepareVrmWhale({
   })
   addClip("shake", 1.6, 25, (p, u) => {
     const s = Math.sin(u * TAU * 2) * Math.sin(u * Math.PI)
-    p.addR(B.head, 0, 20 * s, 3 * s)
-    p.addR(B.neck, 0, 6 * s, 0)
+    p.addR(B.head, 0, 15 * s, 3 * s)
+    p.addR(B.neck, 0, 4 * s, 0)
     addSecondaryMotion(p, u, 1.0)
   })
   addClip("bow", 2.1, 29, (p, u) => {
@@ -1315,8 +1327,8 @@ export function prepareVrmWhale({
     p.setP(B.hips, 0.025 * s, 0.008 * Math.cos(u * TAU * 2), 0)
     p.addR(B.spine, 0, 0, -5 * s)
     p.addR(B.head, 0, 0, 7 * s)
-    p.addR(B.uArmL, 0, 0, -6 * s)
-    p.addR(B.uArmR, 0, 0, -6 * s)
+    p.addR(B.uArmL, 0, 0, -s)
+    p.addR(B.uArmR, 0, 0, -s)
     addSecondaryMotion(p, u, 1.2)
   })
   addClip("wink", 1.6, 25, (p, u) => {
@@ -1356,7 +1368,7 @@ export function prepareVrmWhale({
   addClip("peek", 3.4, 37, (p, u) => {
     const s = Math.sin(u * TAU)
     p.addR(B.spine, 4, 8 * s, 0)
-    p.addR(B.head, 2, 22 * s, 5 * s)
+    p.addR(B.head, 2, 15 * s, 4 * s)
     addSecondaryMotion(p, u, 1.0)
   })
   addClip("stretch", 3.1, 37, (p, u) => {
@@ -1452,8 +1464,8 @@ export function prepareVrmWhale({
     p.addR(B.lLegL, 38 * Math.max(0, s), 0, 0)
     p.addR(B.uLegR, -26 * Math.max(0, -s), 0, 0)
     p.addR(B.lLegR, 38 * Math.max(0, -s), 0, 0)
-    p.addR(B.uArmL, 22 * s, 0, 0)
-    p.addR(B.uArmR, -22 * s, 0, 0)
+    p.addR(B.uArmL, 12 * s, 0, 0)
+    p.addR(B.uArmR, -12 * s, 0, 0)
     skirtFront.forEach(b => p.addR(b, -16 * Math.abs(s), 0, 0))
     addSecondaryMotion(p, u, 1.2)
   })
@@ -1475,126 +1487,101 @@ export function prepareVrmWhale({
     p.setM("EA_happy_mouth", 0.45 * env)
     addSecondaryMotion(p, u, 1.0)
   })
-  // Standard Japanese Yamato Nadeshiko Seiza (大和抚子正座) — 10s, 241 frames:
-  // true sitting-on-heels leg kinematics, skirt tucked neatly underneath knees/shins/heels
-  // (compact silhouette, no wide umbrella splay), and overlapped hands resting softly on lap.
+  // Seiza: spread the skirt before bending the knees, then bring the hands in.
   addClip("sitSeiza", 10.0, 241, (p, u) => {
     const kneel = u < 0.5 ? smooth(0.04, 0.24, u) : smooth(0.96, 0.76, u)
     const sf = u < 0.5 ? smooth(0.03, 0.22, u) : smooth(0.97, 0.78, u)
 
-    // True formal seiza leg angles: thighs angled forward, shins folded horizontally along floor,
-    // insteps flat backward, knees neatly together.
-    const uPitch = -68 * kneel
-    const lPitch = 156 * kneel
-    const fPitch = 52 * kneel
+    const uPitch = -52 * kneel
+    const lPitch = 144 * kneel
+    const fPitch = 46 * kneel
     const uRad = uPitch * DEG
     const sRad = (uPitch + lPitch) * DEG
     const fRad = (uPitch + lPitch + fPitch) * DEG
 
-    // Analytic floor-contact hipDrop keeping knee/ankle/shoe cleanly above y=0 throughout transitions.
+    // Analytic floor-contact hipDrop keeping knee/ankle/toe cleanly above y=0 throughout transitions.
     const standHipY = 0.989
     const kneeBelow = 0.039 + 0.384 * Math.cos(uRad) + 0.062
     const ankleJointBelow = 0.039 + 0.384 * Math.cos(uRad) + 0.437 * Math.cos(sRad)
     const ankleBottomBelow = ankleJointBelow + 0.065
-    const shoeCornerBelow = 0.129 * Math.max(0, Math.cos(fRad)) + 0.130 * Math.abs(Math.sin(fRad)) + 0.018 * kneel
+    // Account for full shoe length (toe + heel corners swinging downward mid-transition)
+    const shoeCornerBelow = 0.129 * Math.max(0, Math.cos(fRad)) + 0.130 * Math.abs(Math.sin(fRad)) + 0.020 * kneel
     const soleBottomBelow = ankleJointBelow + shoeCornerBelow
-    const skirtFloorMargin = 0.042 * kneel
-    const lowestBelow = Math.max(kneeBelow, ankleBottomBelow, soleBottomBelow) + skirtFloorMargin
-    const hipDrop = Math.max(0, standHipY - lowestBelow)
+    const lowestBelow = Math.max(kneeBelow, ankleBottomBelow, soleBottomBelow)
+    // The toe arcs below the ankle early in both transitions.
+    const toeClearance = .027 * (1 - (1 - clamp01(kneel / .16)) ** 2) * (1 - smooth(.2, .5, kneel))
+    const hipDrop = Math.max(0, standHipY - lowestBelow) - toeClearance
     p.setP(B.hips, 0, -hipDrop, -0.04 * kneel)
 
-    // Knees neatly together (standard Yamato Nadeshiko posture)
-    p.addR(B.uLegL, uPitch, 0, 0.5 * kneel)
-    p.addR(B.uLegR, uPitch, 0, -0.5 * kneel)
+    p.addR(B.uLegL, uPitch, 0, 2.5 * kneel)
+    p.addR(B.uLegR, uPitch, 0, -2.5 * kneel)
     p.addR(B.lLegL, lPitch, 0, 0)
     p.addR(B.lLegR, lPitch, 0, 0)
     p.addR(B.footL, fPitch, 0, 0)
     p.addR(B.footR, fPitch, 0, 0)
 
-    // Poised upright torso, gentle chin tuck, and serene slight smile
     p.addR(B.spine, 4 * kneel, 0, 0)
-    p.addR(B.chest, 2 * kneel, 0, 0)
     p.addR(B.head, 4 * kneel, 0, 0)
     p.setM("EA_happy_mouth", 0.22 * kneel)
+    // Guide both hands around the apron before lowering them side by side.
+    const clearApron = 12 * Math.sin(Math.PI * kneel)
+    p.addR(B.uArmL, -34 * kneel - clearApron, 0, -6 * kneel)
+    p.addR(B.uArmR, -34 * kneel - clearApron, 0, 6 * kneel)
+    p.addR(B.lArmL, -28 * kneel, -16 * kneel, -38 * kneel)
+    p.addR(B.lArmR, -28 * kneel, 16 * kneel, 38 * kneel)
 
-    // Yamato Nadeshiko overlapped hands resting gently on TOP of the white apron at center lap
-    // (hidari-ue: left hand softly over right). Upper arms pitch forward past the apron ruffles
-    // so forearms & overlapped hands rest cleanly on the outer apron surface with zero clipping.
-    p.addR(B.shL, 6 * kneel, 4 * kneel, -2 * kneel)
-    p.addR(B.shR, 6 * kneel, -4 * kneel, 2 * kneel)
-    p.addR(B.uArmL, -54 * kneel, 16 * kneel, 8 * kneel)
-    p.addR(B.uArmR, -52 * kneel, -16 * kneel, -8 * kneel)
-    p.addR(B.lArmL, -50 * kneel, 76 * kneel, -12 * kneel)
-    p.addR(B.lArmR, -47 * kneel, -76 * kneel, 12 * kneel)
-    p.addR(B.handL, -28 * kneel, -6 * kneel, 14 * kneel)
-    p.addR(B.handR, -28 * kneel, 6 * kneel, -14 * kneel)
-    // Softly uncurl fingers into graceful extended Yamato Nadeshiko lap posture
-    for (const f of fingerCurlBones.L) p.addR(f, 0, 0, 10 * kneel)
-    for (const f of fingerCurlBones.R) p.addR(f, 0, 0, -10 * kneel)
-
-    // Front apron & center skirt: upper hugs thighs smoothly down to knees (rest already slopes +18° forward),
-    // lower folds cleanly back underneath knees horizontally above y=0 (zero diving board, zero floor clip).
+    // 360-degree skirt pooling gently onto floor plane (y >= 0, zero leg poke-through, no umbrella flip)
     const foldCUp = byName("DS_skirtFold_C_UpperR")
     const foldLUp = byName("DS_skirtFold_L_Upper")
     const foldRUp = byName("DS_skirtFold_R_Upper")
     const foldCLo = byName("DS_skirtFold_C_LowerR")
     const foldLLo = byName("DS_skirtFold_L_Lower")
     const foldRLo = byName("DS_skirtFold_R_Lower")
-    p.addR(foldCUp, -28 * sf, 0, 0)
-    p.addR(foldLUp, -26 * sf, 0, 4 * sf)
-    p.addR(foldRUp, -26 * sf, 0, -4 * sf)
-    p.addR(foldCLo, 126 * sf, 0, 0)
-    p.addR(foldLLo, 124 * sf, 0, -5 * sf)
-    p.addR(foldRLo, 124 * sf, 0, 5 * sf)
+    p.addR(foldCUp, -56 * sf, 0, 0)
+    p.addR(foldLUp, -56 * sf, 0, 16 * sf)
+    p.addR(foldRUp, -56 * sf, 0, -16 * sf)
+    p.addR(foldCLo, -2 * sf, 0, 0)
+    p.addR(foldLLo, 0, 0, 4 * sf)
+    p.addR(foldRLo, 0, 0, -4 * sf)
 
-    // Front-sides (8 = left +X, 6 = right -X): wrap closely around outer thighs/knees and tuck horizontally under shins
-    if (skirtFrontL[0] !== undefined) p.addR(skirtFrontL[0], -30 * sf, 0, 12 * sf)
-    if (skirtFrontL[1] !== undefined) p.addR(skirtFrontL[1], 62 * sf, 0, -32 * sf)
-    if (skirtFrontL[2] !== undefined) p.addR(skirtFrontL[2], 66 * sf, 0, -38 * sf)
-    if (skirtFrontL[3] !== undefined) p.addR(skirtFrontL[3], 24 * sf, 0, -16 * sf)
-    if (skirtFrontR[0] !== undefined) p.addR(skirtFrontR[0], -30 * sf, 0, -12 * sf)
-    if (skirtFrontR[1] !== undefined) p.addR(skirtFrontR[1], 62 * sf, 0, 32 * sf)
-    if (skirtFrontR[2] !== undefined) p.addR(skirtFrontR[2], 66 * sf, 0, 38 * sf)
-    if (skirtFrontR[3] !== undefined) p.addR(skirtFrontR[3], 24 * sf, 0, 16 * sf)
+    // Front-sides (8 = left +X, 6 = right -X): flare outward and level flat just above y=0
+    if (skirtFrontL[0] !== undefined) p.addR(skirtFrontL[0], -46 * sf, 0, 34 * sf)
+    if (skirtFrontL[1] !== undefined) p.addR(skirtFrontL[1], -6 * sf, 0, -4 * sf)
+    if (skirtFrontL[2] !== undefined) p.addR(skirtFrontL[2], -2 * sf, 0, -4 * sf)
+    if (skirtFrontR[0] !== undefined) p.addR(skirtFrontR[0], -46 * sf, 0, -34 * sf)
+    if (skirtFrontR[1] !== undefined) p.addR(skirtFrontR[1], -6 * sf, 0, 4 * sf)
+    if (skirtFrontR[2] !== undefined) p.addR(skirtFrontR[2], -2 * sf, 0, 4 * sf)
 
-    // Sides (1 = left +X, 5 = right -X): hug thighs then fold horizontally inward underneath shins (above y=0)
-    if (skirtSideL[0] !== undefined) p.addR(skirtSideL[0], -14 * sf, 0, 16 * sf)
-    if (skirtSideL[1] !== undefined) p.addR(skirtSideL[1], 8 * sf, 0, -72 * sf)
-    if (skirtSideL[2] !== undefined) p.addR(skirtSideL[2], 10 * sf, 0, -58 * sf)
-    if (skirtSideL[3] !== undefined) p.addR(skirtSideL[3], 4 * sf, 0, -22 * sf)
-    if (skirtSideR[0] !== undefined) p.addR(skirtSideR[0], -14 * sf, 0, -16 * sf)
-    if (skirtSideR[1] !== undefined) p.addR(skirtSideR[1], 8 * sf, 0, 72 * sf)
-    if (skirtSideR[2] !== undefined) p.addR(skirtSideR[2], 10 * sf, 0, 58 * sf)
-    if (skirtSideR[3] !== undefined) p.addR(skirtSideR[3], 4 * sf, 0, 22 * sf)
+    // Sides (1 = left +X -> +rz outward, 5 = right -X -> -rz outward): level pool beside knees
+    if (skirtSideL[0] !== undefined) p.addR(skirtSideL[0], -8 * sf, 0, 56 * sf)
+    if (skirtSideL[1] !== undefined) p.addR(skirtSideL[1], 0, 0, 6 * sf)
+    if (skirtSideL[2] !== undefined) p.addR(skirtSideL[2], 0, 0, 6 * sf)
+    if (skirtSideR[0] !== undefined) p.addR(skirtSideR[0], -8 * sf, 0, -56 * sf)
+    if (skirtSideR[1] !== undefined) p.addR(skirtSideR[1], 0, 0, -6 * sf)
+    if (skirtSideR[2] !== undefined) p.addR(skirtSideR[2], 0, 0, -6 * sf)
 
-    // Back & back-sides (2 = left +X, 3 = center, 4 = right -X): sit cleanly on top of tucked back skirt (above y=0)
-    if (skirtBackC[0] !== undefined) p.addR(skirtBackC[0], 24 * sf, 0, 0)
-    if (skirtBackC[1] !== undefined) p.addR(skirtBackC[1], -74 * sf, 0, 0)
-    if (skirtBackC[2] !== undefined) p.addR(skirtBackC[2], -56 * sf, 0, 0)
-    if (skirtBackC[3] !== undefined) p.addR(skirtBackC[3], -18 * sf, 0, 0)
-    if (skirtBackL[0] !== undefined) p.addR(skirtBackL[0], 20 * sf, 0, 14 * sf)
-    if (skirtBackL[1] !== undefined) p.addR(skirtBackL[1], -64 * sf, 0, -54 * sf)
-    if (skirtBackL[2] !== undefined) p.addR(skirtBackL[2], -48 * sf, 0, -46 * sf)
-    if (skirtBackL[3] !== undefined) p.addR(skirtBackL[3], -16 * sf, 0, -18 * sf)
-    if (skirtBackR[0] !== undefined) p.addR(skirtBackR[0], 20 * sf, 0, -14 * sf)
-    if (skirtBackR[1] !== undefined) p.addR(skirtBackR[1], -64 * sf, 0, 54 * sf)
-    if (skirtBackR[2] !== undefined) p.addR(skirtBackR[2], -48 * sf, 0, 46 * sf)
-    if (skirtBackR[3] !== undefined) p.addR(skirtBackR[3], -16 * sf, 0, 18 * sf)
+    // Back & back-sides (2 = left +X, 3 = center, 4 = right -X): pool over folded shins/heels above y=0
+    if (skirtBackC[0] !== undefined) p.addR(skirtBackC[0], 56 * sf, 0, 0)
+    if (skirtBackC[1] !== undefined) p.addR(skirtBackC[1], 6 * sf, 0, 0)
+    if (skirtBackC[2] !== undefined) p.addR(skirtBackC[2], 6 * sf, 0, 0)
+    if (skirtBackL[0] !== undefined) p.addR(skirtBackL[0], 50 * sf, 0, 30 * sf)
+    if (skirtBackL[1] !== undefined) p.addR(skirtBackL[1], 6 * sf, 0, 6 * sf)
+    if (skirtBackL[2] !== undefined) p.addR(skirtBackL[2], 4 * sf, 0, 4 * sf)
+    if (skirtBackR[0] !== undefined) p.addR(skirtBackR[0], 50 * sf, 0, -30 * sf)
+    if (skirtBackR[1] !== undefined) p.addR(skirtBackR[1], 6 * sf, 0, -6 * sf)
+    if (skirtBackR[2] !== undefined) p.addR(skirtBackR[2], 4 * sf, 0, -4 * sf)
 
-    // Back waist ribbons drape softly down onto the tucked back skirt
-    if (ribbonBones[0] !== undefined) p.addR(ribbonBones[0], 26 * sf, 0, 10 * sf)
-    if (ribbonBones[1] !== undefined) p.addR(ribbonBones[1], -24 * sf, 0, 0)
-    if (ribbonBones[2] !== undefined) p.addR(ribbonBones[2], 26 * sf, 0, -10 * sf)
-    if (ribbonBones[3] !== undefined) p.addR(ribbonBones[3], -24 * sf, 0, 0)
+    // Back waist ribbons drape gently over the back skirt
+    if (ribbonBones[0] !== undefined) p.addR(ribbonBones[0], 34 * sf, 0, 12 * sf)
+    if (ribbonBones[2] !== undefined) p.addR(ribbonBones[2], 34 * sf, 0, -12 * sf)
 
-    // Whale tail curves gently along floor level beside her hip (never curling up over back hair)
-    const tailLift = [18, 10, 4, 0, 0]
-    const tailSweep = [14, 16, 14, 10, 6]
+    // Lift whale tail gracefully UP above the floor (+rx raises -Z tail upward)
+    const tailLift = [28, 16, 6, 0, 0]
     tailBones.forEach((b, k) => {
-      p.addR(b, (tailLift[k] ?? 0) * kneel, (tailSweep[k] ?? 0) * kneel, 0)
+      p.addR(b, (tailLift[k] ?? 0) * kneel, 0, 0)
     })
 
-    addSecondaryMotion(p, u, 0.30, kneel)
+    addSecondaryMotion(p, u, 0.45, kneel)
   })
 
   // 4 facial control layers matching PlayPet.kt (jawLevel, blinkLevel, gazeLevel, gazePitch).

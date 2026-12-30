@@ -2,6 +2,12 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · VRM 大肥鱼动作避让和过膝白丝
+
+- 调整前臂与发束的距离，收小摇头、探头和行进摆臂幅度。跪坐时先展开裙摆，双手绕开围裙后分开放置，过渡时为鞋尖留出空间。上腿与腰部衔接处收窄，白袜双层收边移到绑定姿势膝上约 10 厘米。
+- 33 段动作每端 2,653 个样本，旧头显版指定网格相交样本 2,454 个，含衣物内部重叠。新版头显和桌面均为 0。跪坐最低点从地面下约 4.6 厘米回到地面。未覆盖所有网格、运行时叠加和实机观感。
+- 角色资源检查、Android 94 项、Node 29 项、桥接 235 项及两端构建通过。未安装到头显。
+
 ## 未发布 · 修复 VRM 前裙掀开与更换过膝白袜/纯白内裤
 
 - **修复 VRM 大肥鱼前裙无法掀开**（[prepare_vrm_whale.mjs](tools/prepare_vrm_whale.mjs)、[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)、[StageInteraction.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/StageInteraction.kt)、[Avatar.jsx](desktop/Avatar.jsx)）：原 `DS_skirt_7_01..04` 在 `DeepSeek-chan.vrm` 中没有任何蒙皮权重，前裙与围裙约 4,050 个顶点实际绑定在 6 根 `DS_skirtFold_*` 骨骼上。现将双端掀裙驱动与 `sitSeiza` 前摆展开均改为 10 骨（`DS_skirtFold_C/L/R_Upper/Lower` + `DS_skirt_6/8/1/5_01`），角度调为 `68°/24°/64°/22°/50°/22°`；桌面端同步按绑定世界四元数做共轭变换并解除 `hemJoints.length === 6 || 8` 限制；`StageInteraction.kt` 补充 `StageDrag start:` 调试日志。

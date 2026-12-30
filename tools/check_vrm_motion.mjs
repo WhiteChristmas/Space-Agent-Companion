@@ -1,0 +1,144 @@
+// Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
+import assert from "node:assert/strict"
+import {inflateSync} from "node:zlib"
+import fs from "node:fs"
+import * as T from "../build/seatqa/node_modules/three/build/three.module.js"
+import {MeshBVH} from "../build/seatqa/node_modules/three-mesh-bvh/src/index.js"
+
+const file=process.argv[2]||"app/src/main/assets/whale-portrait.glb"
+const data=fs.readFileSync(file),end=20+data.readUInt32LE(12)
+const j=JSON.parse(data.toString("utf8",20,end))
+assert.equal(j.asset.extras?.vrm,true,"Expected the VRM whale export")
+const arrays=j.accessors.map(a=>{
+  if(a.bufferView==null)return
+  const v=j.bufferViews[a.bufferView]
+  assert.ok(!v.byteStride,"Expected packed VRM accessors")
+  const C={5126:Float32Array,5125:Uint32Array,5123:Uint16Array,5121:Uint8Array}[a.componentType]
+  if(C)return new C(data.buffer,data.byteOffset+end+8+(v.byteOffset||0)+(a.byteOffset||0),
+    a.count*({SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type]))
+})
+const nodes=j.nodes.map(n=>{
+  const o=new T.Object3D()
+  if(n.translation)o.position.fromArray(n.translation)
+  if(n.rotation)o.quaternion.fromArray(n.rotation)
+  if(n.scale)o.scale.fromArray(n.scale)
+  return o
+})
+j.nodes.forEach((n,i)=>n.children?.forEach(k=>nodes[i].add(nodes[k])))
+const roots=nodes.filter(o=>!o.parent)
+const skin=j.skins[0],names=skin.joints.map(i=>j.nodes[i].name)
+const inv=skin.joints.map((_,i)=>new T.Matrix4().fromArray(arrays[skin.inverseBindMatrices],16*i))
+const mats=inv.map(()=>new T.Matrix4())
+// Check both halves of the generated RGB atlas relative to the actual knee.
+const knee=inv[names.indexOf("lower_leg.L")].clone().invert().elements[13]
+const material=j.materials.find(m=>m.name==="WhaleStockingsBriefs")
+const tex=j.textures[material.pbrMetallicRoughness.baseColorTexture.index]
+const view=j.bufferViews[j.images[tex.source].bufferView]
+const png=data.subarray(end+8+view.byteOffset,end+8+view.byteOffset+view.byteLength)
+assert.equal(png.readUInt32BE(16),1024)
+const raw=inflateSync(png.subarray(41,41+png.readUInt32BE(33)))
+for(const x of [256,768]){
+  const pixel=y=>1+x*3+Math.round((1-y/1.04)*1023)*(1+1024*3)
+  for(const h of [0,.05,.085])assert.ok(raw[pixel(knee+h)+2]>240,"White knit missing")
+  assert.ok(raw[pixel(knee+.099)]<raw[pixel(knee+.085)]-10,"Missing cuff edge")
+  assert.ok(raw[pixel(knee+.12)+2]<220,"Cuff too high")
+}
+const groups={}
+const meshes=[]
+for(const m of j.meshes)for(const p of m.primitives){
+  const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes
+  const pos=arrays[POSITION],joint=arrays[JOINTS_0],w=arrays[WEIGHTS_0],idx=arrays[p.indices]
+  const offset=meshes.reduce((n,x)=>n+x.pos.length/3,0)
+  meshes.push({pos,joint,w,offset})
+  const labels=Array.from({length:pos.length/3},(_,i)=>{
+    let k=i*4
+    for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
+    const b=names[joint[k]]
+    if(/^(lower_arm|hand|index_|thumb_|little_|ring_|middle_)/.test(b))return b.slice(-1)
+    if(b.startsWith("DS_skirt"))return "skirt"
+    if(/leg|foot|toes/.test(b))return "legs"
+    if(p.material===4)return "hair"
+    if(b==="head")return "head"
+    if(/^(chest|spine|hips|neck)$/.test(b))return "body"
+  })
+  for(let i=0;i<idx.length;i+=3){
+    const key=labels[idx[i]]
+    if(key&&key===labels[idx[i+1]]&&key===labels[idx[i+2]])
+      (groups[key]??=[]).push(offset+idx[i],offset+idx[i+1],offset+idx[i+2])
+  }
+}
+const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
+const attr=new T.BufferAttribute(coords,3)
+const trees={}
+function update(){
+  roots.forEach(o=>o.updateMatrixWorld(true))
+  skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
+  for(const {pos,joint,w,offset} of meshes){
+    for(let i=0,k=0;i<pos.length;i+=3,k+=4){
+      const x=pos[i],y=pos[i+1],z=pos[i+2],o=i+offset*3
+      let X=0,Y=0,Z=0
+      for(let a=k;a<k+4;a++){
+        if(!w[a])continue
+        const e=mats[joint[a]].elements
+        X+=w[a]*(e[0]*x+e[4]*y+e[8]*z+e[12])
+        Y+=w[a]*(e[1]*x+e[5]*y+e[9]*z+e[13])
+        Z+=w[a]*(e[2]*x+e[6]*y+e[10]*z+e[14])
+      }
+      coords[o]=X;coords[o+1]=Y;coords[o+2]=Z
+    }
+  }
+  for(const [key,indices] of Object.entries(groups)){
+    if(trees[key])trees[key].refit()
+    else trees[key]=new MeshBVH(new T.BufferGeometry().setAttribute("position",attr).setIndex(indices))
+  }
+}
+const identity=new T.Matrix4()
+const pairs=[["L","R"],["legs","skirt"],...["L","R"].flatMap(s=>["hair","head","body","skirt","legs"].map(k=>[s,k]))]
+const idle=j.animations.find(a=>a.name==="idle")
+const rest=new Map(idle.channels.map(({target:t,sampler:s})=>[
+  t.node+":"+t.path,arrays[idle.samplers[s].output]
+]))
+let total=0,bad=0,floor=Infinity
+const clips=j.animations.filter(a=>!["jawLevel","blinkLevel","gazeLevel","gazePitch"].includes(a.name))
+assert.ok(clips.length>=33)
+for(const clip of clips){
+  const count=arrays[clip.samplers[0].input].length
+  const issues={}
+  const q=new T.Quaternion(),vec=new T.Vector3()
+  // Negative indices sample a crossfade from idle into the first four frames.
+  for(let f=-4;f<=count-1;f+=.5){
+    const weight=f<0?(f+4)/4:1
+    const at=f<0?weight*4:f
+    const frame=Math.floor(at),mix=at-frame
+    for(const {target:t,sampler:s} of clip.channels){
+      const v=arrays[clip.samplers[s].output],o=nodes[t.node]
+      const base=rest.get(t.node+":"+t.path)
+      if(t.path==="rotation"){
+        o.quaternion.fromArray(v,4*frame)
+        if(mix)o.quaternion.slerp(q.fromArray(v,4*(frame+1)),mix)
+        if(weight<1&&base)o.quaternion.slerp(q.fromArray(base),1-weight)
+      }
+      if(t.path==="translation"){
+        o.position.fromArray(v,3*frame)
+        if(mix)o.position.lerp(vec.fromArray(v,3*(frame+1)),mix)
+        if(weight<1&&base)o.position.lerp(vec.fromArray(base),1-weight)
+      }
+    }
+    update()
+    total++
+    if(clip.name==="sitSeiza"){
+      for(let k=1;k<coords.length;k+=3)floor=Math.min(floor,coords[k])
+    }
+    let fail=false
+    for(const [a,b] of pairs){
+      if(trees[a].bvhcast(trees[b],identity,{intersectsTriangles:(u,v)=>u.intersectsTriangle(v)})){
+        ;(issues[a+"-"+b]??=[]).push(f)
+        fail=true
+      }
+    }
+    if(fail)bad++
+  }
+  if(Object.keys(issues).length)console.log(clip.name,Object.entries(issues).map(([k,v])=>k+"="+v.length+"["+v[0]+".."+v.at(-1)+"]").join(" "))
+}
+console.log({total,bad,floor})
+if(bad||!Number.isFinite(floor)||floor < -.001)process.exitCode=1

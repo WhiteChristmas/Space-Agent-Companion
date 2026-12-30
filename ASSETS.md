@@ -53,12 +53,18 @@ git check-ignore app/src/main/assets/whale-portrait.glb app/src/main/assets/drag
 
 本地大肥鱼有 65 个关节（含 `Spine`、`BackHairL`/`BackHairR`、`LeftElbow`/`RightElbow`/`LeftHand`/`RightHand`、拇指两段、其余手指各三段指骨、3D 上眼睑 `EyelidL`/`EyelidR`、三段父子腿骨及 8 骨骼 2 层径向裙摆），白龙娘有 17 个。大肥鱼有 33 段身体动作（含 `Root`、脊柱、后发、手指与 6 根腿骨复位轨道，61 通道）及 4 个面部控制层 `jawLevel`、`blinkLevel`、`gazeLevel`、`gazePitch`；白龙娘有 33 段身体动作与 3 个面部控制层。大肥鱼拆分为 5 个共享顶点材质：`body`、`WhaleCloth`（桌面端含 128×128 斜纹法线 + `KHR_texture_transform` + `KHR_materials_sheen`；头显端对齐 `body` 的 `0.42/0.58` 无条纹无 sheen）、`WhaleStocking`（[whale_legs.mjs](tools/whale_legs.mjs) 重建双腿、过膝白袜与连续水密骨盆-腰腹内芯 `y=0.396..0.605` + 非流形清理/安全内腔封盖，256×256 过膝白袜、浅色罗纹袜口、纯白棉质内裤与腰腹肤色共用贴图）、`WhaleHand`（[双手重建与指骨](tools/whale_hands.mjs)）与 `WhaleEyelid`（[whale_eyelids.mjs](tools/whale_eyelids.mjs) 弧形 3D 上眼睑 + 睫毛贴图）。瞳孔骨骼驱动贴图所在的面部网格。两端重新生成并重建后生效。旧版无动画文件仍可静态显示。
 
-两个生成命令均可加 `--whale` 只生成大肥鱼。生成两档后可单独检查日式跪坐（`sitSeiza`）。脚本每秒采样 48 次，按四元数球面插值还原蒙皮，检查左右腿及鞋、前臂及手部、8 骨骼径向裙摆之间的三角形相交、裙摆外扩、`f224` 站直复位与地面高度。另对 32 段站姿动作采样，检查双手、袖口、上身、后发、裙摆及指间相交，核对挥手高度及指尖间距。检查跪坐中段手部间距及站姿两端与听、说、挥手的 54 个混合姿势。不覆盖混合接缝、未分离的发束、指根共用网格、采样点之间的瞬时穿插或设备运行时调度。
+两个生成命令均可加 `--whale` 只生成大肥鱼。以下 8 骨骼裙摆检查仅适用于旧版 Tripo。生成两档后可单独检查日式跪坐（`sitSeiza`）。脚本每秒采样 48 次，按四元数球面插值还原蒙皮，检查左右腿及鞋、前臂及手部、8 骨骼径向裙摆之间的三角形相交、裙摆外扩、`f224` 站直复位与地面高度。另对 32 段站姿动作采样，检查双手、袖口、上身、后发、裙摆及指间相交，核对挥手高度及指尖间距。检查跪坐中段手部间距及站姿两端与听、说、挥手的 54 个混合姿势。不覆盖混合接缝、未分离的发束、指根共用网格、采样点之间的瞬时穿插或设备运行时调度。
 
 ```powershell
 npm.cmd install --prefix build/seatqa --no-save --ignore-scripts --no-audit --no-fund three@0.188.0 three-mesh-bvh@0.10.1
+# 当前 VRM 版，分别检查两端生成物
+node tools/check_vrm_motion.mjs
+node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb
+# 仅旧版 Tripo
 node tools/check_whale_seat.mjs
 ```
+
+VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、头发、头部、躯干、裙摆、腿部的相交和腿裙相交。按主导骨骼划分完整三角形，每段检查关键帧、半帧和 8 个待机切入样本。混合接缝、同一只手的指间、面部形态键、实时追视及拖裙叠加仍需人工检查。
 
 白龙娘的头显版在生成时从 48 个方向计算环境遮蔽，结果存入顶点颜色 `COLOR_0`，仅影响漫反射。面部遮蔽强度平滑减弱，避免刘海下方过暗。遮蔽颜色跟随顶点移动，不会随动作重算。模型更换后要重新检查。公开仓库可用 `node --test tools/portrait_shading.test.mjs` 在合成几何体上检查遮蔽，无需下载角色。
 
