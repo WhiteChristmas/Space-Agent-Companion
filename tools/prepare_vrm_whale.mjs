@@ -2,9 +2,126 @@
 // CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 33 expressive body animations
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
 // Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { deflateSync } from "node:zlib"
+
+// Color-grade VRM Material_hair 4K JPEG toward the classic Tripo periwinkle-indigo palette
+// while preserving 100% of the brushstroke detail and leaving neutral atlas gutters untouched.
+function recolorHairJpeg(jpgBuf) {
+  const tag = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  const inPath = join(tmpdir(), `vrm-hair-in-${tag}.jpg`)
+  const outPath = join(tmpdir(), `vrm-hair-out-${tag}.jpg`)
+  writeFileSync(inPath, jpgBuf)
+  const psScript = `
+Add-Type -AssemblyName System.Drawing
+$cs = @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+public static class VrmHairGrader {
+    private static readonly float[] TS = { 0.00f, 0.20f, 0.45f, 0.72f, 0.92f, 1.00f };
+    private static readonly float[,] RAMP = {
+        { 22f,  28f,  66f },
+        { 40f,  50f, 109f },
+        { 71f,  89f, 155f },
+        { 130f, 143f, 192f },
+        { 166f, 176f, 214f },
+        { 188f, 196f, 226f },
+    };
+
+    private static float Clamp01(float x) { return x < 0f ? 0f : (x > 1f ? 1f : x); }
+    private static byte ClampByte(float x) { return x < 0f ? (byte)0 : (x > 255f ? (byte)255 : (byte)Math.Round(x)); }
+
+    private static void SampleRamp(float t, out float rr, out float gg, out float bb) {
+        if (t <= TS[0]) { rr = RAMP[0, 0]; gg = RAMP[0, 1]; bb = RAMP[0, 2]; return; }
+        for (int i = 0; i < TS.Length - 1; i++) {
+            if (t <= TS[i + 1]) {
+                float u = (t - TS[i]) / (TS[i + 1] - TS[i]);
+                rr = RAMP[i, 0] + (RAMP[i + 1, 0] - RAMP[i, 0]) * u;
+                gg = RAMP[i, 1] + (RAMP[i + 1, 1] - RAMP[i, 1]) * u;
+                bb = RAMP[i, 2] + (RAMP[i + 1, 2] - RAMP[i, 2]) * u;
+                return;
+            }
+        }
+        int last = TS.Length - 1;
+        rr = RAMP[last, 0]; gg = RAMP[last, 1]; bb = RAMP[last, 2];
+    }
+
+    public static void Process(string inPath, string outPath) {
+        using (Bitmap src = new Bitmap(inPath))
+        using (Bitmap bmp = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb)) {
+            using (Graphics g = Graphics.FromImage(bmp)) {
+                g.DrawImage(src, 0, 0, src.Width, src.Height);
+            }
+            Rectangle rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            BitmapData bd = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
+            int stride = bd.Stride;
+            int total = Math.Abs(stride) * bmp.Height;
+            byte[] pix = new byte[total];
+            Marshal.Copy(bd.Scan0, pix, 0, total);
+            int w = bmp.Width, h = bmp.Height;
+            for (int y = 0; y < h; y++) {
+                int row = y * stride;
+                for (int x = 0; x < w; x++) {
+                    int off = row + x * 3;
+                    float b = pix[off], gr = pix[off + 1], r = pix[off + 2];
+                    float blueDiff = b - r;
+                    float weight = Clamp01((blueDiff - 4.0f) / 20.0f);
+                    if (weight <= 0f) continue;
+
+                    float l = (0.299f * r + 0.587f * gr + 0.114f * b) / 255.0f;
+                    float t = Clamp01((float)Math.Pow(l, 0.78) * 1.16f);
+                    float rr, gg, bb;
+                    SampleRamp(t, out rr, out gg, out bb);
+
+                    // Keep a subtle 10% of strand chroma contrast shifted toward periwinkle (no neon cyan).
+                    float lum255 = l * 255.0f;
+                    float pr = lum255 * 0.85f + r * 0.15f;
+                    float pg = lum255 * 0.90f + gr * 0.10f;
+                    float pb = lum255 * 0.50f + b * 0.50f;
+                    float tr = rr * 0.90f + pr * 0.10f;
+                    float tg = gg * 0.90f + pg * 0.10f;
+                    float tb = bb * 0.90f + pb * 0.10f;
+
+                    pix[off]     = ClampByte(b  + (tb - b)  * weight);
+                    pix[off + 1] = ClampByte(gr + (tg - gr) * weight);
+                    pix[off + 2] = ClampByte(r  + (tr - r)  * weight);
+                }
+            }
+            Marshal.Copy(pix, 0, bd.Scan0, total);
+            bmp.UnlockBits(bd);
+
+            ImageCodecInfo jpegCodec = null;
+            foreach (var c in ImageCodecInfo.GetImageEncoders()) {
+                if (c.MimeType == "image/jpeg") { jpegCodec = c; break; }
+            }
+            var ep = new EncoderParameters(1);
+            ep.Param[0] = new EncoderParameter(Encoder.Quality, 92L);
+            bmp.Save(outPath, jpegCodec, ep);
+        }
+    }
+}
+'@
+Add-Type -TypeDefinition $cs -ReferencedAssemblies System.Drawing
+[VrmHairGrader]::Process($env:VRM_HAIR_IN, $env:VRM_HAIR_OUT)
+`
+  try {
+    execFileSync("powershell", ["-NoProfile", "-Command", psScript], {
+      env: { ...process.env, VRM_HAIR_IN: inPath, VRM_HAIR_OUT: outPath },
+      stdio: ["ignore", "ignore", "pipe"],
+    })
+    return readFileSync(outPath)
+  } finally {
+    try { unlinkSync(inPath) } catch {}
+    try { unlinkSync(outPath) } catch {}
+  }
+}
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256)
@@ -309,7 +426,7 @@ export function prepareVrmWhale({
   doc.asset.copyright = "上善无形 / ZipZipPipe / ニケ (tegnike/deepseek-chan-vrm) / CC BY-NC-SA 4.0"
   doc.asset.extras = {
     source: "https://github.com/tegnike/deepseek-chan-vrm",
-    change: "clean PBR material normalization, relaxed pose, 33 body clips and 4 facial control layers",
+    change: "clean PBR material normalization, classic periwinkle hair palette, relaxed pose, 33 body clips and 4 facial control layers",
     vrm: true,
     format: "vrm-1.0",
     headFlippedY: true,
@@ -380,6 +497,31 @@ export function prepareVrmWhale({
       offset += padLen
     }
     return doc.images.push({ bufferView: bvIdx, mimeType, name: "WhaleStockingsBriefs" }) - 1
+  }
+
+  // Recolor Material_hair texture to match classic Tripo periwinkle-indigo palette
+  {
+    const hairMat = (doc.materials || []).find(m => m.name === "Material_hair")
+    const hairTexIdx = hairMat?.pbrMetallicRoughness?.baseColorTexture?.index
+    const hairImg = hairTexIdx !== undefined ? doc.images[doc.textures[hairTexIdx].source] : null
+    if (hairImg) {
+      const bv = doc.bufferViews[hairImg.bufferView]
+      const origJpg = origBin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)
+      const gradedJpg = recolorHairJpeg(origJpg)
+      const padLen = (-gradedJpg.length) & 3
+      const newBvIdx = doc.bufferViews.push({
+        buffer: 0,
+        byteOffset: offset,
+        byteLength: gradedJpg.length,
+      }) - 1
+      chunks.push(gradedJpg)
+      offset += gradedJpg.length
+      if (padLen) {
+        chunks.push(Buffer.alloc(padLen))
+        offset += padLen
+      }
+      hairImg.bufferView = newBvIdx
+    }
   }
   function readAcc(accIdx) {
     const a = doc.accessors[accIdx]
