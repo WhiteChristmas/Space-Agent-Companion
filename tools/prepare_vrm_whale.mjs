@@ -375,12 +375,24 @@ export function prepareVrmWhale({
   const skirtFoldLower = [
     "DS_skirtFold_C_LowerR", "DS_skirtFold_L_Lower", "DS_skirtFold_R_Lower",
   ].map(byName).filter(i => i >= 0)
+  const skirtSideL = [1, 2, 3, 4].map(k => byName(`DS_skirt_1_0${k}`)).filter(i => i >= 0)
+  const skirtSideR = [1, 2, 3, 4].map(k => byName(`DS_skirt_5_0${k}`)).filter(i => i >= 0)
+  const skirtFrontL = [1, 2, 3, 4].map(k => byName(`DS_skirt_8_0${k}`)).filter(i => i >= 0)
+  const skirtFrontR = [1, 2, 3, 4].map(k => byName(`DS_skirt_6_0${k}`)).filter(i => i >= 0)
+  const skirtBackL = [1, 2, 3, 4].map(k => byName(`DS_skirt_2_0${k}`)).filter(i => i >= 0)
+  const skirtBackC = [1, 2, 3, 4].map(k => byName(`DS_skirt_3_0${k}`)).filter(i => i >= 0)
+  const skirtBackR = [1, 2, 3, 4].map(k => byName(`DS_skirt_4_0${k}`)).filter(i => i >= 0)
   const skirtSideFront = ["DS_skirt_6_01", "DS_skirt_8_01"].map(byName).filter(i => i >= 0)
   const skirtFront = ["DS_skirt_7_01", ...skirtSideFront, ...skirtFoldFront].map(v => typeof v === "string" ? byName(v) : v).filter(i => i >= 0)
   const skirtBack = ["DS_skirt_3_01", "DS_skirt_2_01", "DS_skirt_4_01"].map(byName).filter(i => i >= 0)
   const skirtLeft = [byName("DS_skirt_1_01")].filter(i => i >= 0)
   const skirtRight = [byName("DS_skirt_5_01")].filter(i => i >= 0)
-  const skirtAll = [...skirtFront, ...skirtFoldLower, ...skirtLeft, ...skirtRight, ...skirtBack]
+  const skirtAll = [
+    ...skirtFront, ...skirtFoldLower,
+    ...skirtSideL, ...skirtSideR,
+    ...skirtFrontL, ...skirtFrontR,
+    ...skirtBackL, ...skirtBackC, ...skirtBackR,
+  ]
   const tailBones = [1, 2, 3, 4, 5].map(k => byName(`DS_whale_tail_0${k}`)).filter(i => i >= 0)
   const ahogeBones = [1, 2, 3, 4].map(k => byName(`DS_ahoge_0${k}`)).filter(i => i >= 0)
   const ribbonBones = [
@@ -696,8 +708,8 @@ export function prepareVrmWhale({
     if (sit === 0) {
       skirtFront.forEach(b => p.addR(b, -1.8 * s1 * amp, 0, 0))
       skirtBack.forEach(b => p.addR(b, 1.8 * s1 * amp, 0, 0))
-      skirtLeft.forEach(b => p.addR(b, 0, 0, -1.4 * c1 * amp))
-      skirtRight.forEach(b => p.addR(b, 0, 0, 1.4 * c1 * amp))
+      skirtLeft.forEach(b => p.addR(b, 0, 0, 1.4 * c1 * amp))
+      skirtRight.forEach(b => p.addR(b, 0, 0, -1.4 * c1 * amp))
       // Very subtle alive micro-breathing sway in torso
       p.addR(B.spine, 0.8 * s1 * amp, 0, 0)
       p.addR(B.chest, 0.9 * s2 * 0.35 * amp, 0, 0)
@@ -739,6 +751,7 @@ export function prepareVrmWhale({
       if (B.hips >= 0) allPosNodes.add(B.hips)
       for (const b of skirtAll) allRotNodes.add(b)
       for (const b of tailBones) allRotNodes.add(b)
+      for (const b of ribbonBones) allRotNodes.add(b)
     }
 
     const timeAcc = appendAccessor(times, "SCALAR", 5126, true)
@@ -942,8 +955,8 @@ export function prepareVrmWhale({
     p.addR(B.uArmR, -25 - 22 * s, 0, -22 - 35 * Math.max(0, -s))
     p.addR(B.lArmL, -30 - 18 * c, 12, 0)
     p.addR(B.lArmR, -30 + 18 * c, -12, 0)
-    skirtLeft.forEach(b => p.addR(b, 0, 0, -10 * Math.abs(s)))
-    skirtRight.forEach(b => p.addR(b, 0, 0, 10 * Math.abs(s)))
+    skirtLeft.forEach(b => p.addR(b, 0, 0, 10 * Math.abs(s)))
+    skirtRight.forEach(b => p.addR(b, 0, 0, -10 * Math.abs(s)))
     p.setM("EA_happy_mouth", 0.7)
     addSecondaryMotion(p, u, 1.7)
   })
@@ -1112,31 +1125,98 @@ export function prepareVrmWhale({
     p.setM("EA_happy_mouth", 0.45 * env)
     addSecondaryMotion(p, u, 1.0)
   })
-  // Japanese Seiza (正座) — 10s, 241 frames with asymmetric kneel-down & stand-up.
+  // Japanese Seiza (正座) — 10s, 241 frames with floor-safe analytic kneel kinematics
+  // and 360-degree skirt/ribbon/tail draping (outward side skirt: +rz left, -rz right).
   addClip("sitSeiza", 10.0, 241, (p, u) => {
-    const kneel = u < 0.5 ? smooth(0.02, 0.22, u) : smooth(0.95, 0.78, u)
-    const hipDrop = u < 0.5 ? smooth(0.04, 0.22, u) : smooth(0.92, 0.74, u)
-    const skirtFlare = u < 0.5 ? smooth(0.02, 0.20, u) : smooth(0.96, 0.80, u)
-    // Lower hips onto horizontal calves (~0.515 m drop from standing hips y=0.989 -> knee y ~ 0.055)
-    p.setP(B.hips, 0, -0.515 * hipDrop, 0.02 * hipDrop)
-    // Kneel shins flat backward along the floor (world shin angle ~ +92 deg from -Y)
-    p.addR(B.uLegL, -12 * kneel, 0, -3 * kneel)
-    p.addR(B.uLegR, -12 * kneel, 0, 3 * kneel)
-    p.addR(B.lLegL, 102 * kneel, 0, 0)
-    p.addR(B.lLegR, 102 * kneel, 0, 0)
-    p.addR(B.footL, 62 * kneel, 0, 0)
-    p.addR(B.footR, 62 * kneel, 0, 0)
-    // Hands resting gracefully on lap
-    p.addR(B.uArmL, -22 * kneel, 0, 6 * kneel)
-    p.addR(B.uArmR, -22 * kneel, 0, -6 * kneel)
-    p.addR(B.lArmL, -46 * kneel, 22 * kneel, 0)
-    p.addR(B.lArmR, -46 * kneel, -22 * kneel, 0)
-    // Flare skirt radially around kneeling knees
-    skirtFoldFront.forEach(b => p.addR(b, -50 * skirtFlare, 0, 0))
-    skirtSideFront.forEach(b => p.addR(b, -62 * skirtFlare, 0, 0))
-    skirtBack.forEach(b => p.addR(b, 44 * skirtFlare, 0, 0))
-    skirtLeft.forEach(b => p.addR(b, 0, 0, -38 * skirtFlare))
-    skirtRight.forEach(b => p.addR(b, 0, 0, 38 * skirtFlare))
+    const kneel = u < 0.5 ? smooth(0.04, 0.24, u) : smooth(0.96, 0.76, u)
+    const sf = u < 0.5 ? smooth(0.03, 0.22, u) : smooth(0.97, 0.78, u)
+
+    // True kneeling leg angles (world pitch: uPitch<0 tilts thigh forward, lPitch>0 bends shin back)
+    const uPitch = -52 * kneel
+    const lPitch = 144 * kneel
+    const fPitch = 46 * kneel
+    const uRad = uPitch * DEG
+    const sRad = (uPitch + lPitch) * DEG
+    const fRad = (uPitch + lPitch + fPitch) * DEG
+
+    // Analytic floor-contact hipDrop keeping knee/ankle/toe cleanly above y=0 throughout transitions.
+    const standHipY = 0.989
+    const kneeBelow = 0.039 + 0.384 * Math.cos(uRad) + 0.062
+    const ankleJointBelow = 0.039 + 0.384 * Math.cos(uRad) + 0.437 * Math.cos(sRad)
+    const ankleBottomBelow = ankleJointBelow + 0.065
+    // Account for full shoe length (toe + heel corners swinging downward mid-transition)
+    const shoeCornerBelow = 0.129 * Math.max(0, Math.cos(fRad)) + 0.130 * Math.abs(Math.sin(fRad)) + 0.020 * kneel
+    const soleBottomBelow = ankleJointBelow + shoeCornerBelow
+    const lowestBelow = Math.max(kneeBelow, ankleBottomBelow, soleBottomBelow)
+    const hipDrop = Math.max(0, standHipY - lowestBelow)
+    p.setP(B.hips, 0, -hipDrop, -0.04 * kneel)
+
+    p.addR(B.uLegL, uPitch, 0, 2.5 * kneel)
+    p.addR(B.uLegR, uPitch, 0, -2.5 * kneel)
+    p.addR(B.lLegL, lPitch, 0, 0)
+    p.addR(B.lLegR, lPitch, 0, 0)
+    p.addR(B.footL, fPitch, 0, 0)
+    p.addR(B.footR, fPitch, 0, 0)
+
+    // Graceful upright posture & hands resting softly on lap
+    p.addR(B.spine, 5 * kneel, 0, 0)
+    p.addR(B.head, 2 * kneel, 0, 0)
+    p.addR(B.uArmL, -28 * kneel, 0, 10 * kneel)
+    p.addR(B.uArmR, -28 * kneel, 0, -10 * kneel)
+    p.addR(B.lArmL, -54 * kneel, 22 * kneel, 0)
+    p.addR(B.lArmR, -54 * kneel, -22 * kneel, 0)
+
+    // 360-degree skirt pooling gently onto floor plane (y >= 0, zero leg poke-through, no umbrella flip)
+    const foldCUp = byName("DS_skirtFold_C_UpperR")
+    const foldLUp = byName("DS_skirtFold_L_Upper")
+    const foldRUp = byName("DS_skirtFold_R_Upper")
+    const foldCLo = byName("DS_skirtFold_C_LowerR")
+    const foldLLo = byName("DS_skirtFold_L_Lower")
+    const foldRLo = byName("DS_skirtFold_R_Lower")
+    p.addR(foldCUp, -56 * sf, 0, 0)
+    p.addR(foldLUp, -56 * sf, 0, 16 * sf)
+    p.addR(foldRUp, -56 * sf, 0, -16 * sf)
+    p.addR(foldCLo, -12 * sf, 0, 0)
+    p.addR(foldLLo, -12 * sf, 0, 4 * sf)
+    p.addR(foldRLo, -12 * sf, 0, -4 * sf)
+
+    // Front-sides (8 = left +X, 6 = right -X): flare outward and level flat just above y=0
+    if (skirtFrontL[0] !== undefined) p.addR(skirtFrontL[0], -46 * sf, 0, 34 * sf)
+    if (skirtFrontL[1] !== undefined) p.addR(skirtFrontL[1], -8 * sf, 0, 4 * sf)
+    if (skirtFrontL[2] !== undefined) p.addR(skirtFrontL[2], -2 * sf, 0, 4 * sf)
+    if (skirtFrontR[0] !== undefined) p.addR(skirtFrontR[0], -46 * sf, 0, -34 * sf)
+    if (skirtFrontR[1] !== undefined) p.addR(skirtFrontR[1], -8 * sf, 0, -4 * sf)
+    if (skirtFrontR[2] !== undefined) p.addR(skirtFrontR[2], -2 * sf, 0, -4 * sf)
+
+    // Sides (1 = left +X -> +rz outward, 5 = right -X -> -rz outward): level pool beside knees
+    if (skirtSideL[0] !== undefined) p.addR(skirtSideL[0], -8 * sf, 0, 56 * sf)
+    if (skirtSideL[1] !== undefined) p.addR(skirtSideL[1], 0, 0, 6 * sf)
+    if (skirtSideL[2] !== undefined) p.addR(skirtSideL[2], 0, 0, 6 * sf)
+    if (skirtSideR[0] !== undefined) p.addR(skirtSideR[0], -8 * sf, 0, -56 * sf)
+    if (skirtSideR[1] !== undefined) p.addR(skirtSideR[1], 0, 0, -6 * sf)
+    if (skirtSideR[2] !== undefined) p.addR(skirtSideR[2], 0, 0, -6 * sf)
+
+    // Back & back-sides (2 = left +X, 3 = center, 4 = right -X): pool over folded shins/heels above y=0
+    if (skirtBackC[0] !== undefined) p.addR(skirtBackC[0], 56 * sf, 0, 0)
+    if (skirtBackC[1] !== undefined) p.addR(skirtBackC[1], 6 * sf, 0, 0)
+    if (skirtBackC[2] !== undefined) p.addR(skirtBackC[2], 6 * sf, 0, 0)
+    if (skirtBackL[0] !== undefined) p.addR(skirtBackL[0], 50 * sf, 0, 30 * sf)
+    if (skirtBackL[1] !== undefined) p.addR(skirtBackL[1], 6 * sf, 0, 6 * sf)
+    if (skirtBackL[2] !== undefined) p.addR(skirtBackL[2], 4 * sf, 0, 4 * sf)
+    if (skirtBackR[0] !== undefined) p.addR(skirtBackR[0], 50 * sf, 0, -30 * sf)
+    if (skirtBackR[1] !== undefined) p.addR(skirtBackR[1], 6 * sf, 0, -6 * sf)
+    if (skirtBackR[2] !== undefined) p.addR(skirtBackR[2], 4 * sf, 0, -4 * sf)
+
+    // Back waist ribbons drape gently over the back skirt
+    if (ribbonBones[0] !== undefined) p.addR(ribbonBones[0], 34 * sf, 0, 12 * sf)
+    if (ribbonBones[2] !== undefined) p.addR(ribbonBones[2], 34 * sf, 0, -12 * sf)
+
+    // Lift whale tail gracefully UP above the floor (+rx raises -Z tail upward)
+    const tailLift = [28, 16, 6, 0, 0]
+    tailBones.forEach((b, k) => {
+      p.addR(b, (tailLift[k] ?? 0) * kneel, 0, 0)
+    })
+
     addSecondaryMotion(p, u, 0.45, kneel)
   })
 
