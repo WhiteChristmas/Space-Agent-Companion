@@ -105,6 +105,14 @@ fun MascotStageScreen(
         onOfflineTap = { viewModel.onEvent(Event.OfflineTap(state.role)) },
         onStopPreview = { viewModel.onEvent(Event.StopMoves) },
         onSignature = { viewModel.onEvent(Event.PlaySignature) },
+        onCycleSize = {
+            val next = nextQuickCharacterHeight(state.characterHeightM)
+            context.getSharedPreferences("voice", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putFloat("characterHeightM", clampCharacterHeight(next))
+                .apply()
+            viewModel.onEvent(Event.ChangeCharacterHeight(next))
+        },
         modifier = modifier,
         onStartListening = {
             if (!state.hasMicPermission) {

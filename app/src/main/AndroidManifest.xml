@@ -43,7 +43,7 @@
             <!-- Resize type of the WindowContainer: "1" = ContentMinSize -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.resizetype"
-                android:value="1" />
+                android:value="2" />
             <!-- Resize restriction of the WindowContainer -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.resizerestriction"
@@ -51,7 +51,7 @@
             <!-- Scale type of the WindowContainer: "1" = WorldScale.Dynamic -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.worldscaletype"
-                android:value="1" />
+                android:value="2" />
             <!-- Caption bar type: "1" = CaptionBarType.AutomaticHide -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.captionbar"

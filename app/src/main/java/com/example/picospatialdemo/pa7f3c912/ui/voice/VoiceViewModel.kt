@@ -131,6 +131,7 @@ class VoiceViewModel(
                 _uiState.update { it.copy(breakReminders = event.enabled) }
             }
             is Event.FollowUserGaze -> _uiState.update { it.copy(followUserGaze = event.enabled) }
+            is Event.ChangeCharacterHeight -> _uiState.update { it.copy(characterHeightM = clampCharacterHeight(event.meters)) }
             Event.RestOpportunity -> {
                 val state = _uiState.value
                 if (state.localAgent && state.phase == ConnectionPhase.CONNECTED && !state.isMuted &&

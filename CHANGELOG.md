@@ -2,6 +2,14 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 角色尺寸调节（25–165 cm，最大等身大小）
+
+- **物理等身尺寸调节**（[CharacterSize.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/CharacterSize.kt)、[Main.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/Main.kt)、[AndroidManifest.xml](app/src/main/AndroidManifest.xml)、[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)）：
+  - Volumetric 默认窗口改为 `resizetype="2"`（`ContentSize`）与 `worldscaletype="2"`（`WorldScale.Fixed`），运行时按 `LocalPhysicalLengthConverter` 实测 `dpPerMeter` 动态调整容器宽高深，保证 1:1 真实物理大小且不触发边界裁剪。
+  - 模型加载后缓存视觉包围盒，缩放时通过 `applyFitTransform` 零重载实时缩放居中；同步按 `hemExtentDp` 等比缩放裙摆命中热区与拖动跨度（[StageInteraction.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/StageInteraction.kt)、[HemMotion.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/HemMotion.kt)）。
+  - 底栏新增尺寸快捷切换按钮（`40cm → 95cm → 等身(160cm) → 40cm`），控制面板角色页（[MotionPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/MotionPanel.kt)）新增 4 档预设（`迷你 30cm`、`桌面 40cm`、`大号 95cm`、`等身 160cm`）与 SpatialUI 连续滑块（`25–165 cm`），结果持久化至 `SharedPreferences`。
+- **验证**：`app/src` 零 Material/Material3 导入；Android 单元测试 94 项（新增 [StagePresenceTest.kt](app/src/test/java/com/example/picospatialdemo/pa7f3c912/StagePresenceTest.kt) 尺寸夹紧/循环/容器上限校验与 [VoiceViewModelTest.kt](app/src/test/java/com/example/picospatialdemo/pa7f3c912/VoiceViewModelTest.kt) 状态校验）及 `assembleDebug` 全部通过。真机 `PB3110MGL9260015B` 覆盖安装并启动，日志实测 `dpPerMeter=1250.0001`、`heightM=0.4`、`boxDp=500.0`、`win=628×768×549 dp`（`1.60 m` 等身对应窗口约 `2128×2268×2004 dp`，低于系统 `2700 dp` 上限），无报错。实机等身切换体验与距离观感待佩戴复验。
+
 ## 未发布 · 修复头显裙色发灰条纹与内裤上方空洞
 
 - **修复 PICO OS 6.3.3 裙子发灰与斜条纹**（[cloth_material.mjs](tools/cloth_material.mjs)、[check_portraits.mjs](tools/check_portraits.mjs)）：真机实拍确认 PICO 运行时忽略 `normalTexture` 上的 `KHR_texture_transform`（将 128×128 斜纹法线拉伸成粗灯芯绒斜纹），且 `WhaleCloth` 的 `0.64/0.36` 配重与强 `KHR_materials_sheen` 在户外天空 IBL 下将深蓝裙摆洗灰。现仅在桌面端保留法线贴图与 `KHR_materials_sheen`；头显端 `WhaleCloth` 对齐 `body`（`0.42/0.58`，`roughness=1`，`doubleSided=true`，无 `normalTexture`/`sheen`），`WhaleStocking` 调至 `0.44/0.56`（`roughness=0.85`，无 `sheen`）。

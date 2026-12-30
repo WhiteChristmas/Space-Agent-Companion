@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.example.picospatialdemo.pa7f3c912.domain.model.ConnectionPhase
 import com.example.picospatialdemo.pa7f3c912.domain.model.PetMood
 import com.example.picospatialdemo.pa7f3c912.ui.voice.VoiceUiState
+import com.example.picospatialdemo.pa7f3c912.ui.voice.resolveStageDimensions
+import kotlin.math.roundToInt
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.CircularProgressIndicator
@@ -90,6 +92,7 @@ fun MascotStage(
     onReact: (PetMove) -> Unit,
     onOfflineTap: () -> Unit,
     onSignature: () -> Unit,
+    onCycleSize: () -> Unit,
     onStartListening: () -> Unit,
     onTogglePanel: () -> Unit,
     onExitApp: () -> Unit,
@@ -202,6 +205,7 @@ fun MascotStage(
 
         MascotFootDock(
             state = state,
+            onCycleSize = onCycleSize,
             onStartListening = onStartListening,
             onTogglePanel = onTogglePanel,
             onExitApp = onExitApp,
@@ -328,6 +332,8 @@ private class LoadedEntityRig(
     val viewerProbe: Entity,
     val holderEntity: Entity,
     val modelEntity: Entity,
+    val boundsSize: Vector3,
+    val boundsCenter: Vector3,
     val animTarget: Entity?,
     val skinnedMesh: Entity?,
     val skeletonPoses: List<Pair<Entity, SkeletonPoseComponent>>,
@@ -336,6 +342,32 @@ private class LoadedEntityRig(
     val clips: Set<String>,
 ) {
     var postUpdateSub: Cancellable? = null
+}
+
+private fun applyFitTransform(
+    model: Entity,
+    size: Vector3,
+    center: Vector3,
+    boxWidthMeters: Float,
+    boxDepthMeters: Float,
+) {
+    if (size.x > 1e-4f && size.y > 1e-4f) {
+        val maxDim = maxOf(size.x, size.y)
+        val scaleZ = if (size.z > 1e-4f) boxDepthMeters / size.z else Float.MAX_VALUE
+        val fitScale = minOf(boxWidthMeters / maxDim, scaleZ)
+        if (fitScale.isFinite() && fitScale > 0f) {
+            model.components[TransformComponent::class.java]?.apply {
+                setScaleVector(Vector3(fitScale, fitScale, fitScale))
+                setPosition(
+                    Vector3(
+                        -center.x * fitScale,
+                        -center.y * fitScale,
+                        -center.z * fitScale,
+                    )
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -360,9 +392,19 @@ private fun MascotModelViewport(
         avatar == "naiwa-refined.glb" -> 73f
         else -> 50f
     }
-    val boxDp = if (isPortrait) 412.dp else 320.dp
-    val depthDp = when { avatar == "whale-portrait.glb" -> 400.dp; isPortrait -> 300.dp; else -> 240.dp }
     val converter = LocalPhysicalLengthConverter.current
+    val dpPerMeter = remember(converter) {
+        val m = converter.dpToLength(1000.dp, LengthUnit.Meters)
+        if (m.isFinite() && m > 0.05f) 1000f / m else 1250f
+    }
+    val dims = resolveStageDimensions(
+        heightMeters = state.characterHeightM,
+        isPortrait = isPortrait,
+        isWhale = avatar == "whale-portrait.glb",
+        dpPerMeter = dpPerMeter,
+    )
+    val boxDp = dims.boxDp.dp
+    val depthDp = dims.depthDp.dp
     val boxWidthMeters = remember(converter, boxDp) { converter.dpToLength(boxDp, LengthUnit.Meters) }
     val boxDepthMeters = remember(converter, depthDp) { converter.dpToLength(depthDp, LengthUnit.Meters) }
 
@@ -422,6 +464,14 @@ private fun MascotModelViewport(
 
     // Per-frame viewer LookAt + Head bone micro-turns in PostSystemUpdate (after built-in skeletal animation).
     val activeRig = loadedRig
+    LaunchedEffect(activeRig, boxWidthMeters, boxDepthMeters) {
+        val rig = activeRig ?: return@LaunchedEffect
+        applyFitTransform(rig.modelEntity, rig.boundsSize, rig.boundsCenter, boxWidthMeters, boxDepthMeters)
+        android.util.Log.i(
+            "PortraitPreview",
+            "Stage size: heightM=${state.characterHeightM}, dpPerMeter=$dpPerMeter, boxDp=${dims.boxDp}, win=${dims.windowWidthDp}x${dims.windowHeightDp}x${dims.windowDepthDp}",
+        )
+    }
     val hemJoints = remember(activeRig) {
         val poses = if (avatar == "whale-portrait.glb") activeRig?.skeletonPoses.orEmpty() else emptyList()
         val hasSkirt = poses.any { (_, pose) ->
@@ -541,6 +591,7 @@ private fun MascotModelViewport(
         onGaze = { pointerGaze = it },
         hemEnabled = hemEnabled,
         hemPose = pose,
+        hemExtentDp = dims.boxDp,
         onHem = { hemPull.value = it },
     )
     Box(
@@ -611,23 +662,8 @@ private fun MascotModelViewport(
                         // Fit model inside the volumetric box (mirrors Resizability.FitInside).
                         val bounds = loadedModel.getVisualBounds(loadedModel, recursive = true, enabledOnly = false)
                         val size = bounds.size
-                        if (size.x > 1e-4f && size.y > 1e-4f) {
-                            val maxDim = maxOf(size.x, size.y)
-                            val scaleZ = if (size.z > 1e-4f) boxDepthMeters / size.z else Float.MAX_VALUE
-                            val fitScale = minOf(boxWidthMeters / maxDim, scaleZ)
-                            if (fitScale.isFinite() && fitScale > 0f) {
-                                loadedModel.components[TransformComponent::class.java]?.apply {
-                                    setScaleVector(Vector3(fitScale, fitScale, fitScale))
-                                    setPosition(
-                                        Vector3(
-                                            -bounds.center.x * fitScale,
-                                            -bounds.center.y * fitScale,
-                                            -bounds.center.z * fitScale,
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                        val center = bounds.center
+                        applyFitTransform(loadedModel, size, center, boxWidthMeters, boxDepthMeters)
 
                         val skinnedMeshes = loadedModel.findSkinnedMeshEntity()
                         val animTarget = loadedModel.findSkeletonRootEntity().singleOrNull()
@@ -667,6 +703,8 @@ private fun MascotModelViewport(
                             viewerProbe = probe,
                             holderEntity = holder,
                             modelEntity = loadedModel,
+                            boundsSize = size,
+                            boundsCenter = center,
                             animTarget = animTarget,
                             skinnedMesh = skinnedMesh,
                             skeletonPoses = skeletonPoses,
@@ -735,6 +773,7 @@ private fun MascotModelViewport(
 @Composable
 private fun MascotFootDock(
     state: VoiceUiState,
+    onCycleSize: () -> Unit,
     onStartListening: () -> Unit,
     onTogglePanel: () -> Unit,
     onExitApp: () -> Unit,
@@ -813,6 +852,18 @@ private fun MascotFootDock(
             leadingIcon = { VoiceIcon(Glyph.Panel, size = 18.dp) },
         ) {
             Text(if (state.isPanelOpen) "关闭面板" else "打开面板")
+        }
+
+        Button(
+            onClick = onCycleSize,
+            size = ButtonDefaults.Regular,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.fillTertiary,
+                contentColor = colors.labelPrimary,
+            ),
+        ) {
+            val sizeLabel = if (state.characterHeightM >= 1.55f) "等身" else "${(state.characterHeightM * 100).roundToInt()}cm"
+            Text(sizeLabel)
         }
 
         Button(

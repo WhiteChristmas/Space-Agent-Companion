@@ -8,8 +8,13 @@ import androidx.compose.ui.unit.dp
 import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Event
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Headwear
+import com.example.picospatialdemo.pa7f3c912.ui.voice.MAX_CHARACTER_HEIGHT_M
+import com.example.picospatialdemo.pa7f3c912.ui.voice.MIN_CHARACTER_HEIGHT_M
+import com.example.picospatialdemo.pa7f3c912.ui.voice.SizePreset
 import com.example.picospatialdemo.pa7f3c912.ui.voice.VoiceUiState
 import com.pico.spatial.ui.design.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 internal fun MotionPanel(state: VoiceUiState, send: (Event) -> Unit, modifier: Modifier) {
@@ -43,6 +48,30 @@ internal fun MotionPanel(state: VoiceUiState, send: (Event) -> Unit, modifier: M
                 onCheckedChange = { send(Event.FollowUserGaze(it)) }) { Text("眼神头部跟随") }
             ToggleButton(checked = state.breakReminders, size = ToggleButtonDefaults.Small,
                 onCheckedChange = { send(Event.BreakReminders(it)) }) { Text("25 分钟休息提醒") }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("角色尺寸", style = PicoTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                val sizeLabel = "${(state.characterHeightM * 100).roundToInt()} cm" +
+                    if (state.characterHeightM >= 1.55f) " · 等身" else ""
+                Text(sizeLabel, style = PicoTheme.typography.bodySmall, color = colors.labelSecondary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (preset in SizePreset.entries) {
+                    val cm = (preset.meters * 100).roundToInt()
+                    ToggleButton(
+                        checked = abs(state.characterHeightM - preset.meters) < 0.04f,
+                        size = ToggleButtonDefaults.Small,
+                        onCheckedChange = { send(Event.ChangeCharacterHeight(preset.meters)) },
+                    ) { Text("${preset.title} ${cm}cm") }
+                }
+            }
+            Slider(
+                value = state.characterHeightM,
+                valueRange = MIN_CHARACTER_HEIGHT_M..MAX_CHARACTER_HEIGHT_M,
+                onValueChange = { send(Event.ChangeCharacterHeight(it)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         if (state.role == CompanionRole.NAIWA) {
             Row(verticalAlignment = Alignment.CenterVertically,

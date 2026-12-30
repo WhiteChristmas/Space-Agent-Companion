@@ -113,6 +113,7 @@ internal fun Modifier.stageInteraction(
     onGaze: (GazeTarget) -> Unit = {},
     hemEnabled: Boolean = false,
     hemPose: Pose = Pose(),
+    hemExtentDp: Float = 412f,
     onHem: (HemPull) -> Unit = {},
 ): StageInteraction {
     val context = LocalContext.current
@@ -127,6 +128,7 @@ internal fun Modifier.stageInteraction(
     val hem by rememberUpdatedState(onHem)
     val allowHem by rememberUpdatedState(hemEnabled)
     val currentPose by rememberUpdatedState(hemPose)
+    val currentHemExtentDp by rememberUpdatedState(hemExtentDp)
     var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var hitHem by remember { mutableStateOf(false) }
     var pulling by remember { mutableStateOf(false) }
@@ -153,7 +155,7 @@ internal fun Modifier.stageInteraction(
     fun isPointOnHem(x: Float, y: Float): Boolean {
         if (boxSize.width <= 0 || boxSize.height <= 0) return false
         val pose = currentPose
-        val extent = 412f * scale * pose.scale
+        val extent = currentHemExtentDp * scale * pose.scale
         return hitsHem(
             (x - boxSize.width / 2f - (position.x + pose.side) * scale) / extent,
             (y - boxSize.height / 2f - (position.y - pose.lift) * scale) / extent,
@@ -255,7 +257,9 @@ internal fun Modifier.stageInteraction(
                     val delta = event.dragAmount
                     if (pulling) {
                         if (allowHem) {
-                            pull = pull.move(delta.x / density, delta.y / density)
+                            val liftSpan = (currentHemExtentDp * 0.243f).coerceIn(100f, 220f)
+                            val sideSpan = (currentHemExtentDp * 0.194f).coerceIn(80f, 180f)
+                            pull = pull.move(delta.x / density, delta.y / density, liftSpan, sideSpan)
                             hem(pull)
                         }
                     } else {

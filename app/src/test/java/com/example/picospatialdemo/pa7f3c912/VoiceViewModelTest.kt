@@ -13,6 +13,9 @@ import com.example.picospatialdemo.pa7f3c912.domain.model.VoiceBridgeEvent
 import com.example.picospatialdemo.pa7f3c912.platform.VoiceAudioEngine
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Event
 import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
+import com.example.picospatialdemo.pa7f3c912.ui.voice.LIFE_SIZE_HEIGHT_M
+import com.example.picospatialdemo.pa7f3c912.ui.voice.MAX_CHARACTER_HEIGHT_M
+import com.example.picospatialdemo.pa7f3c912.ui.voice.MIN_CHARACTER_HEIGHT_M
 import com.example.picospatialdemo.pa7f3c912.ui.voice.tapResponses
 import com.example.picospatialdemo.pa7f3c912.ui.voice.components.stateClip
 import com.example.picospatialdemo.pa7f3c912.ui.voice.components.resolveMascotSubtitle
@@ -416,6 +419,16 @@ class VoiceViewModelTest {
 
         viewModel.onEvent(Event.ClearFeedClicked)
         assertEquals("", viewModel.uiState.value.liveSubtitle)
+    }
+
+    @Test
+    fun changeCharacterHeightUpdatesAndClampsToValidRange() = runTest {
+        viewModel.onEvent(Event.ChangeCharacterHeight(LIFE_SIZE_HEIGHT_M))
+        assertEquals(LIFE_SIZE_HEIGHT_M, viewModel.uiState.value.characterHeightM, 1e-4f)
+        viewModel.onEvent(Event.ChangeCharacterHeight(9.99f))
+        assertEquals(MAX_CHARACTER_HEIGHT_M, viewModel.uiState.value.characterHeightM, 1e-4f)
+        viewModel.onEvent(Event.ChangeCharacterHeight(0.01f))
+        assertEquals(MIN_CHARACTER_HEIGHT_M, viewModel.uiState.value.characterHeightM, 1e-4f)
     }
 
     @Test

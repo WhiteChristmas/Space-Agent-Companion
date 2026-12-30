@@ -6,6 +6,7 @@ import com.example.picospatialdemo.pa7f3c912.data.repository.BridgeVoiceReposito
 import com.example.picospatialdemo.pa7f3c912.mainApp
 import com.example.picospatialdemo.pa7f3c912.ui.voice.VoiceViewModel
 import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
+import com.example.picospatialdemo.pa7f3c912.ui.voice.DEFAULT_CHARACTER_HEIGHT_M
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Event
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Headwear
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
@@ -25,6 +26,9 @@ class SpatialApplication : Application() {
                 prefs.getBoolean("studio", false),
             )))
             onEvent(Event.BreakReminders(prefs.getBoolean("breakReminders", false)))
+            if (prefs.contains("characterHeightM")) {
+                onEvent(Event.ChangeCharacterHeight(prefs.getFloat("characterHeightM", DEFAULT_CHARACTER_HEIGHT_M)))
+            }
 
             prefs.getString("address", null)?.let { onEvent(Event.ServerAddressChanged(it)) }
         }

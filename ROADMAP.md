@@ -30,6 +30,7 @@
 | W-P1-2 | P1 | 已修复（眨眼） | **平面贴图脸缺失眨眼**：原无 3D 眼睑、`blinkLevel` 缺失。 | 新增 [whale_eyelids.mjs](tools/whale_eyelids.mjs) 弧形 3D 上眼睑 + `WhaleEyelid` 睫毛贴图材质（37 段动画）；[PlayPet.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/PlayPet.kt) 将 `gazePitch` 迁至 `blendLayer=4` 实现 4 层同步面部控制，[Avatar.jsx](desktop/Avatar.jsx) 接入自然周期眨眼。完整 3D 眼球/口腔内腔仍需 DCC 重建。 |
 | W-P1-3 | P1 | 离线通过 | **手臂和手指**。8 个片段引入双段逆向运动学，指尖新增 8 个关节，手背贴图增加指甲色。 | 每档 718 个站姿和 535 个跪坐及切换样本。下一步佩戴复查 65 关节加载、双手接近时的深度、连续挥手与打断过渡。 |
 | W-P1-4 | P1 | 已修复（待佩戴复核） | **过膝白袜、纯白内裤、腰腹内芯与头显裙色修复**。头显端移除导致斜条纹与发灰的 `normalTexture`/`KHR_materials_sheen` 并对齐 `body` 配重（`0.42/0.58`）；补齐连续水密骨盆-腰腹内芯（`y=0.396..0.605`）并安全封口内腔。两档 `issues=0`、`boundary=49/12`、`longTris=0`。 | 佩戴复核真机深蓝裙色、掀裙后内裤上方腰腹观感、手势手感与桌面端体验。 |
+| 5 · 尺寸调节 | P1 | 已实现（待佩戴复核） | **25–165 cm 物理等身尺寸调节**。Volumetric 窗口切换 `ContentSize` + `WorldScale.Fixed`，零重载缩放、动态裙摆热区、底栏快捷循环与面板滑块持久化；实测 `dpPerMeter=1250.0`。 | 佩戴切换至 `等身 160cm` 核对真实身高比例、窗口边距、拖动与性能。 |
 | W-P2-1 | P2 | 已部分缓解 | **单层裙体与截断素体**：原围裙与主裙焊死、腿截断。 | 已程序化补齐双腿与过膝白袜与闭合骨盆底裆（`WhaleStocking`）；双层独立围裙飘动需 DCC 拆层。 |
 | W-P2-2 | P2 | 已部分缓解 | **单张烘焙贴图与缺失脊柱骨**。 | 已补充 `Spine` 骨、程序化拆分 4 独立材质（`body`/`WhaleCloth`/`WhaleStocking`/`WhaleEyelid`）并在 [Avatar.jsx](desktop/Avatar.jsx) 柔和提亮腋下/腰际烘焙暗斑；完整重绘去阴影 UV 贴图需美术源工程。 |
 

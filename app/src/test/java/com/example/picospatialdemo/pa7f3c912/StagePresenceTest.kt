@@ -124,4 +124,28 @@ class StagePresenceTest {
             assertEquals("idle", attentionCycle(act, setOf("idle")).single().first)
         }
     }
+
+    @Test fun characterSizeClampsCyclesAndFitsWithinVolumetricWindowLimit() {
+        assertEquals(MIN_CHARACTER_HEIGHT_M, clampCharacterHeight(0.05f), 1e-4f)
+        assertEquals(MAX_CHARACTER_HEIGHT_M, clampCharacterHeight(3.0f), 1e-4f)
+        assertEquals(DEFAULT_CHARACTER_HEIGHT_M, clampCharacterHeight(Float.NaN), 1e-4f)
+        assertEquals(DEFAULT_CHARACTER_HEIGHT_M, clampCharacterHeight(Float.POSITIVE_INFINITY), 1e-4f)
+
+        assertEquals(0.95f, nextQuickCharacterHeight(0.40f), 1e-4f)
+        assertEquals(LIFE_SIZE_HEIGHT_M, nextQuickCharacterHeight(0.95f), 1e-4f)
+        assertEquals(DEFAULT_CHARACTER_HEIGHT_M, nextQuickCharacterHeight(LIFE_SIZE_HEIGHT_M), 1e-4f)
+
+        for (dpm in listOf(1250f, 1500f)) {
+            val heights = listOf(0.30f, 0.40f, 0.95f, 1.60f, 1.65f)
+            val dims = heights.map { resolveStageDimensions(it, isPortrait = true, isWhale = true, dpPerMeter = dpm) }
+            for (d in dims) {
+                assertTrue(d.windowWidthDp <= 2640f)
+                assertTrue(d.windowHeightDp <= 2640f)
+                assertTrue(d.windowDepthDp <= 2640f)
+                assertTrue(d.windowHeightDp >= d.boxDp + 240f)
+                assertTrue(d.windowDepthDp >= d.depthDp + 48f)
+            }
+            assertTrue(dims.zipWithNext().all { (a, b) -> b.boxDp >= a.boxDp })
+        }
+    }
 }

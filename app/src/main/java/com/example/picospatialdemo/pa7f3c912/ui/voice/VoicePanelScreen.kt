@@ -99,6 +99,9 @@ fun VoicePanelScreen(
         if (event is Event.BreakReminders) {
             preferences.edit().putBoolean("breakReminders", event.enabled).apply()
         }
+        if (event is Event.ChangeCharacterHeight) {
+            preferences.edit().putFloat("characterHeightM", clampCharacterHeight(event.meters)).apply()
+        }
         if (event is Event.ChangeIdleStyle) {
             preferences.edit().putString("idleStyle", event.style.name).apply()
         }

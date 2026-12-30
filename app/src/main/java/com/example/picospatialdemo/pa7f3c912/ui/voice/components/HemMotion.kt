@@ -8,9 +8,11 @@ internal fun hitsHem(x: Float, y: Float): Boolean =
     y in 0.08f..0.40f && abs(x) <= 0.17f + (y - 0.08f) * 0.36f
 
 internal data class HemPull(val lift: Float = 0f, val side: Float = 0f) {
-    fun move(dx: Float, dy: Float): HemPull {
+    fun move(dx: Float, dy: Float, liftSpanDp: Float = 100f, sideSpanDp: Float = 80f): HemPull {
         if (!dx.isFinite() || !dy.isFinite()) return this
-        return HemPull((lift - dy / 100f).coerceIn(0f, 1f), (side + dx / 80f).coerceIn(-1f, 1f))
+        val safeLift = if (liftSpanDp.isFinite() && liftSpanDp > 1f) liftSpanDp else 100f
+        val safeSide = if (sideSpanDp.isFinite() && sideSpanDp > 1f) sideSpanDp else 80f
+        return HemPull((lift - dy / safeLift).coerceIn(0f, 1f), (side + dx / safeSide).coerceIn(-1f, 1f))
     }
 }
 
