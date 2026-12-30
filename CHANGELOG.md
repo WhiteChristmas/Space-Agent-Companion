@@ -2,6 +2,12 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 修复头显裙色发灰条纹与内裤上方空洞
+
+- **修复 PICO OS 6.3.3 裙子发灰与斜条纹**（[cloth_material.mjs](tools/cloth_material.mjs)、[check_portraits.mjs](tools/check_portraits.mjs)）：真机实拍确认 PICO 运行时忽略 `normalTexture` 上的 `KHR_texture_transform`（将 128×128 斜纹法线拉伸成粗灯芯绒斜纹），且 `WhaleCloth` 的 `0.64/0.36` 配重与强 `KHR_materials_sheen` 在户外天空 IBL 下将深蓝裙摆洗灰。现仅在桌面端保留法线贴图与 `KHR_materials_sheen`；头显端 `WhaleCloth` 对齐 `body`（`0.42/0.58`，`roughness=1`，`doubleSided=true`，无 `normalTexture`/`sheen`），`WhaleStocking` 调至 `0.44/0.56`（`roughness=0.85`，无 `sheen`）。
+- **修复掀裙后内裤上方露空与暗边**（[whale_legs.mjs](tools/whale_legs.mjs)、[cloth_material.mjs](tools/cloth_material.mjs)、[whale_seat.mjs](tools/whale_seat.mjs)、[whale_rig.mjs](tools/whale_rig.mjs)、[Avatar.jsx](desktop/Avatar.jsx)、[leg_atlas.test.mjs](tools/leg_atlas.test.mjs)）：移除盆腔内暗色破损腿窝边缘三角面，仅对完全落在骨盆内腔（`y ∈ [0.36, 0.50]`、`r < 0.095`）的开放环封口（消除裙外长尖刺）；将独立短穹顶替换为连续水密的**骨盆 + 髋部 + 裸腰腹内芯**（`y = 0.396..0.605`，`20×14` 网格，按 `Root`/`Spine`/`Chest` 平滑加权），`buildLegAtlas` 与桌面端着色器在 `v > 0.950` 增加瓷白腰腹肤色段。
+- **验证**：双端重建后头显 `whale-portrait.glb` 为 `119,477` 面（`boundaryEdges: 107 → 49`、`nonManifoldEdges: 4`）、桌面 `whale-desktop.glb` 为 `316,400` 面（`boundaryEdges: 115 → 12`、`nonManifoldEdges: 0`），`WhaleCloth` 长刺三角面为 `0`；`check_portraits.mjs`、`check_whale_seat.mjs`（两档均 `issues=0`）、Node `28/28`、Android `testDebugUnitTest assembleDebug` 与 `desktop/build.ps1` 全部通过；12 视角离屏渲染确认内裤上方过渡平滑、无空洞与尖刺。头显 `PB3110MGL9260015B` 覆盖安装并启动，日志确认 `Loaded whale-portrait.glb` 与 `Bound 1 skinned meshes, hemJoints=6`；抓拍时头显已取下平放，待重新佩戴复核裙色与掀裙观感。
+
 ## 未发布 · 大肥鱼纯白内裤与 6 骨裙摆抬起修复
 
 - **内衬改为纯白棉质内裤**（[cloth_material.mjs](tools/cloth_material.mjs)、[whale_legs.mjs](tools/whale_legs.mjs)、[Avatar.jsx](desktop/Avatar.jsx)）：`buildLegAtlas` 将原深蓝安全裤（`v > 0.77`）替换为弧形纯白棉质内裤（`vBrief = 0.815 + 0.055 * u`，带浅蓝白花边与腰边），镜像双腿横向 UV 使 `u = 0.05` 始终朝向大腿内侧；桌面端 `WhaleStocking` 同步新增白色哑光棉质着色。

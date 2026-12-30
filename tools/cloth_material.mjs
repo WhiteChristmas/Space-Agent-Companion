@@ -94,10 +94,17 @@ export function buildLegAtlas(size=256){
       // follows the thighs without a second coplanar surface.
       const v=y/(size-1)
       const vBrief=.815+.055*(x/(size-1))
+      if(v>.950){
+        const shade=Math.round(8*Math.pow(2*x/(size-1)-1,2)+10*Math.pow((v-.950)/.05,2))
+        raw[k]=252-shade
+        raw[k+1]=224-shade
+        raw[k+2]=222-shade
+        continue
+      }
       if(v>vBrief){
         const rib1=Math.round(Math.sin(2*Math.PI*x/4))
         const lace=v<vBrief+.016
-        const waist=v>.945
+        const waist=v>.938
         if(lace){
           const scallop=((x&7)<4)?1:0
           raw[k]=Math.min(255,(scallop?236:246)+rib1)
@@ -224,16 +231,6 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
   // Ensure repeat wrapping on the shared sampler for the tileable weave map.
   doc.samplers[0]={magFilter:9729,minFilter:9987,wrapS:10497,wrapT:10497}
 
-  // Embed seamless 128x128 RGB twill normal map PNG.
-  const png=buildTwillNormalPng(128)
-  const pngView=appendView(png)
-  const imgIdx=doc.images.push({
-    name:"whale-cloth-weave-normal.png",
-    bufferView:pngView,
-    mimeType:"image/png",
-  })-1
-  const normalTexIdx=doc.textures.push({sampler:0,source:imgIdx})-1
-
   const mat={
     name:"WhaleCloth",
     doubleSided:true,
@@ -241,25 +238,42 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
       baseColorTexture:{index:0},
       metallicFactor:0,
       roughnessFactor:1,
-      baseColorFactor:desktop?[1,1,1,1]:[.64,.64,.64,1],
+      baseColorFactor:desktop?[1,1,1,1]:[.42,.42,.42,1],
     },
-    normalTexture:{
+  }
+  let normalBytes=0
+  if(desktop){
+    // Embed seamless 128x128 RGB twill normal map PNG and sheen only for desktop Three.js;
+    // PICO OS 6.3.3 ignores KHR_texture_transform on normalTexture and over-brightens sheen.
+    const png=buildTwillNormalPng(128)
+    normalBytes=png.length
+    const pngView=appendView(png)
+    const imgIdx=doc.images.push({
+      name:"whale-cloth-weave-normal.png",
+      bufferView:pngView,
+      mimeType:"image/png",
+    })-1
+    const normalTexIdx=doc.textures.push({sampler:0,source:imgIdx})-1
+    mat.normalTexture={
       index:normalTexIdx,
       scale:.42,
       extensions:{
         KHR_texture_transform:{scale:[20,20]},
       },
-    },
-    extensions:{
+    }
+    mat.extensions={
       KHR_materials_sheen:{
         sheenColorFactor:[.34,.38,.52],
         sheenRoughnessFactor:.72,
       },
-    },
-  }
-  if(!desktop){
+    }
+    const used=new Set(doc.extensionsUsed||[])
+    used.add("KHR_materials_sheen")
+    used.add("KHR_texture_transform")
+    doc.extensionsUsed=[...used]
+  }else{
     mat.emissiveTexture={index:0}
-    mat.emissiveFactor=[.36,.36,.36]
+    mat.emissiveFactor=[.58,.58,.58]
   }
   const matIdx=doc.materials.push(mat)-1
 
@@ -269,11 +283,6 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
     indices:clothIdxAccessor,
     material:matIdx,
   })
-
-  const used=new Set(doc.extensionsUsed||[])
-  used.add("KHR_materials_sheen")
-  used.add("KHR_texture_transform")
-  doc.extensionsUsed=[...used]
 
   let stockTris=0
   if(stockingIndices&&stockingIndices.length){
@@ -300,19 +309,20 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
       pbrMetallicRoughness:{
         baseColorTexture:{index:stockTexIdx},
         metallicFactor:0,
-        roughnessFactor:.72,
-        baseColorFactor:desktop?[1,1,1,1]:[.62,.62,.62,1],
+        roughnessFactor:desktop?.72:.85,
+        baseColorFactor:desktop?[1,1,1,1]:[.44,.44,.44,1],
       },
-      extensions:{
+    }
+    if(desktop){
+      stockMat.extensions={
         KHR_materials_sheen:{
           sheenColorFactor:[.90,.92,1],
           sheenRoughnessFactor:.45,
         },
-      },
-    }
-    if(!desktop){
+      }
+    }else{
       stockMat.emissiveTexture={index:stockTexIdx}
-      stockMat.emissiveFactor=[.38,.38,.38]
+      stockMat.emissiveFactor=[.56,.56,.56]
     }
     const stockMatIdx=doc.materials.push(stockMat)-1
     doc.meshes[0].primitives.push({
@@ -379,5 +389,5 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
     const material=doc.materials.push(skin)-1
     doc.meshes[0].primitives.push({attributes:{...basePrim.attributes},indices,material})
   }
-  console.log("whale cloth split:",bodyIdx.length/3,"body tris,",clothIdx.length/3,"cloth tris,",stockTris,"stocking tris,",lidTris,"eyelid tris, normal PNG",png.length,"bytes")
+  console.log("whale cloth split:",bodyIdx.length/3,"body tris,",clothIdx.length/3,"cloth tris,",stockTris,"stocking tris,",lidTris,"eyelid tris, normal PNG",normalBytes,"bytes")
 }

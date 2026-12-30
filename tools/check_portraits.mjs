@@ -147,15 +147,17 @@ for(const role of ["whale","dragon"]){
       assert.equal(cloth.doubleSided,true)
       assert.equal(cloth.pbrMetallicRoughness.roughnessFactor,1)
       assert.equal(cloth.pbrMetallicRoughness.metallicFactor,0)
-      assert.ok(cloth.normalTexture?.extensions?.KHR_texture_transform)
-      assert.ok(cloth.extensions?.KHR_materials_sheen)
-      assert.ok(doc.extensionsUsed?.includes("KHR_materials_sheen"))
-      assert.ok(doc.extensionsUsed?.includes("KHR_texture_transform"))
+      if(target==="desktop"){
+        assert.ok(cloth.normalTexture?.extensions?.KHR_texture_transform)
+        assert.ok(cloth.extensions?.KHR_materials_sheen)
+        assert.ok(doc.extensionsUsed?.includes("KHR_materials_sheen"))
+        assert.ok(doc.extensionsUsed?.includes("KHR_texture_transform"))
+      }
       const stock=doc.materials[prims[2].material]
       assert.equal(stock.name,"WhaleStocking")
       assert.equal(stock.pbrMetallicRoughness.metallicFactor,0)
       assert.ok(stock.pbrMetallicRoughness.roughnessFactor>.6&&stock.pbrMetallicRoughness.roughnessFactor<=1)
-      assert.ok(stock.extensions?.KHR_materials_sheen)
+      if(target==="desktop")assert.ok(stock.extensions?.KHR_materials_sheen)
       const lid=doc.materials[prims[3].material]
       assert.equal(lid.name,"WhaleEyelid")
       assert.equal(lid.doubleSided,true)

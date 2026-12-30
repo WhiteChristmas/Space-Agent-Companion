@@ -182,13 +182,24 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
   }
 
   // Keep every non-leg triangle, and keep shoe triangles (maxY <= CUT_Y) on leg components.
+  // Also drop dark torn inner leg-socket rim triangles inside the pelvis cavity.
+  const isSocketInner = i => {
+    const y = origPos[3 * i + 1]
+    if (y < 0.38 || y > 0.485) return false
+    return Math.hypot(origPos[3 * i] - CX, origPos[3 * i + 2] - 0.056) < 0.072
+  }
   const rawKept = []
   let removed = 0
+  let socketRemoved = 0
   for (let i = 0; i < origIndices.length; i += 3) {
     const a = origIndices[i], b = origIndices[i + 1], c = origIndices[i + 2]
     const isLeg = legComps.has(find(a)) && legComps.has(find(b)) && legComps.has(find(c))
     if (isLeg && Math.max(origPos[3 * a + 1], origPos[3 * b + 1], origPos[3 * c + 1]) > CUT_Y) {
       removed++
+      continue
+    }
+    if (isSocketInner(a) && isSocketInner(b) && isSocketInner(c)) {
+      socketRemoved++
       continue
     }
     rawKept.push(a, b, c)
@@ -214,7 +225,7 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
     return nextIdx++
   }
 
-  // Cap open loops on the kept mesh (shoe collars -> white stocking, tiny pinholes -> body).
+  // Cap open loops on the kept mesh (shoe collars -> white stocking, cut leg sockets / pinholes -> body).
   let cappedEdges = 0
   for (const loop of boundaryLoops) {
     let sx = 0, sy = 0, sz = 0, su = 0, sv = 0
@@ -229,6 +240,19 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
       const centerIdx = pushVert(cxL, cyL, czL, 0.5, 0.02, tag)
       for (const e of loop) {
         stockTris.push(centerIdx, e.b, e.a)
+        cappedEdges++
+      }
+    } else if (
+      cyL >= 0.36 && cyL < 0.50 &&
+      loop.every(e => {
+        const y = origPos[3 * e.a + 1]
+        return y >= 0.36 && y <= 0.50 && Math.hypot(origPos[3 * e.a] - CX, origPos[3 * e.a + 2] - 0.056) < 0.095
+      })
+    ) {
+      const capY = Math.max(cyL + 0.02, 0.495)
+      const centerIdx = pushVert(cxL, capY, czL, su / loop.length, sv / loop.length, 0)
+      for (const e of loop) {
+        kept.push(centerIdx, e.b, e.a)
         cappedEdges++
       }
     } else if (loop.length <= 24) {
@@ -294,43 +318,76 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
     }
   }
 
-  // Smooth closed pelvis/undershort ellipsoid dome bridging both upper thighs (zero underside holes).
-  const DOME_CX = CX, DOME_CY = 0.444, DOME_CZ = 0.056
-  const DOME_RX = 0.071, DOME_RY = 0.048, DOME_RZ = 0.050
-  const DOME_SEG = 24, DOME_RINGS = 12
-  const botPole = pushVert(DOME_CX, DOME_CY - DOME_RY, DOME_CZ, 0.5, .87, 2)
-  const domeGrid = []
-  for (let r = 1; r < DOME_RINGS; r++) {
-    const phi = (r / DOME_RINGS) * Math.PI
-    const sp = Math.sin(phi), cp = Math.cos(phi)
-    const ring = []
-    for (let j = 0; j < DOME_SEG; j++) {
-      const theta = (j / DOME_SEG) * Math.PI * 2
-      const x = DOME_CX + DOME_RX * sp * Math.cos(theta)
-      const y = DOME_CY - DOME_RY * cp
-      const z = DOME_CZ + DOME_RZ * sp * Math.sin(theta)
-      ring.push(pushVert(x, y, z, 0.5 + 0.45 * Math.cos(theta), .87 + .11 * r / DOME_RINGS, 2))
+  // Continuous watertight Pelvis + Hips + Bare Waist/Tummy Body Core (y = 0.396..0.605)
+  // extending upward into the bodice so lifting the skirt never shows empty sky above the briefs.
+  const CORE_KEYS = [
+    [0.396, 0.056, 0.024, 0.020, 0.865], // lower crotch curve
+    [0.412, 0.056, 0.056, 0.041, 0.882], // crotch-to-hip flare
+    [0.432, 0.056, 0.068, 0.049, 0.905], // lower briefs hip
+    [0.454, 0.056, 0.069, 0.050, 0.928], // mid briefs hip
+    [0.474, 0.055, 0.064, 0.046, 0.945], // briefs waistband
+    [0.496, 0.054, 0.055, 0.040, 0.960], // bare lower abdomen/tummy
+    [0.530, 0.053, 0.047, 0.035, 0.975], // slender waist tucked inside corset
+    [0.568, 0.052, 0.049, 0.037, 0.988], // upper waist inside bodice
+    [0.605, 0.051, 0.046, 0.035, 0.996], // closed top cap tucked inside bodice
+  ]
+  const sampleCore = y => {
+    if (y <= CORE_KEYS[0][0]) return CORE_KEYS[0].slice(1)
+    const last = CORE_KEYS.length - 1
+    if (y >= CORE_KEYS[last][0]) return CORE_KEYS[last].slice(1)
+    let i = 0
+    while (i < last - 1 && y > CORE_KEYS[i + 1][0]) i++
+    const p0 = CORE_KEYS[Math.max(0, i - 1)]
+    const p1 = CORE_KEYS[i]
+    const p2 = CORE_KEYS[i + 1]
+    const p3 = CORE_KEYS[Math.min(last, i + 2)]
+    const t = (y - p1[0]) / (p2[0] - p1[0])
+    const t2 = t * t, t3 = t2 * t
+    const out = [0, 0, 0, 0]
+    for (let k = 0; k < 4; k++) {
+      const a = p0[k + 1], b = p1[k + 1], c = p2[k + 1], d = p3[k + 1]
+      out[k] = 0.5 * (
+        (2 * b) +
+        (-a + c) * t +
+        (2 * a - 5 * b + 4 * c - d) * t2 +
+        (-a + 3 * b - 3 * c + d) * t3
+      )
     }
-    domeGrid.push(ring)
+    return out
   }
-  const topPole = pushVert(DOME_CX, DOME_CY + DOME_RY, DOME_CZ, 0.5, .98, 2)
+  const CORE_SEG = 20, CORE_RINGS = 14
+  const botPole = pushVert(CX, 0.392, 0.056, 0.5, 0.860, 2)
+  const coreGrid = []
+  for (let r = 0; r <= CORE_RINGS; r++) {
+    const y = 0.396 + (0.605 - 0.396) * (r / CORE_RINGS)
+    const [cz, rx, rz, v] = sampleCore(y)
+    const ring = []
+    for (let j = 0; j < CORE_SEG; j++) {
+      const theta = (j / CORE_SEG) * Math.PI * 2
+      const x = CX + Math.max(0.01, rx) * Math.cos(theta)
+      const z = cz + Math.max(0.01, rz) * Math.sin(theta)
+      ring.push(pushVert(x, y, z, 0.5 + 0.45 * Math.cos(theta), Math.max(0.86, Math.min(0.999, v)), 2))
+    }
+    coreGrid.push(ring)
+  }
+  const topPole = pushVert(CX, 0.605, 0.051, 0.5, 0.996, 2)
   // Bottom pole cap (normal -Y)
-  for (let j = 0; j < DOME_SEG; j++) {
-    const j1 = (j + 1) % DOME_SEG
-    stockTris.push(botPole, domeGrid[0][j1], domeGrid[0][j])
+  for (let j = 0; j < CORE_SEG; j++) {
+    const j1 = (j + 1) % CORE_SEG
+    stockTris.push(botPole, coreGrid[0][j1], coreGrid[0][j])
   }
-  for (let r = 0; r < domeGrid.length - 1; r++) {
-    const lo = domeGrid[r], hi = domeGrid[r + 1]
-    for (let j = 0; j < DOME_SEG; j++) {
-      const j1 = (j + 1) % DOME_SEG
+  for (let r = 0; r < coreGrid.length - 1; r++) {
+    const lo = coreGrid[r], hi = coreGrid[r + 1]
+    for (let j = 0; j < CORE_SEG; j++) {
+      const j1 = (j + 1) % CORE_SEG
       stockTris.push(lo[j], hi[j], hi[j1], lo[j], hi[j1], lo[j1])
     }
   }
   // Top pole cap (normal +Y)
-  const lastDome = domeGrid[domeGrid.length - 1]
-  for (let j = 0; j < DOME_SEG; j++) {
-    const j1 = (j + 1) % DOME_SEG
-    stockTris.push(topPole, lastDome[j], lastDome[j1])
+  const lastCore = coreGrid[coreGrid.length - 1]
+  for (let j = 0; j < CORE_SEG; j++) {
+    const j1 = (j + 1) % CORE_SEG
+    stockTris.push(topPole, lastCore[j], lastCore[j1])
   }
 
   const totalCount = nextIdx
@@ -365,8 +422,8 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
   const stockingIndices = Uint32Array.from(stockTris)
   const keptIndices = Uint32Array.from(kept)
   console.log(
-    "whale legs rebuilt: removed", removed, "stub tris, pruned", nonManifoldDropped,
-    "non-manifold tris, capped", cappedEdges, "collar edges, added",
+    "whale legs rebuilt: removed", removed, "stub tris,", socketRemoved, "socket tris, pruned",
+    nonManifoldDropped, "non-manifold tris, capped", cappedEdges, "collar edges, added",
     totalCount - origCount, "verts /", stockingIndices.length / 3, "leg atlas tris",
   )
   return { positions, normals, uv, indices: keptIndices, stockingIndices, legTags }

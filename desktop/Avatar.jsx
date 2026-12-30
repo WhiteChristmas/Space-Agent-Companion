@@ -48,7 +48,7 @@ function portraitMaterial(source,renderer,modelFile){
         vec3 nylonSheen=vec3(0.97,0.98,1.0)*(pow(1.0-ndotv,1.8)*0.22);
         float aboveCuff=smoothstep(.622,.628,vClothUv.y);
         float vBrief=.815+.055*vClothUv.x;
-        float isBrief=smoothstep(vBrief-.004,vBrief+.004,vClothUv.y);
+        float isBrief=smoothstep(vBrief-.004,vBrief+.004,vClothUv.y)*(1.0-smoothstep(.946,.954,vClothUv.y));
         vec3 matte=paint*mix(vec3(.77,.72,.76),vec3(1.),stockLit);
         vec3 cottonBrief=paint*mix(vec3(.82,.84,.90),vec3(1.0,1.0,1.0),stockLit);
         vec3 overStocking=mix(matte,cottonBrief,isBrief);

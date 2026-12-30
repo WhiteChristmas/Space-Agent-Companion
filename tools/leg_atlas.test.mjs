@@ -18,4 +18,8 @@ test("white knit covers the knee and ends at the raised cuff",()=>{
   assert.ok(r>g+20&&b>200)
   const [wr,wg,wb]=rgb(.42)
   assert.ok(wr>=240&&wg>=240&&wb>=245,`expected crisp white briefs, got ${[wr,wg,wb]}`)
+  const rowWaist=Math.round(.98*255)
+  const offWaist=rowWaist*(1+256*3)+1+128*3
+  const [tr,tg,tb]=[...raw.subarray(offWaist,offWaist+3)]
+  assert.ok(tr>tg+15&&tb>190,`expected warm waist skin at v=0.98, got ${[tr,tg,tb]}`)
 })

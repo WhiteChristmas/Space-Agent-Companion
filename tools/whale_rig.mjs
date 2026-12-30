@@ -67,7 +67,7 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
   const ahoge=bone("Ahoge",head,-.035,.955,.085)
   const eyelidL=bone("EyelidL",head,...EYELID_PIVOTS.left)
   const eyelidR=bone("EyelidR",head,...EYELID_PIVOTS.right)
-  const seat=seatRig(xyz,indices,bone,root,legTags)
+  const seat=seatRig(xyz,indices,bone,root,legTags,spine,chest)
   const count=xyz.length/3,joints=new Uint16Array(count*4),weights=new Float32Array(count*4)
   const ramp=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3-2*t)}
 

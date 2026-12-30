@@ -8,7 +8,7 @@ const cx=-.025, cz=.04
 
 // Weld only for classification. Below the hips the two stockings, the apron
 // and the skirt are separate shells even where they overlap in projection.
-export function seatRig(xyz,indices,bone,root,legTags=null){
+export function seatRig(xyz,indices,bone,root,legTags=null,spine=root,chest=root){
   const n=xyz.length/3
   const parents=Uint32Array.from({length:n},(_,i)=>i)
   function find(i){
@@ -53,8 +53,18 @@ export function seatRig(xyz,indices,bone,root,legTags=null){
     const y=xyz[i*3+1]
     const tag=legTags?legTags[i]:0
     if(tag===2){
-      joints.set([root,0,0,0],4*i)
-      weights.set([1,0,0,0],4*i)
+      if(y<=.475){
+        joints.set([root,0,0,0],4*i)
+        weights.set([1,0,0,0],4*i)
+      }else{
+        const sBlend=ramp(.475,.555,y)
+        const cBlend=ramp(.535,.620,y)
+        const wRoot=1-sBlend
+        const wSpine=sBlend*(1-cBlend)
+        const wChest=sBlend*cBlend
+        joints.set([root,spine,chest,0],4*i)
+        weights.set([wRoot,wSpine,wChest,0],4*i)
+      }
       return true
     }
     const side=(tag===-1||tag===1)?tag:feet.get(find(i))
