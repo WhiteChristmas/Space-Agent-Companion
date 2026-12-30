@@ -51,37 +51,25 @@ internal fun attachHemTarget(model: Entity, size: Vector3, center: Vector3): Ent
 
 @Composable
 internal fun Modifier.hemDragTarget(
-    target: Entity?, enabled: Boolean, extentDp: Float, onPull: (HemPull?) -> Unit,
+    target: Entity?, enabled: Boolean, extentDp: Float, grip: HemGrip,
 ): Modifier {
     if (target == null) return this
     val context = LocalContext.current
-    val deliver by rememberUpdatedState(onPull)
     val allowed by rememberUpdatedState(enabled)
-    return pointerInput(target, extentDp) {
-        var pull: HemPull? = null
-        fun release() {
-            if (pull == null) return
-            pull = null
-            deliver(null)
-        }
+    return pointerInput(target, extentDp, grip) {
+        fun release() = grip.release(HemGrip.Source.MODEL)
         try {
             detectSpatialDragGesture(context, TargetEntity.hit(target),
                 onDragStart = { _, _ ->
                     if (BuildConfig.DEBUG) Log.i("PortraitPreview", "Hem 3D drag: enabled=$allowed")
-                    if (allowed) {
-                        pull = HemPull()
-                        deliver(pull)
-                    }
+                    if (allowed) grip.start(HemGrip.Source.MODEL)
                 },
                 onDragEnd = { release() },
                 onDragCancel = { release() },
             ) { event ->
                 if (!allowed) release()
                 val delta = event.dragAmount
-                pull?.let {
-                    pull = it.dragPixels(delta.x, delta.y, density, extentDp)
-                    deliver(pull)
-                }
+                grip.move(HemGrip.Source.MODEL, delta.x, delta.y, density, extentDp)
             }
         } finally {
             release()

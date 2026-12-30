@@ -123,8 +123,7 @@ internal fun Modifier.stageInteraction(
     hemEnabled: Boolean = false,
     hemPose: Pose = Pose(),
     hemExtentDp: Float = 412f,
-    onHem: (HemPull) -> Unit = {},
-    onGrip: (Boolean) -> Unit = {},
+    grip: HemGrip,
 ): StageInteraction {
     val context = LocalContext.current
     val scale = LocalDensity.current.density
@@ -135,8 +134,6 @@ internal fun Modifier.stageInteraction(
     val gaze by rememberUpdatedState(onGaze)
     val drop by rememberUpdatedState(onDrop)
     val gesture = remember { StageDrag() }
-    val hem by rememberUpdatedState(onHem)
-    val grip by rememberUpdatedState(onGrip)
     var tapReaction by remember { mutableStateOf<PetMove?>(null) }
     val allowHem by rememberUpdatedState(hemEnabled)
     val currentPose by rememberUpdatedState(hemPose)
@@ -144,25 +141,16 @@ internal fun Modifier.stageInteraction(
     var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var hitHem by remember { mutableStateOf(false) }
     var pulling by remember { mutableStateOf(false) }
-    var pull by remember { mutableStateOf(HemPull()) }
     fun releaseHem() {
-        if (pulling) {
-            hem(HemPull())
-            grip(false)
-        }
+        grip.release(HemGrip.Source.PLANE)
         hitHem = false
         pulling = false
-        pull = HemPull()
     }
-    LaunchedEffect(hemEnabled) {
+    LaunchedEffect(hemEnabled, grip) {
         if (!hemEnabled) {
             hitHem = false
-            // Keep ownership until release so a pose change never starts a stage drag.
-            if (pulling) {
-                pull = HemPull()
-                hem(pull)
-                grip(false)
-            }
+            // Leave pulling set until up so a cancelled grip cannot turn into a stage drag.
+            grip.reset()
         }
     }
     var pressed by remember { mutableStateOf(false) }
@@ -253,13 +241,13 @@ internal fun Modifier.stageInteraction(
             onLongClickLabel = "抱抱",
             onLongClick = { if (ready && !dragging && !gesture.consumed) react(PetMove.hug) },
         )
-        .pointerInput(context, resetSeq) {
+        .pointerInput(context, resetSeq, grip, hemExtentDp) {
             try {
                 detectSpatialDragGesture(
                     context,
                     onDragStart = { startOffset, _ ->
                         pulling = allowHem && (hitHem || isPointOnHem(startOffset.x, startOffset.y))
-                        if (pulling) grip(true)
+                        if (pulling) grip.start(HemGrip.Source.PLANE)
                         if (BuildConfig.DEBUG) {
                             android.util.Log.i(
                                 "PortraitPreview",
@@ -288,9 +276,7 @@ internal fun Modifier.stageInteraction(
                     val delta = event.dragAmount
                     if (pulling) {
                         if (allowHem) {
-                            grip(true)
-                            pull = pull.dragPixels(delta.x, delta.y, density, currentHemExtentDp)
-                            hem(pull)
+                            grip.move(HemGrip.Source.PLANE, delta.x, delta.y, density, currentHemExtentDp)
                         }
                     } else {
                         position = position.move(delta.x / density, delta.y / density, delta.z / density,

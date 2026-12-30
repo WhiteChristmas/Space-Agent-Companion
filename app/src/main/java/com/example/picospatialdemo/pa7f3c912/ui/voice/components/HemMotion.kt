@@ -1,5 +1,6 @@
 package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 
+import androidx.compose.runtime.mutableStateOf
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -69,3 +70,32 @@ private fun hemHalfWidth(y: Float) = .17f + (y - .06f) * .38f
 internal fun HemPull.dragPixels(dx: Float, dy: Float, density: Float, extentDp: Float) =
     move(dx / density, dy / density, (extentDp * .243f).coerceIn(100f, 220f),
         (extentDp * .194f).coerceIn(80f, 180f))
+
+// A release from the other recognizer must not drop a live grip. After reset,
+// only a fresh down/drag-start can take ownership, never a late move.
+internal class HemGrip {
+    enum class Source { PLANE, MODEL }
+    private val owner = mutableStateOf<Source?>(null)
+    private var pull = HemPull()
+    val active get() = owner.value != null
+    val target get() = pull
+
+    fun start(source: Source) {
+        if (active) return
+        pull = HemPull()
+        owner.value = source
+    }
+
+    fun move(source: Source, dx: Float, dy: Float, density: Float, extentDp: Float) {
+        if (owner.value == source) pull = pull.dragPixels(dx, dy, density, extentDp)
+    }
+
+    fun release(source: Source) {
+        if (owner.value == source) reset()
+    }
+
+    fun reset() {
+        pull = HemPull()
+        owner.value = null
+    }
+}

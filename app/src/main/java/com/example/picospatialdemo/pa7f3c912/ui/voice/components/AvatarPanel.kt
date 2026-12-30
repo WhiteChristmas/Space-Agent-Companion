@@ -652,11 +652,10 @@ private fun MascotModelViewport(
             else -> emptyList()
         }
     }
-    val hemPull = remember(activeRig) { mutableStateOf(HemPull()) }
+    val grip = remember(activeRig) { HemGrip() }
     val vrmHem = hemJoints.firstOrNull()?.name == "upper_arm.L"
     val hemEnabled = hemJoints.isNotEmpty() && canPullHem(playingClip, vrmHem)
     val currentHemEnabled = rememberUpdatedState(hemEnabled)
-    var gripping by remember(activeRig) { mutableStateOf(false) }
     val mayStand = vrmHem && act == Act.IDLE && activeAction == null && clip == null
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
@@ -714,7 +713,7 @@ private fun MascotModelViewport(
                 dynamics?.restoreRotations()
                 val skelPoses = activeRig.skeletonPoses
                 if (skelPoses.isNotEmpty() && hemJoints.isNotEmpty()) {
-                    val targetPull = if (currentHemEnabled.value) hemPull.value else released
+                    val targetPull = if (currentHemEnabled.value) grip.target else released
                     val pull = if (vrmHem && !currentHemEnabled.value) {
                         cloth.reset()
                         released
@@ -784,7 +783,7 @@ private fun MascotModelViewport(
                     activeRig.postUpdateSub = null
                     target?.clearTarget()
                     dynamics?.close()
-                    hemPull.value = released
+                    grip.reset()
                     if (activeRig.skeletonPoses.isNotEmpty()) {
                         for (hemJoint in hemJoints) hemJoint.updateAll(hemPoses, released)
                     }
@@ -810,10 +809,9 @@ private fun MascotModelViewport(
         onGaze = { pointerGaze = it },
         regionalTap = vrmHem && act == Act.IDLE && playingClip != "sitSeiza",
         hemEnabled = mayStand || hemEnabled,
-        onGrip = { gripping = it },
+        grip = grip,
         hemPose = pose,
         hemExtentDp = dims.boxDp,
-        onHem = { hemPull.value = it },
     )
     Box(
         modifier = modifier,
@@ -842,10 +840,7 @@ private fun MascotModelViewport(
 
             SpatialView(
                 modifier = interaction.placement
-                    .hemDragTarget(activeRig?.hemTarget, mayStand || hemEnabled, dims.boxDp) { pull ->
-                        gripping = pull != null
-                        hemPull.value = pull ?: HemPull()
-                    }
+                    .hemDragTarget(activeRig?.hemTarget, mayStand || hemEnabled, dims.boxDp, grip)
                     .rotate3D(pose.roll, RotationAxis3D(0f, 0f, 1f))
                     .rotate3D(pose.pitch, RotationAxis3D(1f, 0f, 0f))
                     .rotate3D(pose.yaw, RotationAxis3D(0f, 1f, 0f))
@@ -993,7 +988,7 @@ private fun MascotModelViewport(
                     onPlaying = { playingClip = it },
                     act = act,
                     // Request the usual safe seated exit, then hold idle for the whole drag.
-                    action = if (mayStand && gripping) "idle" else activeAction,
+                    action = if (mayStand && grip.active) "idle" else activeAction,
                     step = state.preview?.serial ?: state.actionSerial,
                     style = state.idleStyle,
                     feeling = state.feeling,

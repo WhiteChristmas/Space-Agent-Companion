@@ -41,6 +41,40 @@ class StagePresenceTest {
         }
     }
 
+    @Test fun lateDragAfterDisplaySleepCannotFreezeIdle() {
+        for (source in HemGrip.Source.entries) {
+            val grip = HemGrip()
+            grip.start(source)
+            grip.move(source, 0f, -60f, 1f, 500f)
+            assertTrue(grip.target.lift > 0f)
+            grip.reset()
+            grip.move(source, 0f, -60f, 1f, 500f)
+            assertFalse(grip.active)
+            assertEquals(HemPull(), grip.target)
+            grip.start(source)
+            assertTrue(grip.active)
+            grip.release(source)
+            assertFalse(grip.active)
+        }
+    }
+
+    @Test fun overlappingHemDetectorsDoNotDoubleLiftOrReleaseEachOther() {
+        val grip = HemGrip()
+        for (first in HemGrip.Source.entries) {
+            val second = HemGrip.Source.entries.single { it != first }
+            grip.start(first)
+            grip.start(second)
+            grip.move(first, 0f, -50f, 1f, 375f)
+            grip.move(second, 0f, -50f, 1f, 375f)
+            grip.release(second)
+            assertTrue(grip.active)
+            assertEquals(.5f, grip.target.lift, .001f)
+            grip.release(first)
+            assertFalse(grip.active)
+            assertEquals(HemPull(), grip.target)
+        }
+    }
+
     @Test fun hemCollidersMatchThePlaneAndExcludeTheTorso() {
         assertEquals(.06f, hemBands.first().top)
         assertEquals(.45f, hemBands.last().bottom)
