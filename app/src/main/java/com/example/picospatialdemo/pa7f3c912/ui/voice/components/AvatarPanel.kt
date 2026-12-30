@@ -750,7 +750,7 @@ private fun MascotModelViewport(
         }
     }
 
-    val interaction = modifier.stageInteraction(
+    val interaction = Modifier.stageInteraction(
         label = if (state.preview == null) "${state.characterName}表演" else "停止表演",
         canTap = canPerform,
         canReact = isRig && state.canPreview && activeAction == null && clip == null,
@@ -765,7 +765,7 @@ private fun MascotModelViewport(
         onHem = { hemPull.value = it },
     )
     Box(
-        modifier = interaction.input,
+        modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.runtime.key(avatar) {
@@ -948,6 +948,14 @@ private fun MascotModelViewport(
                 )
             }
         }
+        // Place the 2D interaction plane near the character's 3D front (+depthDp * 0.56)
+        // so gaze-pinch drags hit the skirt directly instead of projecting below onto the dock.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .offset(z = (dims.depthDp * 0.56f).dp)
+                .then(interaction.input),
+        )
     }
 }
 

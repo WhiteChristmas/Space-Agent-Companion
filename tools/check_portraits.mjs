@@ -95,7 +95,15 @@ for(const role of ["whale","dragon"]){
               assert.ok(pbr.baseColorFactor[i]+m.emissiveFactor[i]<=1.01,m.name)
             }
           }
+          if(m.normalTexture?.extensions?.KHR_texture_transform){
+            assert.fail(m.name+" must not use KHR_texture_transform on normalTexture for headset")
+          }
         }
+      }
+      for(const cname of ["Material_upper_body","Material_lower_body"]){
+        const cm=doc.materials.find(m=>m.name===cname)
+        assert.ok(cm?.normalTexture,`${cname} missing normalTexture`)
+        assert.ok(cm?.pbrMetallicRoughness?.metallicRoughnessTexture,`${cname} missing metallicRoughnessTexture`)
       }
       console.log(role+" (VRM)",target,{triangles:triTotal,meshes:doc.meshes.length,clips:names.length,materials:doc.materials.length,morphs:headMesh.extras.targetNames.length})
       continue

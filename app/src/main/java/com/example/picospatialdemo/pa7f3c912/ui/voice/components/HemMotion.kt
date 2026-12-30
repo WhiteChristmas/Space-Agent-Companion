@@ -5,7 +5,7 @@ import kotlin.math.min
 
 /** Coordinates relative to the centre of the standing model, positive Y down. */
 internal fun hitsHem(x: Float, y: Float): Boolean =
-    y in 0.08f..0.40f && abs(x) <= 0.17f + (y - 0.08f) * 0.36f
+    y in 0.06f..0.45f && abs(x) <= 0.17f + (y - 0.06f) * 0.38f
 
 internal data class HemPull(val lift: Float = 0f, val side: Float = 0f) {
     fun move(dx: Float, dy: Float, liftSpanDp: Float = 100f, sideSpanDp: Float = 80f): HemPull {

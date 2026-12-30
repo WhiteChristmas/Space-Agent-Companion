@@ -17,6 +17,7 @@ function recolorHairJpeg(jpgBuf) {
   const outPath = join(tmpdir(), `vrm-hair-out-${tag}.jpg`)
   writeFileSync(inPath, jpgBuf)
   const psScript = `
+$ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 $cs = @'
 using System;
@@ -120,6 +121,222 @@ Add-Type -TypeDefinition $cs -ReferencedAssemblies System.Drawing
   } finally {
     try { unlinkSync(inPath) } catch {}
     try { unlinkSync(outPath) } catch {}
+  }
+}
+
+// Synthesize 1:1 UV-mapped 1024x1024 cloth PBR maps (tangent-space normal + metallicRoughness)
+// from each 4K dress JPEG in a single PowerShell/.NET invocation. No KHR_texture_transform is used,
+// keeping PICO OS 6.3.3 free of stripe artifacts while giving embroidery, lace, satin & gold trim relief.
+function buildClothPbrMaps(entries) {
+  const tag = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  const files = entries.map((e, i) => ({
+    name: e.name,
+    isLower: e.name === "Material_lower_body" ? "1" : "0",
+    inPath: join(tmpdir(), `vrm-cloth-in-${i}-${tag}.jpg`),
+    nrmPath: join(tmpdir(), `vrm-cloth-nrm-${i}-${tag}.png`),
+    mrPath: join(tmpdir(), `vrm-cloth-mr-${i}-${tag}.png`),
+  }))
+  for (let i = 0; i < entries.length; i++) writeFileSync(files[i].inPath, entries[i].jpgBuf)
+  const manifest = files.map(f => `${f.inPath}|${f.nrmPath}|${f.mrPath}|${f.isLower}`).join(";")
+  const psScript = `
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
+$cs = @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+public static class VrmClothPbr {
+    private static float Clamp01(float x) { return x < 0f ? 0f : (x > 1f ? 1f : x); }
+    private static byte ClampByte(float x) { return x < 0f ? (byte)0 : (x > 255f ? (byte)255 : (byte)Math.Round(x)); }
+
+    public static void Build(string inPath, string nrmOut, string mrOut, bool isLower) {
+        const int S = 1024;
+        byte[] srcPix;
+        int stride;
+        using (Bitmap orig = new Bitmap(inPath))
+        using (Bitmap bmp = new Bitmap(S, S, PixelFormat.Format24bppRgb)) {
+            using (Graphics g = Graphics.FromImage(bmp)) {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(orig, 0, 0, S, S);
+            }
+            BitmapData bd = bmp.LockBits(new Rectangle(0, 0, S, S), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            stride = bd.Stride;
+            srcPix = new byte[Math.Abs(stride) * S];
+            Marshal.Copy(bd.Scan0, srcPix, 0, srcPix.Length);
+            bmp.UnlockBits(bd);
+        }
+
+        float[] luma = new float[S * S];
+        float[] metal = new float[S * S];
+        float[] rough = new float[S * S];
+        float[] clothMask = new float[S * S];
+
+        for (int y = 0; y < S; y++) {
+            int row = y * stride;
+            int idxRow = y * S;
+            for (int x = 0; x < S; x++) {
+                int off = row + x * 3;
+                float b = srcPix[off], g = srcPix[off + 1], r = srcPix[off + 2];
+                float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+                float mx = Math.Max(r, Math.Max(g, b));
+                float mn = Math.Min(r, Math.Min(g, b));
+                float sat = mx > 1f ? (mx - mn) / mx : 0f;
+                int p = idxRow + x;
+                luma[p] = lum;
+
+                // Classify material zones smoothly: gold embroidery/buttons, cyan gem, navy velvet-satin, white cotton/lace, leather shoes.
+                float goldMask = Clamp01((r - 120f) / 40f) * Clamp01((g - 85f) / 40f) * Clamp01(((r - b) - 28f) / 28f) * Clamp01(((g - b) - 14f) / 24f);
+                float cyanGem = (!isLower) ? (Clamp01((g - 150f) / 40f) * Clamp01((b - 185f) / 40f) * Clamp01(((b - r) - 70f) / 50f)) : 0f;
+                float metMask = Math.Max(goldMask, cyanGem * 0.85f);
+                float navyMask = Clamp01(((b - r) - 10f) / 22f) * Clamp01((0.50f - lum) / 0.20f) * (1f - metMask);
+                float whiteMask = Clamp01((lum - 0.62f) / 0.18f) * Clamp01((0.28f - sat) / 0.14f) * (1f - metMask);
+                float shoeMask = isLower ? (Clamp01((0.26f - lum) / 0.14f) * (1f - metMask)) : 0f;
+
+                float m = 0.0f;
+                float ro = 0.68f;
+                // Blend navy satin-velvet
+                m = m * (1f - navyMask) + 0.07f * navyMask;
+                ro = ro * (1f - navyMask) + 0.56f * navyMask;
+                // Blend white plush cotton / scalloped lace
+                m = m * (1f - whiteMask) + 0.0f * whiteMask;
+                ro = ro * (1f - whiteMask) + 0.83f * whiteMask;
+                // Blend dark glossy shoes/straps on lower_body
+                if (shoeMask > 0f) {
+                    m = m * (1f - shoeMask) + 0.06f * shoeMask;
+                    ro = ro * (1f - shoeMask) + 0.40f * shoeMask;
+                }
+                // Blend metallic gold trim / brass buttons / cyan neck gem
+                m = m * (1f - metMask) + 0.80f * metMask;
+                ro = ro * (1f - metMask) + 0.26f * metMask;
+
+                // Ultra-fine 2x2 plain linen/satin weave on cloth zones (suppressed on metal & shoes).
+                float weave2 = (((x + y) & 1) == 0) ? 1f : -1f;
+                float weaveStrength = Clamp01((navyMask * 1.0f + whiteMask * 0.65f + (1f - navyMask - whiteMask) * 0.40f) * (1f - metMask) * (1f - shoeMask));
+                clothMask[p] = weaveStrength;
+                ro = Clamp01(ro + weaveStrength * (weave2 * 0.009f));
+                metal[p] = Clamp01(m);
+                rough[p] = ro;
+            }
+        }
+
+        // Build height field: high-pass artwork relief (embroidery, lace edges, seams, buttons) + diagonal twill micro-weave.
+        float[] avg = new float[S * S];
+        float[] tmp = new float[S * S];
+        const int R = 3;
+        for (int y = 0; y < S; y++) {
+            int row = y * S;
+            for (int x = 0; x < S; x++) {
+                float sum = 0f;
+                for (int k = -R; k <= R; k++) {
+                    int xx = x + k;
+                    if (xx < 0) xx = 0; else if (xx >= S) xx = S - 1;
+                    sum += luma[row + xx];
+                }
+                tmp[row + x] = sum / (2 * R + 1);
+            }
+        }
+        for (int y = 0; y < S; y++) {
+            int row = y * S;
+            for (int x = 0; x < S; x++) {
+                float sum = 0f;
+                for (int k = -R; k <= R; k++) {
+                    int yy = y + k;
+                    if (yy < 0) yy = 0; else if (yy >= S) yy = S - 1;
+                    sum += tmp[yy * S + x];
+                }
+                avg[row + x] = sum / (2 * R + 1);
+            }
+        }
+
+        float[] hgt = new float[S * S];
+        for (int y = 0; y < S; y++) {
+            int row = y * S;
+            for (int x = 0; x < S; x++) {
+                int p = row + x;
+                float hp = (luma[p] - avg[p]) * 1.15f;
+                float metBoost = 1f + metal[p] * 0.65f;
+                float weave2 = (((x + y) & 1) == 0) ? 1f : -1f;
+                float weave = weave2 * 0.011f * clothMask[p];
+                hgt[p] = hp * metBoost + weave;
+            }
+        }
+
+        using (Bitmap nrmBmp = new Bitmap(S, S, PixelFormat.Format24bppRgb))
+        using (Bitmap mrBmp = new Bitmap(S, S, PixelFormat.Format24bppRgb)) {
+            BitmapData nbd = nrmBmp.LockBits(new Rectangle(0, 0, S, S), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+            BitmapData mbd = mrBmp.LockBits(new Rectangle(0, 0, S, S), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+            int ns = nbd.Stride, ms = mbd.Stride;
+            byte[] npix = new byte[Math.Abs(ns) * S];
+            byte[] mpix = new byte[Math.Abs(ms) * S];
+            const float STRENGTH = 2.6f;
+
+            for (int y = 0; y < S; y++) {
+                int ym = y > 0 ? y - 1 : 0;
+                int yp = y < S - 1 ? y + 1 : S - 1;
+                int nRow = y * ns, mRow = y * ms;
+                for (int x = 0; x < S; x++) {
+                    int xm = x > 0 ? x - 1 : 0;
+                    int xp = x < S - 1 ? x + 1 : S - 1;
+                    // Sobel gradient on height field
+                    float tl = hgt[ym * S + xm], tc = hgt[ym * S + x], tr = hgt[ym * S + xp];
+                    float ml = hgt[y * S + xm],                        mr = hgt[y * S + xp];
+                    float bl = hgt[yp * S + xm], bc = hgt[yp * S + x], br = hgt[yp * S + xp];
+                    float gx = ((tr + 2f * mr + br) - (tl + 2f * ml + bl)) * 0.25f;
+                    float gy = ((bl + 2f * bc + br) - (tl + 2f * tc + tr)) * 0.25f;
+                    float nx = -gx * STRENGTH;
+                    float ny =  gy * STRENGTH;
+                    float nz = 1.0f;
+                    float inv = 1f / (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                    int no = nRow + x * 3;
+                    npix[no]     = ClampByte((nz * inv * 0.5f + 0.5f) * 255f); // B = Z
+                    npix[no + 1] = ClampByte((ny * inv * 0.5f + 0.5f) * 255f); // G = Y
+                    npix[no + 2] = ClampByte((nx * inv * 0.5f + 0.5f) * 255f); // R = X
+
+                    int p = y * S + x;
+                    int mo = mRow + x * 3;
+                    mpix[mo]     = ClampByte(metal[p] * 255f); // B = Metallic
+                    mpix[mo + 1] = ClampByte(rough[p] * 255f); // G = Roughness
+                    mpix[mo + 2] = 255;                        // R = AO=1
+                }
+            }
+            Marshal.Copy(npix, 0, nbd.Scan0, npix.Length);
+            Marshal.Copy(mpix, 0, mbd.Scan0, mpix.Length);
+            nrmBmp.UnlockBits(nbd);
+            mrBmp.UnlockBits(mbd);
+            nrmBmp.Save(nrmOut, ImageFormat.Png);
+            mrBmp.Save(mrOut, ImageFormat.Png);
+        }
+    }
+}
+'@
+Add-Type -TypeDefinition $cs -ReferencedAssemblies System.Drawing
+foreach ($line in ($env:VRM_CLOTH_JOBS -split ";")) {
+    $parts = $line.Trim().Split('|')
+    if ($parts.Length -eq 4) {
+        [VrmClothPbr]::Build($parts[0], $parts[1], $parts[2], $parts[3] -eq "1")
+    }
+}
+`
+  try {
+    execFileSync("powershell", ["-NoProfile", "-Command", psScript], {
+      env: { ...process.env, VRM_CLOTH_JOBS: manifest },
+      stdio: ["ignore", "ignore", "pipe"],
+    })
+    const out = new Map()
+    for (const f of files) {
+      out.set(f.name, { normalPng: readFileSync(f.nrmPath), mrPng: readFileSync(f.mrPath) })
+    }
+    return out
+  } finally {
+    for (const f of files) {
+      for (const p of [f.inPath, f.nrmPath, f.mrPath]) {
+        try { unlinkSync(p) } catch {}
+      }
+    }
   }
 }
 
@@ -411,6 +628,7 @@ export function prepareVrmWhale({
     if (!doc.extensionsUsed.length) delete doc.extensionsUsed
   }
   for (const n of doc.nodes) stripExt(n)
+  const CLOTH_MATS = new Set(["Material_upper_body", "Material_lower_body", "Material_accessories"])
   for (const m of doc.materials || []) {
     stripExt(m)
     m.doubleSided = true
@@ -419,14 +637,19 @@ export function prepareVrmWhale({
     pbr.roughnessFactor = 1
     const base = pbr.baseColorFactor ? [...pbr.baseColorFactor] : [1, 1, 1, 1]
     if (!desktop) {
+      // Give cloth materials stronger PBR lighting (76/24) so normal-mapped embroidery,
+      // twill weave & metallic gold trim read richly without crushing navy folds to black.
+      const isCloth = CLOTH_MATS.has(m.name)
+      const litW = isCloth ? 0.76 : 0.42
+      const emW = isCloth ? 0.24 : 0.58
       if (pbr.baseColorTexture) {
         const texIdx = pbr.baseColorTexture.index
-        pbr.baseColorFactor = [base[0] * 0.42, base[1] * 0.42, base[2] * 0.42, base[3] ?? 1]
+        pbr.baseColorFactor = [base[0] * litW, base[1] * litW, base[2] * litW, base[3] ?? 1]
         m.emissiveTexture = { index: texIdx }
-        m.emissiveFactor = [base[0] * 0.58, base[1] * 0.58, base[2] * 0.58]
+        m.emissiveFactor = [base[0] * emW, base[1] * emW, base[2] * emW]
       } else {
-        pbr.baseColorFactor = [base[0] * 0.42, base[1] * 0.42, base[2] * 0.42, base[3] ?? 1]
-        m.emissiveFactor = [base[0] * 0.58, base[1] * 0.58, base[2] * 0.58]
+        pbr.baseColorFactor = [base[0] * litW, base[1] * litW, base[2] * litW, base[3] ?? 1]
+        m.emissiveFactor = [base[0] * emW, base[1] * emW, base[2] * emW]
       }
     } else {
       pbr.baseColorFactor = base
@@ -495,7 +718,7 @@ export function prepareVrmWhale({
     }
     return doc.accessors.push(acc) - 1
   }
-  function appendBytes(bytes, mimeType) {
+  function appendBytes(bytes, mimeType, name = "WhaleStockingsBriefs") {
     const padLen = (-bytes.length) & 3
     const bvIdx = doc.bufferViews.push({
       buffer: 0,
@@ -508,7 +731,37 @@ export function prepareVrmWhale({
       chunks.push(Buffer.alloc(padLen))
       offset += padLen
     }
-    return doc.images.push({ bufferView: bvIdx, mimeType, name: "WhaleStockingsBriefs" }) - 1
+    return doc.images.push({ bufferView: bvIdx, mimeType, name }) - 1
+  }
+
+  // Synthesize 1:1 UV cloth PBR normal + metallicRoughness maps (no KHR_texture_transform).
+  {
+    const jobs = []
+    for (const matName of ["Material_upper_body", "Material_lower_body", "Material_accessories"]) {
+      const m = (doc.materials || []).find(x => x.name === matName)
+      const texIdx = m?.pbrMetallicRoughness?.baseColorTexture?.index
+      const img = texIdx !== undefined ? doc.images[doc.textures[texIdx].source] : null
+      if (!img) continue
+      const bv = doc.bufferViews[img.bufferView]
+      const jpgBuf = origBin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)
+      jobs.push({ name: matName, mat: m, jpgBuf })
+    }
+    if (jobs.length) {
+      const pbrMaps = buildClothPbrMaps(jobs)
+      for (const job of jobs) {
+        const maps = pbrMaps.get(job.name)
+        if (!maps) continue
+        const nrmImg = appendBytes(maps.normalPng, "image/png", `${job.name}_normal`)
+        const mrImg = appendBytes(maps.mrPng, "image/png", `${job.name}_mr`)
+        const nrmTex = doc.textures.push({ sampler: 0, source: nrmImg }) - 1
+        const mrTex = doc.textures.push({ sampler: 0, source: mrImg }) - 1
+        job.mat.normalTexture = { index: nrmTex, scale: 0.82 }
+        job.mat.pbrMetallicRoughness.metallicRoughnessTexture = { index: mrTex }
+        job.mat.pbrMetallicRoughness.metallicFactor = 1.0
+        job.mat.pbrMetallicRoughness.roughnessFactor = 1.0
+      }
+      console.log(`VRM cloth PBR maps attached: ${jobs.map(j => j.name).join(", ")}`)
+    }
   }
 
   // Recolor Material_hair texture to match classic Tripo periwinkle-indigo palette
@@ -641,13 +894,13 @@ export function prepareVrmWhale({
       pbrMetallicRoughness: {
         baseColorTexture: { index: texIdx },
         metallicFactor: 0,
-        roughnessFactor: 1,
-        baseColorFactor: desktop ? [1, 1, 1, 1] : [0.42, 0.42, 0.42, 1],
+        roughnessFactor: desktop ? 0.78 : 0.72,
+        baseColorFactor: desktop ? [1, 1, 1, 1] : [0.58, 0.58, 0.58, 1],
       },
     }
     if (!desktop) {
       mat.emissiveTexture = { index: texIdx }
-      mat.emissiveFactor = [0.58, 0.58, 0.58]
+      mat.emissiveFactor = [0.42, 0.42, 0.42]
     }
     const matIdx = doc.materials.push(mat) - 1
     doc.meshes[0].primitives.push({

@@ -106,7 +106,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let nextBlink=performance.now()+2800, blinkStart=-1
     const cloth=new HemSpring(),hemJoints=[]
     let grip=null,dragged=false
-    const hemActive=()=>(hemJoints.length===6||hemJoints.length===8)&&active!=null&&!["sitSeiza","jump","bow"].includes(active.getClip().name)
+    const hemActive=()=>hemJoints.length>0&&active!=null&&!["sitSeiza","jump","bow"].includes(active.getClip().name)
     function grab(e){
       dragged=false
       if(!hemActive()||!e.isPrimary||e.button!==0)return
@@ -246,11 +246,28 @@ export function Avatar({pet,modelFile,onPortrait}) {
           const source=o.material
           if(isVrm){
             if(source.map)source.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
-            o.material=new THREE.MeshLambertMaterial({
-              map:source.map||null,
-              color:source.color?source.color.clone():new THREE.Color(1,1,1),
-              side:THREE.DoubleSide,
-            })
+            if(source.normalMap||source.roughnessMap){
+              o.material=new THREE.MeshPhysicalMaterial({
+                map:source.map||null,
+                normalMap:source.normalMap||null,
+                normalScale:source.normalScale?source.normalScale.clone():new THREE.Vector2(0.82,0.82),
+                roughnessMap:source.roughnessMap||null,
+                metalnessMap:source.metalnessMap||null,
+                roughness:source.roughness??1,
+                metalness:source.metalness??1,
+                color:source.color?source.color.clone():new THREE.Color(1,1,1),
+                sheen:0.35,
+                sheenRoughness:0.65,
+                sheenColor:new THREE.Color(0xcbd6ff),
+                side:THREE.DoubleSide,
+              })
+            }else{
+              o.material=new THREE.MeshLambertMaterial({
+                map:source.map||null,
+                color:source.color?source.color.clone():new THREE.Color(1,1,1),
+                side:THREE.DoubleSide,
+              })
+            }
             if(o.morphTargetDictionary?.EA_blink!==undefined)headMeshes.push(o)
           }else{
             o.material=portraitMaterial(source,renderer,modelFile)
