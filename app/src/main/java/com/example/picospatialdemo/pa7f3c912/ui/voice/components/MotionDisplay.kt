@@ -11,6 +11,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.picospatialdemo.pa7f3c912.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,19 +24,41 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable
 internal fun rememberMotionDisplay(): StateFlow<Boolean> {
     val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val power = remember(context) { requireNotNull(context.getSystemService(PowerManager::class.java)) }
     val display = remember(power) { MutableStateFlow(power.isInteractive) }
-    DisposableEffect(context, display) {
+    DisposableEffect(context, lifecycle, display) {
+        fun syncInteractive() {
+            val interactive = power.isInteractive
+            if (display.value != interactive) {
+                display.value = interactive
+                if (BuildConfig.DEBUG) Log.i("NaiwaRig", "Display interactive=$interactive")
+            }
+        }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                display.value = power.isInteractive
-                if (BuildConfig.DEBUG) Log.i("NaiwaRig", "Display interactive=${display.value}")
+                syncInteractive()
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event in setOf(
+                    Lifecycle.Event.ON_START,
+                    Lifecycle.Event.ON_RESUME,
+                    Lifecycle.Event.ON_PAUSE,
+                    Lifecycle.Event.ON_STOP,
+                )
+            ) {
+                syncInteractive()
             }
         }
         val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
         context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        display.value = power.isInteractive
-        onDispose { context.unregisterReceiver(receiver) }
+        lifecycle.addObserver(observer)
+        syncInteractive()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            context.unregisterReceiver(receiver)
+        }
     }
     return display
 }

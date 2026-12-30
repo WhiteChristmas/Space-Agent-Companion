@@ -78,7 +78,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
 
 internal fun availableGestures(clips: Set<String>): Set<String> =
@@ -443,6 +446,7 @@ private fun MascotModelViewport(
     val act = petAct(state.mood, state.liveSubtitle, clip)
     val activeAction = state.preview?.move?.name ?: state.action
     val display = rememberMotionDisplay()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var pose by remember(avatar) { mutableStateOf(Pose()) }
     var pointerGaze by remember(avatar) { mutableStateOf(GazeTarget()) }
     var userGazeTarget by remember(avatar) { mutableStateOf(GazeTarget()) }
@@ -702,6 +706,12 @@ private fun MascotModelViewport(
                     val probe = Entity()
                     val holder = Entity()
                     try {
+                        val needsForegroundWait = !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                        if (needsForegroundWait) {
+                            lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                            delay(200)
+                            if (!alive) return@SpatialView
+                        }
                         withContext(Dispatchers.IO) {
                             model = Entity.load("asset://$avatar")
                         }
@@ -728,22 +738,33 @@ private fun MascotModelViewport(
                         val center = bounds.center
                         applyFitTransform(loadedModel, size, center, boxWidthMeters, boxDepthMeters)
 
-                        val skinnedMeshes = loadedModel.findSkinnedMeshEntity()
-                        val animTarget = loadedModel.findSkeletonRootEntity().singleOrNull()
-                            ?: skinnedMeshes.firstOrNull()
-                        val skinnedMesh = skinnedMeshes.firstOrNull()
+                        var skinnedMeshes: Array<Entity> = emptyArray()
+                        var animTarget: Entity? = null
                         val skeletonPoses = mutableListOf<Pair<Entity, SkeletonPoseComponent>>()
                         var headJoint: String? = null
-                        for (mesh in skinnedMeshes) {
-                            val candidate = SkeletonPoseComponent()
-                            mesh.components.set(candidate)
-                            if (candidate.getJointCount() > 0) {
-                                skeletonPoses.add(mesh to candidate)
-                                if (headJoint == null) headJoint = findHeadJointName(candidate.getJointNames())
-                            } else {
-                                mesh.components.remove(SkeletonPoseComponent::class.java)
+                        val maxAttempts = if (isRig || isPortrait) 10 else 1
+                        for (attempt in 1..maxAttempts) {
+                            if (!alive) return@SpatialView
+                            skinnedMeshes = loadedModel.findSkinnedMeshEntity()
+                            skeletonPoses.clear()
+                            headJoint = null
+                            for (mesh in skinnedMeshes) {
+                                val candidate = SkeletonPoseComponent()
+                                mesh.components.set(candidate)
+                                if (candidate.getJointCount() > 0) {
+                                    skeletonPoses.add(mesh to candidate)
+                                    if (headJoint == null) headJoint = findHeadJointName(candidate.getJointNames())
+                                } else {
+                                    mesh.components.remove(SkeletonPoseComponent::class.java)
+                                }
                             }
+                            animTarget = loadedModel.findSkeletonRootEntity().singleOrNull()
+                                ?: skinnedMeshes.firstOrNull()
+                            if ((skeletonPoses.isNotEmpty() && animTarget != null) || attempt == maxAttempts) break
+                            android.util.Log.w("PortraitPreview", "Skeleton binding pending on attempt $attempt/$maxAttempts (skinned=${skinnedMeshes.size}, bound=${skeletonPoses.size}, animRoot=${animTarget != null}), retrying...")
+                            delay(100)
                         }
+                        val skinnedMesh = skinnedMeshes.firstOrNull()
                         val initHeadQ = headJoint?.let { j ->
                             skeletonPoses.firstNotNullOfOrNull { (_, p) -> p.getJointTransform(j)?.quaternion }
                         }
