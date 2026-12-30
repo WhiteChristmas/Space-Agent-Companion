@@ -767,13 +767,18 @@ export function prepareVrmWhale({
     const setP = (node, dx, dy, dz) => { if (node >= 0) pos.set(node, [dx, dy, dz]) }
     const setM = (name, val) => { const k = targetIdx[name]; if (k !== undefined) morph[k] = clamp01(val) }
 
-    // Default relaxed standing arms & soft finger curl
-    addR(B.shL, 0, 0, -4)
-    addR(B.shR, 0, 0, 4)
-    addR(B.uArmL, 0, 0, -64)
-    addR(B.uArmR, 0, 0, 64)
-    addR(B.lArmL, -8, 12, -6)
-    addR(B.lArmR, -8, -12, 6)
+    // Gently widen T-pose shoulder span (+1.8 cm/side split across clavicle & upper arm)
+    // and relax arms in a natural A-pose so puff sleeves & hands frame the apron cleanly.
+    setP(B.shL, 0.008, 0, 0)
+    setP(B.shR, -0.008, 0, 0)
+    setP(B.uArmL, 0.010, 0, 0)
+    setP(B.uArmR, -0.010, 0, 0)
+    addR(B.shL, 0, 0, -2)
+    addR(B.shR, 0, 0, 2)
+    addR(B.uArmL, 0, 0, -54)
+    addR(B.uArmR, 0, 0, 54)
+    addR(B.lArmL, -10, 12, -8)
+    addR(B.lArmR, -10, -12, 8)
     for (const f of fingerCurlBones.L) addR(f, 0, 0, -14)
     for (const f of fingerCurlBones.R) addR(f, 0, 0, 14)
 
@@ -838,6 +843,9 @@ export function prepareVrmWhale({
         if (k >= 0 && k !== B.eyeL && k !== B.eyeR) allRotNodes.add(k)
       }
       if (B.hips >= 0) allPosNodes.add(B.hips)
+      for (const node of [B.shL, B.shR, B.uArmL, B.uArmR]) {
+        if (node >= 0) allPosNodes.add(node)
+      }
       for (const b of skirtAll) allRotNodes.add(b)
       for (const b of tailBones) allRotNodes.add(b)
       for (const b of ribbonBones) allRotNodes.add(b)
@@ -954,8 +962,8 @@ export function prepareVrmWhale({
     const wag = Math.sin(u * TAU * 3) * env
     p.addR(B.spine, 0, -4 * env, 2 * env)
     p.addR(B.head, -2 * env, -5 * env, -5 * env)
-    // Raise right arm up & wave side-to-side (basePose had +64 Z -> subtract 140 to reach ~-76 above shoulder)
-    p.addR(B.uArmR, -18 * env, 0, -132 * env)
+    // Raise right arm up & wave side-to-side (basePose has +54 Z -> subtract 122 to reach ~-68 above shoulder)
+    p.addR(B.uArmR, -18 * env, 0, -122 * env)
     p.addR(B.lArmR, -16 * env, -12 * env, -34 * env + 22 * wag)
     p.addR(B.handR, 0, 0, 18 * wag)
     for (const f of fingerCurlBones.R) p.addR(f, 0, 0, -12 * env) // open hand for waving
@@ -967,7 +975,7 @@ export function prepareVrmWhale({
     const env = Math.sin(u * Math.PI), wag = Math.sin(u * TAU * 2) * env
     p.addR(B.spine, 0, 4 * env, -2 * env)
     p.addR(B.head, -2 * env, 5 * env, 5 * env)
-    p.addR(B.uArmL, -18 * env, 0, 132 * env)
+    p.addR(B.uArmL, -18 * env, 0, 122 * env)
     p.addR(B.lArmL, -16 * env, 12 * env, 34 * env - 22 * wag)
     for (const f of fingerCurlBones.L) p.addR(f, 0, 0, 12 * env)
     p.setM("EA_happy_mouth", 0.5 * env)
@@ -1003,8 +1011,8 @@ export function prepareVrmWhale({
     const hop = Math.abs(Math.sin(u * TAU))
     const env = Math.sin(u * Math.PI)
     p.setP(B.hips, 0, 0.065 * hop, 0)
-    p.addR(B.uArmL, -15 * env, 0, 138 * env)
-    p.addR(B.uArmR, -15 * env, 0, -138 * env)
+    p.addR(B.uArmL, -15 * env, 0, 128 * env)
+    p.addR(B.uArmR, -15 * env, 0, -128 * env)
     p.addR(B.lArmL, -18 * env, 0, 16 * env)
     p.addR(B.lArmR, -18 * env, 0, -16 * env)
     p.addR(B.head, -6 * env, 0, 0)
@@ -1102,8 +1110,8 @@ export function prepareVrmWhale({
     const env = Math.sin(u * Math.PI)
     p.addR(B.spine, -8 * env, 0, 0)
     p.addR(B.chest, -6 * env, 0, 0)
-    p.addR(B.uArmL, -16 * env, 0, 152 * env)
-    p.addR(B.uArmR, -16 * env, 0, -152 * env)
+    p.addR(B.uArmL, -16 * env, 0, 142 * env)
+    p.addR(B.uArmR, -16 * env, 0, -142 * env)
     p.addR(B.lArmL, -6 * env, 0, 0)
     p.addR(B.lArmR, -6 * env, 0, 0)
     p.addR(B.head, -8 * env, 0, 0)
@@ -1134,7 +1142,7 @@ export function prepareVrmWhale({
   addClip("puzzle", 2.6, 33, (p, u) => {
     const env = Math.sin(u * Math.PI), s = Math.sin(u * TAU * 2) * env
     p.addR(B.head, 3 * env, -6 * env, -12 * env)
-    p.addR(B.uArmR, -32 * env, 0, -116 * env)
+    p.addR(B.uArmR, -32 * env, 0, -106 * env)
     p.addR(B.lArmR, -28 * env, -18 * env, -44 * env + 14 * s)
     p.setM("EA_brow_sad", 0.45 * env)
     p.setM("EA_sad_mouth", 0.3 * env)
@@ -1171,8 +1179,8 @@ export function prepareVrmWhale({
     p.addR(B.lLegL, 28 * env, 0, 0)
     p.addR(B.uLegR, -14 * env, 0, 0)
     p.addR(B.lLegR, 28 * env, 0, 0)
-    p.addR(B.uArmL, -16 * env, 0, 62 * env)
-    p.addR(B.uArmR, -16 * env, 0, -62 * env)
+    p.addR(B.uArmL, -16 * env, 0, 52 * env)
+    p.addR(B.uArmR, -16 * env, 0, -52 * env)
     p.setM("EA_happy_mouth", 0.65 * env)
     addSecondaryMotion(p, u, 1.5)
   })
@@ -1250,8 +1258,8 @@ export function prepareVrmWhale({
     // Graceful upright posture & hands resting softly on lap
     p.addR(B.spine, 5 * kneel, 0, 0)
     p.addR(B.head, 2 * kneel, 0, 0)
-    p.addR(B.uArmL, -28 * kneel, 0, 10 * kneel)
-    p.addR(B.uArmR, -28 * kneel, 0, -10 * kneel)
+    p.addR(B.uArmL, -28 * kneel, 0, 2 * kneel)
+    p.addR(B.uArmR, -28 * kneel, 0, -2 * kneel)
     p.addR(B.lArmL, -54 * kneel, 22 * kneel, 0)
     p.addR(B.lArmR, -54 * kneel, -22 * kneel, 0)
 
