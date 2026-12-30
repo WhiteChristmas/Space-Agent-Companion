@@ -434,6 +434,7 @@ private fun countPortraitHemJoints(
 private class LoadedEntityRig(
     val containerEntity: Entity,
     val viewerProbe: Entity,
+    val hemTarget: Entity?,
     val holderEntity: Entity,
     val modelEntity: Entity,
     val boundsSize: Vector3,
@@ -452,6 +453,7 @@ private class LoadedEntityRig(
     fun withBinding(b: SkeletonBinding): LoadedEntityRig = LoadedEntityRig(
         containerEntity = containerEntity,
         viewerProbe = viewerProbe,
+        hemTarget = hemTarget,
         holderEntity = holderEntity,
         modelEntity = modelEntity,
         boundsSize = boundsSize,
@@ -659,6 +661,7 @@ private fun MascotModelViewport(
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
             val cloth = HemMotion()
+            var hemMoving = false
             val released = HemPull()
             val scene = activeRig.skinnedMesh?.scene ?: activeRig.containerEntity.scene ?: return@MotionEffect
             val follower = UserHeadFollower()
@@ -717,6 +720,12 @@ private fun MascotModelViewport(
                         released
                     } else cloth.step(event.deltaTime, targetPull)
                     for (hemJoint in hemJoints) hemJoint.updateAll(hemPoses, pull)
+                    if (BuildConfig.DEBUG) {
+                        val moving = pull.lift > .015f || abs(pull.side) > .015f
+                        if (moving && !hemMoving) android.util.Log.i("PortraitPreview",
+                            "Hem applied: clip=${currentPlayingClip.value}, meshes=${hemPoses.size}")
+                        hemMoving = moving
+                    }
                 }
                 val joint = activeRig.headJoint
                 if (skelPoses.isNotEmpty() && joint != null &&
@@ -833,6 +842,10 @@ private fun MascotModelViewport(
 
             SpatialView(
                 modifier = interaction.placement
+                    .hemDragTarget(activeRig?.hemTarget, mayStand || hemEnabled, dims.boxDp) { pull ->
+                        gripping = pull != null
+                        hemPull.value = pull ?: HemPull()
+                    }
                     .rotate3D(pose.roll, RotationAxis3D(0f, 0f, 1f))
                     .rotate3D(pose.pitch, RotationAxis3D(1f, 0f, 0f))
                     .rotate3D(pose.yaw, RotationAxis3D(0f, 1f, 0f))
@@ -922,6 +935,8 @@ private fun MascotModelViewport(
                         loadedRig = LoadedEntityRig(
                             containerEntity = container,
                             viewerProbe = probe,
+                            hemTarget = if (avatar == "whale-portrait.glb" && "sitSeiza" in binding.clips)
+                                attachHemTarget(loadedModel, size, center) else null,
                             holderEntity = holder,
                             modelEntity = loadedModel,
                             boundsSize = size,

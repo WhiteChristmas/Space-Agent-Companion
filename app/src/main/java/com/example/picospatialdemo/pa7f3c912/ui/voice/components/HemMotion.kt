@@ -11,7 +11,7 @@ internal fun canPullHem(clip: String?, vrm: Boolean): Boolean =
 
 /** Coordinates relative to the centre of the standing model, positive Y down. */
 internal fun hitsHem(x: Float, y: Float): Boolean =
-    y in 0.06f..0.45f && abs(x) <= 0.17f + (y - 0.06f) * 0.38f
+    y in 0.06f..0.45f && abs(x) <= hemHalfWidth(y)
 
 internal data class HemPull(val lift: Float = 0f, val side: Float = 0f) {
     fun move(dx: Float, dy: Float, liftSpanDp: Float = 100f, sideSpanDp: Float = 80f): HemPull {
@@ -57,3 +57,15 @@ internal class HemMotion {
         return HemPull(lift, side)
     }
 }
+
+// Normalized model-local bands, with positive Y down as in hitsHem.
+internal data class HemBand(val top: Float, val bottom: Float) {
+    val halfWidth get() = hemHalfWidth((top + bottom) / 2f)
+}
+
+internal val hemBands = listOf(HemBand(.06f, .19f), HemBand(.19f, .32f), HemBand(.32f, .45f))
+private fun hemHalfWidth(y: Float) = .17f + (y - .06f) * .38f
+
+internal fun HemPull.dragPixels(dx: Float, dy: Float, density: Float, extentDp: Float) =
+    move(dx / density, dy / density, (extentDp * .243f).coerceIn(100f, 220f),
+        (extentDp * .194f).coerceIn(80f, 180f))

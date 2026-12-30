@@ -41,6 +41,30 @@ class StagePresenceTest {
         }
     }
 
+    @Test fun hemCollidersMatchThePlaneAndExcludeTheTorso() {
+        assertEquals(.06f, hemBands.first().top)
+        assertEquals(.45f, hemBands.last().bottom)
+        for ((a,b) in hemBands.zipWithNext()) {
+            assertEquals(a.bottom, b.top)
+            assertTrue(a.halfWidth < b.halfWidth)
+        }
+        for (band in hemBands) {
+            val y = (band.top + band.bottom) / 2f
+            assertTrue(hitsHem(band.halfWidth, y))
+            assertFalse(hitsHem(band.halfWidth + .01f, y))
+        }
+    }
+
+    @Test fun bothHemInputPathsLiftUpAndRespectPixelDensity() {
+        for (extent in listOf(375f, 500f, 1187.5f, 2000f)) {
+            val base = HemPull().dragPixels(20f, -45f, 1f, extent)
+            assertTrue(base.lift > 0f && base.side > 0f)
+            assertEquals(base, HemPull().dragPixels(40f, -90f, 2f, extent))
+            assertEquals(HemPull(), base.dragPixels(-20f, 45f, 1f, extent))
+            assertEquals(1f, base.dragPixels(0f, -500f, 1f, extent).lift)
+        }
+    }
+
     @Test fun hemGripIsSeparateFromTorsoAndClampsToTheModel() {
         assertTrue(hitsHem(.14f, .3f))
         assertTrue(hitsHem(0f, .12f))

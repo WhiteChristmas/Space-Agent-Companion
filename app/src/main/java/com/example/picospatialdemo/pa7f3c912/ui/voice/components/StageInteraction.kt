@@ -289,9 +289,7 @@ internal fun Modifier.stageInteraction(
                     if (pulling) {
                         if (allowHem) {
                             grip(true)
-                            val liftSpan = (currentHemExtentDp * 0.243f).coerceIn(100f, 220f)
-                            val sideSpan = (currentHemExtentDp * 0.194f).coerceIn(80f, 180f)
-                            pull = pull.move(delta.x / density, delta.y / density, liftSpan, sideSpan)
+                            pull = pull.dragPixels(delta.x, delta.y, density, currentHemExtentDp)
                             hem(pull)
                         }
                     } else {
