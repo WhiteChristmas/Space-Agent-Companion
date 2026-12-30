@@ -20,6 +20,11 @@
   - **修复头显端掀裙失效**：实机 `ViewRootImpl` 日志确认等身模式下 3 次向上捏合拖拽均落在底栏/后平面（`SpatialView` 内容前移 `+depthDp/2`，而 2D 触摸层仍在 `z=0` 产生约 80 cm 视线视差）。现将交互接收层拆为独立透明前景 `Box`，前移至 `offset(z = dims.depthDp * 0.56f)` 贴合裙摆前平面，并适度放宽 `hitsHem` 纵向与横向范围（兼容既有单测）。
   - **修复桌面端掀裙失效**：`desktop/Avatar.jsx` 的 `hemActive()` 原仍限制 `hemJoints.length === 6 || 8`，现改为 `hemJoints.length > 0` 恢复 VRM 10 骨鼠标掀裙。
   - **验证**：双端重建 GLB（各 `42.28 MB`、`92,344` 面、`66` 网格、`37` 动画、`23` 形态键）；`check_portraits.mjs`（新增服装 PBR 贴图与禁 `KHR_texture_transform` 断言）、2×3 近景布料 QA `vrm_cloth_qa.png`、`node --test desktop/cli.test.mjs`（`17/17`）、`desktop/build.ps1` 与 Android `testDebugUnitTest assembleDebug` 全部通过；已 `--replace` 覆盖安装至 `PB3110MGL9260015B`（`versionCode=36`、`lastUpdateTime=2026-12-30 14:04:20`），待佩戴头显复核实机布料质感与掀裙手感。
+- **重构 VRM `sitSeiza` 为标准日式大和抚子正座**（[prepare_vrm_whale.mjs](tools/prepare_vrm_whale.mjs)）：
+  - **贴地并膝正座**：双膝并拢（`uLeg=±0.5°`、`uPitch=-68°`），小腿水平贴地（`lPitch=156°`）、脚背平铺（`fPitch=52°`），真正坐落于脚跟之上，并保留全程防穿地解析 `hipDrop` 与 `0.042 m` 裙底安全余量。
+  - **裙摆向内收折坐于身下**：取消原先 360° 伞状平铺展开，改为前围裙顺大腿贴合下垂（`foldCUp=-28°`）、下段在膝前向内折入腿下（`foldCLo=+126°`），侧裙与后裙 `_02.._04` 沿地面向内收拢压在腿下，整体轮廓紧凑端庄且底部紧贴地面不穿地；鲸尾顺滑横扫于身侧。
+  - **大和抚子叠手于膝前（左上右下）**：上身端正微颔首配轻柔微笑（`EA_happy_mouth=0.22`），双肘自然收于腰侧、双手轻柔交叠平放于白色围裙正中，手指舒展微曲。
+  - **验证**：双端重建 GLB（各 `42.28 MB`、`92,344` 面、`66` 网格、`37` 动画、`23` 形态键）；`check_portraits.mjs`、12 视角带地面网格与叠手特写 `vrm_seiza_qa.png`、全视角 `vrm_whale_views.png`、`node --test desktop/cli.test.mjs`（`17/17`）、`desktop/build.ps1` 与 Android `testDebugUnitTest assembleDebug` 全部通过，已 `--replace` 覆盖安装并启动至 `PB3110MGL9260015B`（`versionCode=36`、`lastUpdateTime=2026-12-30 17:59:13`）。
 - **验证**：双端重建 `whale-portrait.glb` / `whale-desktop.glb`（各 `34.14 MB`、`92,344` 面、`66` 网格、`37` 动画、`23` 形态键、`11` 材质）；`check_portraits.mjs`、`node --test desktop/cli.test.mjs`（`17/17`）、`desktop/build.ps1`（`app.js 919.5kb`）、Android `testDebugUnitTest assembleDebug` 全部通过；12 视角离线渲染 [vrm_whale_views.png] 目视确认前裙与围裙干净上翻不遮脸、左右大腿肤色对称、过膝白袜罗纹袜口与纯白蕾丝内裤/蝴蝶结无破洞无穿模。已覆盖安装至 `PB3110MGL9260015B`（`versionCode=36`、`lastUpdateTime=2026-12-30 13:19:00`）；前一次同模型实测已确认 `Loaded whale-portrait.glb`、`Bound BlendShapes: 23 (1 meshes)`、`hudZ=873.00006`，因头显未佩戴时距离传感器自动息屏（`mWakefulness=Asleep`），佩戴唤醒后将由前台重绑逻辑完成 `hemJoints=10` 绑定并待人工复核实际观感与掀裙手感。
 
 ## 未发布 · 修复等身尺寸下字幕/底栏与侧边面板遮挡
