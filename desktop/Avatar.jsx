@@ -198,14 +198,17 @@ export function Avatar({pet,modelFile,onPortrait}) {
       for(const {bone,base} of hemJoints)bone.quaternion.copy(base)
       mixer.update(dt);last=t
       if(grip&&!hemActive())release()
-      if(hemJoints.length===6||hemJoints.length===8){
+      if(hemJoints.length>0){
         cloth.step(dt)
         const l=cloth.lift,s=cloth.side
-        for(const {bone,base,pitch,liftRoll,sideDir,sideRoll} of hemJoints){
+        for(const {bone,base,pitch,liftRoll,sideDir,sideRoll,worldRest,worldRestInv} of hemJoints){
           base.copy(bone.quaternion)
           const roll=sideDir===0?sideRoll*s:sideDir*(liftRoll*l+sideRoll*Math.max(0,sideDir*s))
-          bone.quaternion.multiply(turn.setFromEuler(angles.set(
-            -pitch*l*Math.PI/180,0,roll*Math.PI/180)))
+          turn.setFromEuler(angles.set(-pitch*l*Math.PI/180,0,roll*Math.PI/180))
+          if(isVrm&&worldRest&&worldRestInv){
+            turn.premultiply(worldRestInv).multiply(worldRest)
+          }
+          bone.quaternion.multiply(turn)
         }
       }
       const alpha=1-Math.exp(-dt/0.16)
@@ -261,15 +264,18 @@ export function Avatar({pet,modelFile,onPortrait}) {
       model.traverse(o=>{if(o.isBone&&o.name.toLowerCase()==="head")head=o})
       if(head)headBase.copy(head.quaternion)
       if(portrait&&modelFile==="whale.glb"){
+        model.updateMatrixWorld(true)
         const spec=isVrm?[
-          ["DS_skirt_7_01",68,0,0,10],
-          ["DS_skirt_7_02",28,0,0,6],
-          ["DS_skirt_6_01",52,22,-1,8],
-          ["DS_skirt_6_02",20,10,-1,5],
-          ["DS_skirt_8_01",52,22,1,8],
-          ["DS_skirt_8_02",20,10,1,5],
-          ["DS_skirt_5_01",18,32,-1,10],
-          ["DS_skirt_1_01",18,32,1,10],
+          ["DS_skirtFold_C_UpperR",68,0,0,14],
+          ["DS_skirtFold_C_LowerR",24,0,0,10],
+          ["DS_skirtFold_L_Upper",64,18,1,14],
+          ["DS_skirtFold_L_Lower",22,10,1,10],
+          ["DS_skirtFold_R_Upper",64,18,-1,14],
+          ["DS_skirtFold_R_Lower",22,10,-1,10],
+          ["DS_skirt_8_01",50,24,1,10],
+          ["DS_skirt_6_01",50,24,-1,10],
+          ["DS_skirt_1_01",22,30,1,12],
+          ["DS_skirt_5_01",22,30,-1,12],
         ]:[
           ["SkirtFront",58,0,0,8],
           ["HemFront",85,0,0,14],
@@ -280,7 +286,11 @@ export function Avatar({pet,modelFile,onPortrait}) {
         ]
         for(const [name,pitch,liftRoll,sideDir,sideRoll] of spec){
           const bone=model.getObjectByName(name)
-          if(bone?.isBone)hemJoints.push({bone,base:bone.quaternion.clone(),pitch,liftRoll,sideDir,sideRoll})
+          if(bone?.isBone){
+            const worldRest=isVrm?bone.getWorldQuaternion(new THREE.Quaternion()):null
+            const worldRestInv=worldRest?worldRest.clone().invert():null
+            hemJoints.push({bone,base:bone.quaternion.clone(),pitch,liftRoll,sideDir,sideRoll,worldRest,worldRestInv})
+          }
         }
         if(hemJoints.length!==spec.length)hemJoints.length=0
       }

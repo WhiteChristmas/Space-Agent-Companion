@@ -4,6 +4,120 @@
 // Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
+import { deflateSync } from "node:zlib"
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256)
+  for (let i = 0; i < 256; i++) {
+    let c = i
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1)
+    t[i] = c >>> 0
+  }
+  return t
+})()
+function crc32(buf) {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0)
+  const tag = Buffer.from(type, "ascii")
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([tag, data])), 0)
+  return Buffer.concat([len, tag, data, crc])
+}
+function buildLegBriefsPng() {
+  const W = 1024, H = 1024
+  const stride = W * 3 + 1
+  const raw = Buffer.alloc(H * stride)
+  const clamp = v => v < 0 ? 0 : v > 255 ? 255 : Math.round(v)
+  const mix = (a, b, t) => a + (b - a) * t
+  for (let py = 0; py < H; py++) {
+    const rowOff = py * stride
+    raw[rowOff] = 0
+    const y = 1.04 * (1 - py / (H - 1))
+    for (let px = 0; px < W; px++) {
+      const isFront = px < 512
+      const u = px / (W - 1)
+      const uHalf = isFront ? (u - 0.02) / 0.46 : (u - 0.52) / 0.46
+      const ax = Math.max(0, Math.min(1, uHalf)) * 0.165
+
+      let r = 237, g = 201, b = 198
+      const yBriefEdge = (isFront
+        ? 0.815 + 0.115 * smooth(0.012, 0.140, ax)
+        : 0.832 + 0.068 * smooth(0.018, 0.140, ax))
+        + 0.003 * Math.sin(ax * 520)
+
+      if (y <= 0.705) {
+        // Crisp white over-the-knee stockings (14 cm above knee y=0.566)
+        const rib = Math.sin(ax * 620) * 3.5
+        const sideShade = -10 * smooth(0.06, 0.15, ax)
+        const cuff = y >= 0.676
+        const cuffRib = cuff ? Math.sin((y - 0.676) * 900) * 4.5 : 0
+        const cuffEdge = cuff ? -10 * smooth(0.676, 0.680, y) * (1 - smooth(0.680, 0.686, y)) : 0
+        const topRim = y >= 0.701 ? -14 * smooth(0.701, 0.705, y) : 0
+        const ankleSoft = -5 * (1 - smooth(0.08, 0.22, y))
+        const d = rib + sideShade + cuffRib + cuffEdge + topRim + ankleSoft
+        r = 246 + d
+        g = 249 + d
+        b = 255 + d * 0.6
+      } else if (y < yBriefEdge) {
+        // Bare anime upper thighs ("绝对领域") matching UpperSkin_MatchedToFace [237,201,198]
+        const bandShadow = -12 * (1 - smooth(0.705, 0.724, y))
+        const innerShade = -7 * (1 - smooth(0.0, 0.055, ax))
+        const outerShade = -5 * smooth(0.11, 0.16, ax)
+        const briefShadow = -10 * smooth(yBriefEdge - 0.018, yBriefEdge, y)
+        const d = bandShadow + innerShade + outerShade + briefShadow
+        r = 237 + d
+        g = 201 + d * 0.96
+        b = 198 + d * 0.92
+      } else {
+        // Pure cotton-white briefs with scalloped leg trim, elastic waistband, and tiny front bow
+        const edgeDist = y - yBriefEdge
+        const trimShadow = -11 * (1 - smooth(0.0, 0.008, edgeDist))
+        const fold = Math.sin(ax * 120) * 2.5 + Math.cos(y * 95) * 1.5
+        const centerSeam = isFront && ax < 0.028 ? 3 * (1 - smooth(0.0, 0.028, ax)) : 0
+        const sideShade = -8 * smooth(0.08, 0.155, ax)
+        const waistBand = y >= 0.972 && y <= 0.996
+        const waistRib = waistBand ? Math.sin(ax * 700) * 3.5 - 6 * (1 - smooth(0.972, 0.976, y)) : 0
+        const d = trimShadow + fold + centerSeam + sideShade + waistRib
+        r = 250 + d
+        g = 251 + d
+        b = 255 + d * 0.7
+
+        // Delicate pale-blue/white center-front satin bow
+        if (isFront && ax < 0.026 && Math.abs(y - 0.962) < 0.015) {
+          const dy = Math.abs(y - 0.962)
+          const loopY = 0.004 + (ax / 0.024) * 0.009
+          const inKnot = ax < 0.0055 && dy < 0.0055
+          const inLoop = ax >= 0.004 && ax < 0.024 && dy < loopY && Math.abs(dy - loopY * 0.45) < 0.0048
+          const inTail = ax >= 0.003 && ax < 0.012 && y < 0.960 && y > 0.948 && Math.abs(ax - 0.003 - (0.960 - y) * 0.65) < 0.0032
+          if (inKnot || inLoop || inTail) {
+            const k = inKnot ? 0.85 : 0.75
+            r = mix(r, 204, k)
+            g = mix(g, 224, k)
+            b = mix(b, 250, k)
+          }
+        }
+      }
+
+      const pOff = rowOff + 1 + px * 3
+      raw[pOff] = clamp(r)
+      raw[pOff + 1] = clamp(g)
+      raw[pOff + 2] = clamp(b)
+    }
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(W, 0)
+  ihdr.writeUInt32BE(H, 4)
+  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(raw, { level: 6 })),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ])
+}
 
 const sha256 = data => createHash("sha256").update(data).digest("hex")
 const DEG = Math.PI / 180
@@ -138,11 +252,18 @@ export function prepareVrmWhale({
       boneIdx(`right${f}Proximal`), boneIdx(`right${f}Intermediate`), boneIdx(`right${f}Distal`),
     ]).filter(i => i >= 0),
   }
-  const skirtFront = ["DS_skirt_7_01", "DS_skirt_6_01", "DS_skirt_8_01"].map(byName).filter(i => i >= 0)
+  const skirtFoldFront = [
+    "DS_skirtFold_C_UpperR", "DS_skirtFold_L_Upper", "DS_skirtFold_R_Upper",
+  ].map(byName).filter(i => i >= 0)
+  const skirtFoldLower = [
+    "DS_skirtFold_C_LowerR", "DS_skirtFold_L_Lower", "DS_skirtFold_R_Lower",
+  ].map(byName).filter(i => i >= 0)
+  const skirtSideFront = ["DS_skirt_6_01", "DS_skirt_8_01"].map(byName).filter(i => i >= 0)
+  const skirtFront = ["DS_skirt_7_01", ...skirtSideFront, ...skirtFoldFront].map(v => typeof v === "string" ? byName(v) : v).filter(i => i >= 0)
   const skirtBack = ["DS_skirt_3_01", "DS_skirt_2_01", "DS_skirt_4_01"].map(byName).filter(i => i >= 0)
   const skirtLeft = [byName("DS_skirt_1_01")].filter(i => i >= 0)
   const skirtRight = [byName("DS_skirt_5_01")].filter(i => i >= 0)
-  const skirtAll = [...skirtFront, ...skirtLeft, ...skirtRight, ...skirtBack]
+  const skirtAll = [...skirtFront, ...skirtFoldLower, ...skirtLeft, ...skirtRight, ...skirtBack]
   const tailBones = [1, 2, 3, 4, 5].map(k => byName(`DS_whale_tail_0${k}`)).filter(i => i >= 0)
   const ahogeBones = [1, 2, 3, 4].map(k => byName(`DS_ahoge_0${k}`)).filter(i => i >= 0)
   const ribbonBones = [
@@ -192,7 +313,12 @@ export function prepareVrmWhale({
     vrm: true,
     format: "vrm-1.0",
     headFlippedY: true,
-    skirtFrontChains: ["DS_skirt_7_01", "DS_skirt_6_01", "DS_skirt_8_01"],
+    skirtFrontChains: [
+      "DS_skirtFold_C_UpperR", "DS_skirtFold_C_LowerR",
+      "DS_skirtFold_L_Upper", "DS_skirtFold_L_Lower",
+      "DS_skirtFold_R_Upper", "DS_skirtFold_R_Lower",
+      "DS_skirt_6_01", "DS_skirt_8_01",
+    ],
     skirtSideChains: ["DS_skirt_1_01", "DS_skirt_5_01"],
   }
 
@@ -218,7 +344,7 @@ export function prepareVrmWhale({
       chunks.push(Buffer.alloc(padLen))
       offset += padLen
     }
-    const width = type === "SCALAR" ? 1 : type === "VEC3" ? 3 : 4
+    const width = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type]
     const acc = {
       bufferView: bvIdx,
       componentType,
@@ -226,15 +352,161 @@ export function prepareVrmWhale({
       type,
     }
     if (includeMinMax) {
-      let lo = Infinity, hi = -Infinity
-      for (let i = 0; i < data.length; i++) {
-        if (data[i] < lo) lo = data[i]
-        if (data[i] > hi) hi = data[i]
+      const min = new Array(width).fill(Infinity)
+      const max = new Array(width).fill(-Infinity)
+      for (let i = 0; i < data.length; i += width) {
+        for (let k = 0; k < width; k++) {
+          const v = data[i + k]
+          if (v < min[k]) min[k] = v
+          if (v > max[k]) max[k] = v
+        }
       }
-      acc.min = [lo]
-      acc.max = [hi]
+      acc.min = min
+      acc.max = max
     }
     return doc.accessors.push(acc) - 1
+  }
+  function appendBytes(bytes, mimeType) {
+    const padLen = (-bytes.length) & 3
+    const bvIdx = doc.bufferViews.push({
+      buffer: 0,
+      byteOffset: offset,
+      byteLength: bytes.length,
+    }) - 1
+    chunks.push(bytes)
+    offset += bytes.length
+    if (padLen) {
+      chunks.push(Buffer.alloc(padLen))
+      offset += padLen
+    }
+    return doc.images.push({ bufferView: bvIdx, mimeType, name: "WhaleStockingsBriefs" }) - 1
+  }
+  function readAcc(accIdx) {
+    const a = doc.accessors[accIdx]
+    const bv = doc.bufferViews[a.bufferView]
+    const off = (bv.byteOffset || 0) + (a.byteOffset || 0)
+    const w = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type]
+    const Ctor = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType]
+    const out = new Ctor(a.count * w)
+    const byteLen = out.byteLength
+    Buffer.from(origBin.buffer, origBin.byteOffset + off, byteLen).copy(Buffer.from(out.buffer))
+    return { data: out, width: w, componentType: a.componentType, count: a.count }
+  }
+
+  // Split M0.P1 into Shoes (Material_lower_body) + Legs/Briefs (WhaleStockingsBriefs)
+  {
+    const p1 = doc.meshes[0].primitives[1]
+    const posA = readAcc(p1.attributes.POSITION)
+    const nrmA = readAcc(p1.attributes.NORMAL)
+    const jntA = readAcc(p1.attributes.JOINTS_0)
+    const wgtA = readAcc(p1.attributes.WEIGHTS_0)
+    const idxA = readAcc(p1.indices)
+    const nV = posA.count
+
+    const uf = Int32Array.from({ length: nV }, (_, i) => i)
+    const find = x => uf[x] === x ? x : (uf[x] = find(uf[x]))
+    const union = (a, b) => { a = find(a); b = find(b); if (a !== b) uf[a] = b }
+    for (let i = 0; i < idxA.data.length; i += 3) {
+      union(idxA.data[i], idxA.data[i + 1])
+      union(idxA.data[i + 1], idxA.data[i + 2])
+    }
+    const compMaxY = new Map()
+    const compMinY = new Map()
+    for (let v = 0; v < nV; v++) {
+      const r = find(v), vy = posA.data[v * 3 + 1]
+      if (vy > (compMaxY.get(r) ?? -9)) compMaxY.set(r, vy)
+      if (vy < (compMinY.get(r) ?? 9)) compMinY.set(r, vy)
+    }
+    const legRoots = new Set()
+    const pelvisRoots = new Set()
+    for (const [r, maxY] of compMaxY) {
+      if (maxY > 0.5) legRoots.add(r)
+      if ((compMinY.get(r) ?? 0) > 0.80) pelvisRoots.add(r)
+    }
+
+    const shoeIndices = []
+    const legTris = []
+    for (let i = 0; i < idxA.data.length; i += 3) {
+      const a = idxA.data[i], b = idxA.data[i + 1], c = idxA.data[i + 2]
+      if (legRoots.has(find(a))) legTris.push(a, b, c)
+      else shoeIndices.push(a, b, c)
+    }
+    const ShoeIdxCtor = idxA.componentType === 5125 ? Uint32Array : Uint16Array
+    p1.indices = appendAccessor(new ShoeIdxCtor(shoeIndices), "SCALAR", idxA.componentType, true)
+
+    // Duplicate vertices along front/back seam (cz >= 0.268) so UVs never stretch across thighs.
+    const vertMap = new Map()
+    const outPos = [], outNrm = [], outUv = [], outJnt = [], outWgt = [], outIdx = []
+    const addVert = (origV, isFront) => {
+      const key = (origV << 1) | (isFront ? 1 : 0)
+      let ni = vertMap.get(key)
+      if (ni !== undefined) return ni
+      ni = outPos.length / 3
+      vertMap.set(key, ni)
+      let x = posA.data[origV * 3], y = posA.data[origV * 3 + 1], z = posA.data[origV * 3 + 2]
+      const nx = nrmA.data[origV * 3], ny = nrmA.data[origV * 3 + 1], nz = nrmA.data[origV * 3 + 2]
+      if (pelvisRoots.has(find(origV))) {
+        const nl = Math.hypot(nx, ny, nz) || 1
+        x += (nx / nl) * 0.0012
+        y += (ny / nl) * 0.0012
+        z += (nz / nl) * 0.0012
+      }
+      outPos.push(x, y, z)
+      outNrm.push(nx, ny, nz)
+      const u = isFront
+        ? 0.02 + 0.46 * clamp01(Math.abs(x) / 0.165)
+        : 0.52 + 0.46 * clamp01(Math.abs(x) / 0.165)
+      const v = clamp01((1.04 - y) / 1.04)
+      outUv.push(u, v)
+      for (let k = 0; k < 4; k++) {
+        outJnt.push(jntA.data[origV * 4 + k])
+        outWgt.push(wgtA.data[origV * 4 + k])
+      }
+      return ni
+    }
+    for (let i = 0; i < legTris.length; i += 3) {
+      const a = legTris[i], b = legTris[i + 1], c = legTris[i + 2]
+      const cz = (posA.data[a * 3 + 2] + posA.data[b * 3 + 2] + posA.data[c * 3 + 2]) / 3
+      const isFront = cz >= 0.268
+      outIdx.push(addVert(a, isFront), addVert(b, isFront), addVert(c, isFront))
+    }
+
+    const JntCtor = jntA.componentType === 5123 ? Uint16Array : Uint8Array
+    const legPosAcc = appendAccessor(new Float32Array(outPos), "VEC3", 5126, true)
+    const legNrmAcc = appendAccessor(new Float32Array(outNrm), "VEC3", 5126, false)
+    const legUvAcc = appendAccessor(new Float32Array(outUv), "VEC2", 5126, false)
+    const legJntAcc = appendAccessor(new JntCtor(outJnt), "VEC4", jntA.componentType, false)
+    const legWgtAcc = appendAccessor(new Float32Array(outWgt), "VEC4", 5126, false)
+    const legIdxAcc = appendAccessor(new Uint16Array(outIdx), "SCALAR", 5123, true)
+
+    const imgIdx = appendBytes(buildLegBriefsPng(), "image/png")
+    const texIdx = doc.textures.push({ sampler: 0, source: imgIdx }) - 1
+    const mat = {
+      name: "WhaleStockingsBriefs",
+      doubleSided: true,
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: texIdx },
+        metallicFactor: 0,
+        roughnessFactor: 1,
+        baseColorFactor: desktop ? [1, 1, 1, 1] : [0.42, 0.42, 0.42, 1],
+      },
+    }
+    if (!desktop) {
+      mat.emissiveTexture = { index: texIdx }
+      mat.emissiveFactor = [0.58, 0.58, 0.58]
+    }
+    const matIdx = doc.materials.push(mat) - 1
+    doc.meshes[0].primitives.push({
+      attributes: {
+        POSITION: legPosAcc,
+        NORMAL: legNrmAcc,
+        TEXCOORD_0: legUvAcc,
+        JOINTS_0: legJntAcc,
+        WEIGHTS_0: legWgtAcc,
+      },
+      indices: legIdxAcc,
+      material: matIdx,
+    })
   }
 
   // Build relaxed standing pose overrides (lower T-pose arms gently to sides + soft finger curl).
@@ -718,7 +990,8 @@ export function prepareVrmWhale({
     p.addR(B.lArmL, -46 * kneel, 22 * kneel, 0)
     p.addR(B.lArmR, -46 * kneel, -22 * kneel, 0)
     // Flare skirt radially around kneeling knees
-    skirtFront.forEach(b => p.addR(b, -62 * skirtFlare, 0, 0))
+    skirtFoldFront.forEach(b => p.addR(b, -50 * skirtFlare, 0, 0))
+    skirtSideFront.forEach(b => p.addR(b, -62 * skirtFlare, 0, 0))
     skirtBack.forEach(b => p.addR(b, 44 * skirtFlare, 0, 0))
     skirtLeft.forEach(b => p.addR(b, 0, 0, -38 * skirtFlare))
     skirtRight.forEach(b => p.addR(b, 0, 0, 38 * skirtFlare))

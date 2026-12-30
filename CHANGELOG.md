@@ -2,6 +2,13 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 修复 VRM 前裙掀开与更换过膝白袜/纯白内裤
+
+- **修复 VRM 大肥鱼前裙无法掀开**（[prepare_vrm_whale.mjs](tools/prepare_vrm_whale.mjs)、[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)、[StageInteraction.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/StageInteraction.kt)、[Avatar.jsx](desktop/Avatar.jsx)）：原 `DS_skirt_7_01..04` 在 `DeepSeek-chan.vrm` 中没有任何蒙皮权重，前裙与围裙约 4,050 个顶点实际绑定在 6 根 `DS_skirtFold_*` 骨骼上。现将双端掀裙驱动与 `sitSeiza` 前摆展开均改为 10 骨（`DS_skirtFold_C/L/R_Upper/Lower` + `DS_skirt_6/8/1/5_01`），角度调为 `68°/24°/64°/22°/50°/22°`；桌面端同步按绑定世界四元数做共轭变换并解除 `hemJoints.length === 6 || 8` 限制；`StageInteraction.kt` 补充 `StageDrag start:` 调试日志。
+- **双腿拆分与过膝白袜 / 纯白棉质内裤贴图**（[prepare_vrm_whale.mjs](tools/prepare_vrm_whale.mjs)）：将 `M0.P1` 中独立连通的鞋面（`Material_lower_body`）与腿部/骨盆（新 `M0.P4`，材质 `WhaleStockingsBriefs`）分离；为骨盆面片沿法线外推 `0.0012 m` 防止 z-fighting，修复 `appendAccessor` 的 `VEC2` 分量宽度，并程序化生成 `1024×1024` 前后对称 UV 贴图（膝上 14 cm 罗纹过膝白袜 + 匹配面部肤色 `[237, 201, 198]` 的大腿 + 荷叶边纯白棉质内裤与浅蓝中心蝴蝶结）。
+- **前台首帧响应式骨骼重绑**（[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)）：提取 `bindModelSkeleton` 与 `countPortraitHemJoints`，在 `SpatialView.initial` 完成加载后若因头显息屏/后台导致 `skeletonPoses` 为空，则在 `MotionEffect` 中等待 `RESUMED` 并于首个渲染帧自动重绑 66 个蒙皮网格、`hemJoints=10` 与 `PlayPet`。
+- **验证**：双端重建 `whale-portrait.glb` / `whale-desktop.glb`（各 `34.14 MB`、`92,344` 面、`66` 网格、`37` 动画、`23` 形态键、`11` 材质）；`check_portraits.mjs`、`node --test desktop/cli.test.mjs`（`17/17`）、`desktop/build.ps1`（`app.js 919.5kb`）、Android `testDebugUnitTest assembleDebug` 全部通过；12 视角离线渲染 [vrm_whale_views.png] 目视确认前裙与围裙干净上翻不遮脸、左右大腿肤色对称、过膝白袜罗纹袜口与纯白蕾丝内裤/蝴蝶结无破洞无穿模。已覆盖安装至 `PB3110MGL9260015B`（`versionCode=36`、`lastUpdateTime=2026-12-30 13:19:00`）；前一次同模型实测已确认 `Loaded whale-portrait.glb`、`Bound BlendShapes: 23 (1 meshes)`、`hudZ=873.00006`，因头显未佩戴时距离传感器自动息屏（`mWakefulness=Asleep`），佩戴唤醒后将由前台重绑逻辑完成 `hemJoints=10` 绑定并待人工复核实际观感与掀裙手感。
+
 ## 未发布 · 修复等身尺寸下字幕/底栏与侧边面板遮挡
 
 - **动态 HUD 前置偏移 `hudZDp` 与垂直留白**（[CharacterSize.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/CharacterSize.kt)、[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)、[StagePresenceTest.kt](app/src/test/java/com/example/picospatialdemo/pa7f3c912/StagePresenceTest.kt)）：原字幕（`z = 36 dp`）与底栏（`z = 40 dp`）在 `1.60 m` 等身下落在前突的裙摆与膝盖后方而被遮挡；现按 `depthDp * 0.45` 动态计算 `hudZDp`（限幅 `48..880 dp`），并将垂直留白由 `268 dp` 增至 `300 dp`（`MAX_WINDOW_DP = 2660 dp`）。

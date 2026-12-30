@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
+import com.example.picospatialdemo.pa7f3c912.BuildConfig
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import com.pico.spatial.ui.foundation.layout.offset
@@ -235,6 +236,12 @@ internal fun Modifier.stageInteraction(
                     context,
                     onDragStart = { startOffset, _ ->
                         pulling = allowHem && (hitHem || isPointOnHem(startOffset.x, startOffset.y))
+                        if (BuildConfig.DEBUG) {
+                            android.util.Log.i(
+                                "PortraitPreview",
+                                "StageDrag start: pulling=$pulling, hitHem=$hitHem, allowHem=$allowHem, start=(${startOffset.x.toInt()},${startOffset.y.toInt()}), box=${boxSize.width}x${boxSize.height}",
+                            )
+                        }
                         gesture.start(position)
                         dragging = true
                         gaze(GazeTarget())

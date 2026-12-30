@@ -368,6 +368,64 @@ private fun collectEntities(root: Entity, out: MutableList<Entity>) {
     for (child in root.getChildren()) collectEntities(child, out)
 }
 
+private data class SkeletonBinding(
+    val animTarget: Entity?,
+    val skinnedMesh: Entity?,
+    val skeletonPoses: List<Pair<Entity, SkeletonPoseComponent>>,
+    val headJoint: String?,
+    val headFlippedY: Boolean,
+    val clips: Set<String>,
+)
+
+private fun bindModelSkeleton(loadedModel: Entity, needClips: Boolean): SkeletonBinding {
+    val skinnedMeshes = loadedModel.findSkinnedMeshEntity()
+    val skeletonPoses = mutableListOf<Pair<Entity, SkeletonPoseComponent>>()
+    var headJoint: String? = null
+    for (mesh in skinnedMeshes) {
+        val candidate = SkeletonPoseComponent()
+        mesh.components.set(candidate)
+        if (candidate.getJointCount() > 0) {
+            skeletonPoses.add(mesh to candidate)
+            if (headJoint == null) headJoint = findHeadJointName(candidate.getJointNames())
+        } else {
+            mesh.components.remove(SkeletonPoseComponent::class.java)
+        }
+    }
+    val animTarget = loadedModel.findSkeletonRootEntity().singleOrNull()
+        ?: skinnedMeshes.firstOrNull()
+    val skinnedMesh = skinnedMeshes.firstOrNull()
+    val initHeadQ = headJoint?.let { j ->
+        skeletonPoses.firstNotNullOfOrNull { (_, p) -> p.getJointTransform(j)?.quaternion }
+    }
+    val headFlippedY = initHeadQ != null && abs(initHeadQ.y) > 0.7f
+    val clips = if (needClips) {
+        runCatching {
+            animTarget?.getAnimationResources()?.map { it.getName() }?.toSet().orEmpty()
+        }.getOrDefault(emptySet())
+    } else emptySet()
+    return SkeletonBinding(
+        animTarget = animTarget,
+        skinnedMesh = skinnedMesh,
+        skeletonPoses = skeletonPoses,
+        headJoint = headJoint,
+        headFlippedY = headFlippedY,
+        clips = clips,
+    )
+}
+
+private fun countPortraitHemJoints(
+    avatar: String,
+    skeletonPoses: List<Pair<Entity, SkeletonPoseComponent>>,
+): Int = when {
+    avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
+        val n = p.getJointNames(); "DS_skirtFold_C_UpperR" in n && "DS_skirtFold_L_Upper" in n
+    } -> 10
+    avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
+        val n = p.getJointNames(); "SkirtFront" in n && "HemFront" in n
+    } -> 6
+    else -> 0
+}
+
 private class LoadedEntityRig(
     val containerEntity: Entity,
     val viewerProbe: Entity,
@@ -385,6 +443,23 @@ private class LoadedEntityRig(
     val clips: Set<String>,
 ) {
     var postUpdateSub: Cancellable? = null
+
+    fun withBinding(b: SkeletonBinding): LoadedEntityRig = LoadedEntityRig(
+        containerEntity = containerEntity,
+        viewerProbe = viewerProbe,
+        holderEntity = holderEntity,
+        modelEntity = modelEntity,
+        boundsSize = boundsSize,
+        boundsCenter = boundsCenter,
+        animTarget = b.animTarget,
+        skinnedMesh = b.skinnedMesh,
+        skeletonPoses = b.skeletonPoses,
+        blendShapes = blendShapes,
+        headJoint = b.headJoint,
+        headFlippedY = b.headFlippedY,
+        rigPlayer = b.animTarget?.asRigPlayer(),
+        clips = b.clips,
+    )
 }
 
 private fun applyFitTransform(
@@ -502,6 +577,26 @@ private fun MascotModelViewport(
 
     // Per-frame viewer LookAt + Head bone micro-turns in PostSystemUpdate (after built-in skeletal animation).
     val activeRig = loadedRig
+    if (activeRig != null && (isRig || isPortrait) && (activeRig.skeletonPoses.isEmpty() || activeRig.animTarget == null)) {
+        MotionEffect(display, activeRig) {
+            lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            while (true) {
+                withFrameNanos { }
+                val binding = bindModelSkeleton(activeRig.modelEntity, needClips = true)
+                if (binding.skeletonPoses.isNotEmpty() && binding.animTarget != null) {
+                    if (isPortrait) {
+                        val hemCount = countPortraitHemJoints(avatar, binding.skeletonPoses)
+                        android.util.Log.i("PortraitPreview", "Re-bound ${binding.skeletonPoses.size} skinned meshes, hemJoints=$hemCount, headFlippedY=${binding.headFlippedY}")
+                    }
+                    portraitAnimated = isPortrait && "idle" in binding.clips
+                    onMotion(availableGestures(binding.clips))
+                    loadedRig = activeRig.withBinding(binding)
+                    break
+                }
+                delay(150)
+            }
+        }
+    }
     LaunchedEffect(activeRig, boxWidthMeters, boxDepthMeters) {
         val rig = activeRig ?: return@LaunchedEffect
         applyFitTransform(rig.modelEntity, rig.boundsSize, rig.boundsCenter, boxWidthMeters, boxDepthMeters)
@@ -514,7 +609,7 @@ private fun MascotModelViewport(
         val poses = if (avatar == "whale-portrait.glb") activeRig?.skeletonPoses.orEmpty() else emptyList()
         val hasVrmSkirt = poses.any { (_, pose) ->
             val names = pose.getJointNames()
-            "DS_skirt_7_01" in names && "DS_skirt_6_01" in names
+            "DS_skirtFold_C_UpperR" in names && "DS_skirtFold_L_Upper" in names
         }
         val hasLegacySkirt = poses.any { (_, pose) ->
             val names = pose.getJointNames()
@@ -522,14 +617,16 @@ private fun MascotModelViewport(
         }
         when {
             hasVrmSkirt -> listOf(
-                HemJoint("DS_skirt_7_01", 68f, 0f, 0, 10f, Quat(0.992f, 0f, 0f, 0.130f)),
-                HemJoint("DS_skirt_7_02", 28f, 0f, 0, 6f, Quat(0.986f, 0f, 0f, 0.166f)),
-                HemJoint("DS_skirt_6_01", 52f, 22f, -1, 8f, Quat(0.964f, -0.168f, -0.168f, 0.118f)),
-                HemJoint("DS_skirt_6_02", 20f, 10f, -1, 5f, Quat(0.964f, -0.168f, -0.168f, 0.118f)),
-                HemJoint("DS_skirt_8_01", 52f, 22f, 1, 8f, Quat(0.965f, 0.165f, 0.165f, 0.117f)),
-                HemJoint("DS_skirt_8_02", 20f, 10f, 1, 5f, Quat(0.965f, 0.165f, 0.165f, 0.117f)),
-                HemJoint("DS_skirt_5_01", 18f, 32f, -1, 10f, Quat(0.937f, -0.243f, -0.243f, -0.063f)),
-                HemJoint("DS_skirt_1_01", 18f, 32f, 1, 10f, Quat(0.936f, 0.244f, 0.244f, -0.064f)),
+                HemJoint("DS_skirtFold_C_UpperR", 68f, 0f, 0, 14f, Quat(0f, 0.9427f, 0f, -0.3337f)),
+                HemJoint("DS_skirtFold_C_LowerR", 24f, 0f, 0, 10f, Quat(0f, -0.5027f, 0f, -0.8645f)),
+                HemJoint("DS_skirtFold_L_Upper", 64f, 18f, 1, 14f, Quat(0f, 0.9427f, 0f, 0.3337f)),
+                HemJoint("DS_skirtFold_L_Lower", 22f, 10f, 1, 10f, Quat(0f, 0.5027f, 0f, -0.8645f)),
+                HemJoint("DS_skirtFold_R_Upper", 64f, 18f, -1, 14f, Quat(0f, -0.9427f, 0f, 0.3337f)),
+                HemJoint("DS_skirtFold_R_Lower", 22f, 10f, -1, 10f, Quat(0f, -0.5027f, 0f, -0.8645f)),
+                HemJoint("DS_skirt_8_01", 50f, 24f, 1, 10f, Quat(0.965f, 0.165f, 0.165f, 0.117f)),
+                HemJoint("DS_skirt_6_01", 50f, 24f, -1, 10f, Quat(0.964f, -0.168f, -0.168f, 0.118f)),
+                HemJoint("DS_skirt_1_01", 22f, 30f, 1, 12f, Quat(-0.936f, -0.244f, -0.244f, 0.064f)),
+                HemJoint("DS_skirt_5_01", 22f, 30f, -1, 12f, Quat(-0.937f, 0.243f, 0.243f, 0.063f)),
             )
             hasLegacySkirt -> listOf(
                 HemJoint("SkirtFront", 58f, 0f, 0, 8f),
@@ -738,37 +835,16 @@ private fun MascotModelViewport(
                         val center = bounds.center
                         applyFitTransform(loadedModel, size, center, boxWidthMeters, boxDepthMeters)
 
-                        var skinnedMeshes: Array<Entity> = emptyArray()
-                        var animTarget: Entity? = null
-                        val skeletonPoses = mutableListOf<Pair<Entity, SkeletonPoseComponent>>()
-                        var headJoint: String? = null
-                        val maxAttempts = if (isRig || isPortrait) 10 else 1
-                        for (attempt in 1..maxAttempts) {
-                            if (!alive) return@SpatialView
-                            skinnedMeshes = loadedModel.findSkinnedMeshEntity()
-                            skeletonPoses.clear()
-                            headJoint = null
-                            for (mesh in skinnedMeshes) {
-                                val candidate = SkeletonPoseComponent()
-                                mesh.components.set(candidate)
-                                if (candidate.getJointCount() > 0) {
-                                    skeletonPoses.add(mesh to candidate)
-                                    if (headJoint == null) headJoint = findHeadJointName(candidate.getJointNames())
-                                } else {
-                                    mesh.components.remove(SkeletonPoseComponent::class.java)
-                                }
-                            }
-                            animTarget = loadedModel.findSkeletonRootEntity().singleOrNull()
-                                ?: skinnedMeshes.firstOrNull()
-                            if ((skeletonPoses.isNotEmpty() && animTarget != null) || attempt == maxAttempts) break
-                            android.util.Log.w("PortraitPreview", "Skeleton binding pending on attempt $attempt/$maxAttempts (skinned=${skinnedMeshes.size}, bound=${skeletonPoses.size}, animRoot=${animTarget != null}), retrying...")
+                        var binding = bindModelSkeleton(loadedModel, needClips = isRig || isPortrait)
+                        val maxAttempts = if (isRig || isPortrait) 3 else 1
+                        var attempt = 1
+                        while (attempt < maxAttempts && (binding.skeletonPoses.isEmpty() || binding.animTarget == null)) {
+                            android.util.Log.w("PortraitPreview", "Skeleton binding pending on attempt $attempt/$maxAttempts (bound=${binding.skeletonPoses.size}, animRoot=${binding.animTarget != null}), retrying...")
                             delay(100)
+                            if (!alive) return@SpatialView
+                            binding = bindModelSkeleton(loadedModel, needClips = isRig || isPortrait)
+                            attempt++
                         }
-                        val skinnedMesh = skinnedMeshes.firstOrNull()
-                        val initHeadQ = headJoint?.let { j ->
-                            skeletonPoses.firstNotNullOfOrNull { (_, p) -> p.getJointTransform(j)?.quaternion }
-                        }
-                        val headFlippedY = initHeadQ != null && abs(initHeadQ.y) > 0.7f
                         val allEntities = mutableListOf<Entity>()
                         collectEntities(loadedModel, allEntities)
                         val blendShapes = mutableListOf<BlendShapeTarget>()
@@ -783,28 +859,15 @@ private fun MascotModelViewport(
                             }
                         }
                         if (isPortrait) {
-                            val hemCount = when {
-                                avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
-                                    val n = p.getJointNames(); "DS_skirt_7_01" in n && "DS_skirt_6_01" in n
-                                } -> 8
-                                avatar == "whale-portrait.glb" && skeletonPoses.any { (_, p) ->
-                                    val n = p.getJointNames(); "SkirtFront" in n && "HemFront" in n
-                                } -> 6
-                                else -> 0
-                            }
+                            val hemCount = countPortraitHemJoints(avatar, binding.skeletonPoses)
                             android.util.Log.i("PortraitPreview", "Loaded $avatar")
-                            android.util.Log.i("PortraitPreview", "Bound ${skeletonPoses.size} skinned meshes, hemJoints=$hemCount, headFlippedY=$headFlippedY")
+                            android.util.Log.i("PortraitPreview", "Bound ${binding.skeletonPoses.size} skinned meshes, hemJoints=$hemCount, headFlippedY=${binding.headFlippedY}")
                             if (blendShapes.isNotEmpty()) {
                                 android.util.Log.i("PortraitPreview", "Bound BlendShapes: ${blendShapes.maxOf { it.names.size }} (${blendShapes.size} meshes)")
                             }
                         }
-                        val clips = if (isRig || isPortrait) {
-                            runCatching {
-                                animTarget?.getAnimationResources()?.map { it.getName() }?.toSet().orEmpty()
-                            }.getOrDefault(emptySet())
-                        } else emptySet()
-                        portraitAnimated = isPortrait && "idle" in clips
-                        onMotion(availableGestures(clips))
+                        portraitAnimated = isPortrait && "idle" in binding.clips
+                        onMotion(availableGestures(binding.clips))
                         loadedRig = LoadedEntityRig(
                             containerEntity = container,
                             viewerProbe = probe,
@@ -812,14 +875,14 @@ private fun MascotModelViewport(
                             modelEntity = loadedModel,
                             boundsSize = size,
                             boundsCenter = center,
-                            animTarget = animTarget,
-                            skinnedMesh = skinnedMesh,
-                            skeletonPoses = skeletonPoses,
+                            animTarget = binding.animTarget,
+                            skinnedMesh = binding.skinnedMesh,
+                            skeletonPoses = binding.skeletonPoses,
                             blendShapes = blendShapes,
-                            headJoint = headJoint,
-                            headFlippedY = headFlippedY,
-                            rigPlayer = animTarget?.asRigPlayer(),
-                            clips = clips,
+                            headJoint = binding.headJoint,
+                            headFlippedY = binding.headFlippedY,
+                            rigPlayer = binding.animTarget?.asRigPlayer(),
+                            clips = binding.clips,
                         )
                         adopted = true
                     } catch (cancel: CancellationException) {
