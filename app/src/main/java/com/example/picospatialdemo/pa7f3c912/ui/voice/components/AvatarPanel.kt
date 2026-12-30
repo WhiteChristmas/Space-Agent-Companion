@@ -282,27 +282,43 @@ private fun MascotSubtitleArea(
 
 // Overlay cloth after the authored animation. Some SDK frames still contain
 // our previous write. Never use that as the next base rotation.
-private class HemJoint(val name: String, val pitch: Float, val roll: Float) {
-    private var written: Quat? = null
-    private var base: Quat? = null
+private class HemJoint(
+    val name: String,
+    val pitch: Float,
+    val liftRoll: Float,
+    val sideDir: Int,
+    val sideRoll: Float,
+) {
+    private val states = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
 
-    fun update(skeleton: SkeletonPoseComponent, pull: HemPull) {
-        val previous = written
-        if (previous == null && pull.lift == 0f && pull.side == 0f) return
-        val raw = skeleton.getJointTransform(name)?.quaternion ?: return
-        val retained = previous != null && abs(raw.x * previous.x + raw.y * previous.y +
-            raw.z * previous.z + raw.w * previous.w) > .9999999f
-        val authored = if (retained) base ?: raw else raw
+    fun updateAll(poses: List<Pair<Entity, SkeletonPoseComponent>>, pull: HemPull) {
+        if (states.isEmpty() && pull.lift == 0f && pull.side == 0f) return
+        // Read every skeleton before writing so shared native buffers never compound rotations.
+        val snapshots = poses.mapNotNull { (_, skel) ->
+            val raw = skel.getJointTransform(name)?.quaternion ?: return@mapNotNull null
+            val prev = states[skel]
+            val retained = prev != null && abs(raw.x * prev.first.x + raw.y * prev.first.y +
+                raw.z * prev.first.z + raw.w * prev.first.w) > .9999999f
+            Triple(skel, if (retained) prev.second else raw, retained)
+        }
         if (pull.lift == 0f && pull.side == 0f) {
-            if (retained) skeleton.setJointRotation(name, authored)
-            written = null
-            base = null
+            for ((skel, authored, retained) in snapshots) {
+                if (retained) skel.setJointRotation(name, authored)
+            }
+            states.clear()
             return
         }
-        val result = authored * EulerAngles(pitch = -pitch * pull.lift, yaw = 0f, roll = roll * pull.side).toQuat()
-        if (skeleton.setJointRotation(name, result)) {
-            written = result
-            base = authored
+        val roll = if (sideDir == 0) {
+            sideRoll * pull.side
+        } else {
+            sideDir * (liftRoll * pull.lift + sideRoll * maxOf(0f, sideDir * pull.side))
+        }
+        val delta = EulerAngles(pitch = -pitch * pull.lift, yaw = 0f, roll = roll).toQuat()
+        for ((skel, authored, _) in snapshots) {
+            val result = authored * delta
+            if (skel.setJointRotation(name, result)) {
+                states[skel] = result to authored
+            }
         }
     }
 }
@@ -314,7 +330,7 @@ private class LoadedEntityRig(
     val modelEntity: Entity,
     val animTarget: Entity?,
     val skinnedMesh: Entity?,
-    val skeletonPose: SkeletonPoseComponent?,
+    val skeletonPoses: List<Pair<Entity, SkeletonPoseComponent>>,
     val headJoint: String?,
     val rigPlayer: RigPlayer?,
     val clips: Set<String>,
@@ -407,13 +423,24 @@ private fun MascotModelViewport(
     // Per-frame viewer LookAt + Head bone micro-turns in PostSystemUpdate (after built-in skeletal animation).
     val activeRig = loadedRig
     val hemJoints = remember(activeRig) {
-        val names = if (avatar == "whale-portrait.glb") activeRig?.skeletonPose?.getJointNames() else null
-        if (names != null && "SkirtFront" in names && "HemFront" in names) {
-            listOf(HemJoint("SkirtFront", 35f, 4f), HemJoint("HemFront", 82f, 12f))
+        val poses = if (avatar == "whale-portrait.glb") activeRig?.skeletonPoses.orEmpty() else emptyList()
+        val hasSkirt = poses.any { (_, pose) ->
+            val names = pose.getJointNames()
+            "SkirtFront" in names && "HemFront" in names
+        }
+        if (hasSkirt) {
+            listOf(
+                HemJoint("SkirtFront", 58f, 0f, 0, 8f),
+                HemJoint("HemFront", 85f, 0f, 0, 14f),
+                HemJoint("SkirtRight", 16f, 8f, 1, 4f),
+                HemJoint("HemRight", 16f, 12f, 1, 6f),
+                HemJoint("SkirtLeft", 16f, 8f, -1, 4f),
+                HemJoint("HemLeft", 16f, 12f, -1, 6f),
+            )
         } else emptyList()
     }
     val hemPull = remember(activeRig) { mutableStateOf(HemPull()) }
-    val hemEnabled = hemJoints.isNotEmpty() && playingClip in setOf("idle", "listen", "talk", "think")
+    val hemEnabled = hemJoints.isNotEmpty() && playingClip != null && playingClip !in setOf("sitSeiza", "jump", "bow")
     val currentHemEnabled = rememberUpdatedState(hemEnabled)
     if (activeRig != null) {
         MotionEffect(display, activeRig) {
@@ -425,8 +452,7 @@ private fun MascotModelViewport(
             val identity = Quat.identity()
             var readProbe = target != null
             target?.setViewerAsTarget()
-            var lastWritten: Quat? = null
-            var lastBase: Quat? = null
+            val headStates = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
                 val suppressed = suppressGaze(currentAct.value, currentAction.value)
                 val q = if (readProbe && currentFollow.value && !suppressed) {
@@ -449,33 +475,33 @@ private fun MascotModelViewport(
                     fallbackPitchDeg = currentEyeGaze.value.headPitch,
                 )
                 userGazeTarget = userPose.gazeTarget
-                val skelPose = activeRig.skeletonPose
-                if (skelPose != null && hemJoints.isNotEmpty()) {
+                val skelPoses = activeRig.skeletonPoses
+                if (skelPoses.isNotEmpty() && hemJoints.isNotEmpty()) {
                     val targetPull = if (currentHemEnabled.value) hemPull.value else released
                     val pull = cloth.step(event.deltaTime, targetPull)
-                    for (hemJoint in hemJoints) hemJoint.update(skelPose, pull)
+                    for (hemJoint in hemJoints) hemJoint.updateAll(skelPoses, pull)
                 }
                 val joint = activeRig.headJoint
-                if (skelPose != null && joint != null &&
-                    (lastWritten != null || abs(userPose.neckYawDeg) > 0.05f || abs(userPose.neckPitchDeg) > 0.05f)
+                if (skelPoses.isNotEmpty() && joint != null &&
+                    (headStates.isNotEmpty() || abs(userPose.neckYawDeg) > 0.05f || abs(userPose.neckPitchDeg) > 0.05f)
                 ) {
-                    val current = skelPose.getJointTransform(joint)
-                    if (current != null) {
-                        val delta = EulerAngles(
-                            pitch = userPose.neckPitchDeg,
-                            yaw = userPose.neckYawDeg,
-                            roll = 0f,
-                        ).toQuat()
+                    val delta = EulerAngles(
+                        pitch = userPose.neckPitchDeg,
+                        yaw = userPose.neckYawDeg,
+                        roll = 0f,
+                    ).toQuat()
+                    val headSnapshots = skelPoses.mapNotNull { (_, skel) ->
+                        val raw = skel.getJointTransform(joint)?.quaternion ?: return@mapNotNull null
+                        val prev = headStates[skel]
                         // A joint without a new authored key may retain our last write.
-                        val raw = current.quaternion
-                        val previous = lastWritten
-                        val unchanged = previous != null && abs(raw.x * previous.x + raw.y * previous.y +
-                            raw.z * previous.z + raw.w * previous.w) > .9999999f
-                        val base = if (unchanged) lastBase ?: raw else raw
+                        val unchanged = prev != null && abs(raw.x * prev.first.x + raw.y * prev.first.y +
+                            raw.z * prev.first.z + raw.w * prev.first.w) > .9999999f
+                        skel to (if (unchanged) prev.second else raw)
+                    }
+                    for ((skel, base) in headSnapshots) {
                         val result = base * delta
-                        if (skelPose.setJointRotation(joint, result)) {
-                            lastWritten = result
-                            lastBase = base
+                        if (skel.setJointRotation(joint, result)) {
+                            headStates[skel] = result to base
                         }
                     }
                 }
@@ -490,12 +516,15 @@ private fun MascotModelViewport(
                     activeRig.postUpdateSub = null
                     target?.clearTarget()
                     hemPull.value = released
-                    activeRig.skeletonPose?.let { skeleton ->
-                        for (hemJoint in hemJoints) hemJoint.update(skeleton, released)
+                    if (activeRig.skeletonPoses.isNotEmpty()) {
+                        for (hemJoint in hemJoints) hemJoint.updateAll(activeRig.skeletonPoses, released)
                     }
                     val joint = activeRig.headJoint
-                    val base = lastBase
-                    if (joint != null && base != null) activeRig.skeletonPose?.setJointRotation(joint, base)
+                    if (joint != null) {
+                        for ((skel, statePair) in headStates) {
+                            skel.setJointRotation(joint, statePair.second)
+                        }
+                    }
                 }
             }
         }
@@ -528,8 +557,8 @@ private fun MascotModelViewport(
                     if (rig != null) {
                         rig.postUpdateSub?.cancel()
                         rig.postUpdateSub = null
-                        if (rig.skeletonPose != null) {
-                            runCatching { rig.skinnedMesh?.components?.remove(SkeletonPoseComponent::class.java) }
+                        for ((mesh, _) in rig.skeletonPoses) {
+                            runCatching { mesh.components.remove(SkeletonPoseComponent::class.java) }
                         }
                         runCatching { rig.containerEntity.destroy(recursively = true) }
                     }
@@ -600,22 +629,32 @@ private fun MascotModelViewport(
                             }
                         }
 
+                        val skinnedMeshes = loadedModel.findSkinnedMeshEntity()
                         val animTarget = loadedModel.findSkeletonRootEntity().singleOrNull()
-                            ?: loadedModel.findSkinnedMeshEntity().firstOrNull()
-                        val skinnedMesh = loadedModel.findSkinnedMeshEntity().firstOrNull()
-                        var skelPose: SkeletonPoseComponent? = null
+                            ?: skinnedMeshes.firstOrNull()
+                        val skinnedMesh = skinnedMeshes.firstOrNull()
+                        val skeletonPoses = mutableListOf<Pair<Entity, SkeletonPoseComponent>>()
                         var headJoint: String? = null
-                        if (skinnedMesh != null) {
+                        for (mesh in skinnedMeshes) {
                             val candidate = SkeletonPoseComponent()
-                            skinnedMesh.components.set(candidate)
+                            mesh.components.set(candidate)
                             if (candidate.getJointCount() > 0) {
-                                skelPose = candidate
-                                headJoint = findHeadJointName(candidate.getJointNames())
+                                skeletonPoses.add(mesh to candidate)
+                                if (headJoint == null) headJoint = findHeadJointName(candidate.getJointNames())
                             } else {
-                                skinnedMesh.components.remove(SkeletonPoseComponent::class.java)
+                                mesh.components.remove(SkeletonPoseComponent::class.java)
                             }
                         }
-                        if (isPortrait) android.util.Log.i("PortraitPreview", "Loaded $avatar")
+                        if (isPortrait) {
+                            val hemCount = if (avatar == "whale-portrait.glb" &&
+                                skeletonPoses.any { (_, p) ->
+                                    val n = p.getJointNames()
+                                    "SkirtFront" in n && "HemFront" in n
+                                }
+                            ) 6 else 0
+                            android.util.Log.i("PortraitPreview", "Loaded $avatar")
+                            android.util.Log.i("PortraitPreview", "Bound ${skeletonPoses.size} skinned meshes, hemJoints=$hemCount")
+                        }
                         val clips = if (isRig || isPortrait) {
                             runCatching {
                                 animTarget?.getAnimationResources()?.map { it.getName() }?.toSet().orEmpty()
@@ -630,7 +669,7 @@ private fun MascotModelViewport(
                             modelEntity = loadedModel,
                             animTarget = animTarget,
                             skinnedMesh = skinnedMesh,
-                            skeletonPose = skelPose,
+                            skeletonPoses = skeletonPoses,
                             headJoint = headJoint,
                             rigPlayer = animTarget?.asRigPlayer(),
                             clips = clips,

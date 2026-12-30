@@ -127,6 +127,7 @@ internal fun Modifier.stageInteraction(
     val hem by rememberUpdatedState(onHem)
     val allowHem by rememberUpdatedState(hemEnabled)
     val currentPose by rememberUpdatedState(hemPose)
+    var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var hitHem by remember { mutableStateOf(false) }
     var pulling by remember { mutableStateOf(false) }
     var pull by remember { mutableStateOf(HemPull()) }
@@ -149,6 +150,15 @@ internal fun Modifier.stageInteraction(
     var pressed by remember { mutableStateOf(false) }
     val resetSeq by StagePositionStore.resetSeq.collectAsState()
     var position by remember { mutableStateOf(StagePositionStore.load(context)) }
+    fun isPointOnHem(x: Float, y: Float): Boolean {
+        if (boxSize.width <= 0 || boxSize.height <= 0) return false
+        val pose = currentPose
+        val extent = 412f * scale * pose.scale
+        return hitsHem(
+            (x - boxSize.width / 2f - (position.x + pose.side) * scale) / extent,
+            (y - boxSize.height / 2f - (position.y - pose.lift) * scale) / extent,
+        )
+    }
     var dragging by remember { mutableStateOf(false) }
     var handledReset by remember { mutableStateOf(resetSeq) }
     LaunchedEffect(resetSeq) {
@@ -175,6 +185,7 @@ internal fun Modifier.stageInteraction(
         .graphicsLayer { scaleX = touchScale; scaleY = touchScale }
     val input = this
         .onSizeChanged {
+            boxSize = it
             position = position.clamp(it.width / scale, it.height / scale)
         }
         .hoverable(hover)
@@ -185,12 +196,7 @@ internal fun Modifier.stageInteraction(
                     if (event.type == PointerEventType.Press && !dragging) {
                         gesture.press()
                         val point = event.changes.firstOrNull()?.position
-                        val pose = currentPose
-                        val extent = 412f * density * pose.scale
-                        hitHem = allowHem && point != null && hitsHem(
-                            (point.x - size.width / 2f - (position.x + pose.side) * density) / extent,
-                            (point.y - size.height / 2f - (position.y - pose.lift) * density) / extent,
-                        )
+                        hitHem = allowHem && point != null && isPointOnHem(point.x, point.y)
                     }
                     pressed = event.changes.any { it.pressed }
                     when (event.type) {
@@ -225,8 +231,8 @@ internal fun Modifier.stageInteraction(
             try {
                 detectSpatialDragGesture(
                     context,
-                    onDragStart = { _, _ ->
-                        pulling = hitHem && allowHem
+                    onDragStart = { startOffset, _ ->
+                        pulling = allowHem && (hitHem || isPointOnHem(startOffset.x, startOffset.y))
                         gesture.start(position)
                         dragging = true
                         gaze(GazeTarget())

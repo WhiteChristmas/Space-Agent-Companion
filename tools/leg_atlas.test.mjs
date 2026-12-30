@@ -16,5 +16,6 @@ test("white knit covers the knee and ends at the raised cuff",()=>{
   assert.deepEqual(rgb(.310),[251,251,253])
   const [r,g,b]=rgb(.34)
   assert.ok(r>g+20&&b>200)
-  assert.deepEqual(rgb(.42),[54,66,118])
+  const [wr,wg,wb]=rgb(.42)
+  assert.ok(wr>=240&&wg>=240&&wb>=245,`expected crisp white briefs, got ${[wr,wg,wb]}`)
 })

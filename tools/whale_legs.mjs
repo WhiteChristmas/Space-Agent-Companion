@@ -261,8 +261,8 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
         const cuff = .0011 * Math.exp(-Math.pow((y - .310) / .007, 2))
         const x = cxLeg + (rx + cuff) * Math.cos(theta)
         const z = czBase + (rz + cuff + rFront) * Math.sin(theta)
-        // Seamless cyclic horizontal UV wrapping avoids seam vertex duplication.
-        const u = 0.5 + 0.45 * Math.cos(theta)
+        // Seamless cyclic horizontal UV wrapping; mirror by side so u=0.05 is always inner thigh.
+        const u = 0.5 + 0.45 * side * Math.cos(theta)
         ring.push(pushVert(x, y, z, u, v, side))
       }
       rings.push(ring)
@@ -296,9 +296,9 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
 
   // Smooth closed pelvis/undershort ellipsoid dome bridging both upper thighs (zero underside holes).
   const DOME_CX = CX, DOME_CY = 0.444, DOME_CZ = 0.056
-  const DOME_RX = 0.073, DOME_RY = 0.052, DOME_RZ = 0.052
+  const DOME_RX = 0.071, DOME_RY = 0.048, DOME_RZ = 0.050
   const DOME_SEG = 24, DOME_RINGS = 12
-  const botPole = pushVert(DOME_CX, DOME_CY - DOME_RY, DOME_CZ, 0.5, .86, 2)
+  const botPole = pushVert(DOME_CX, DOME_CY - DOME_RY, DOME_CZ, 0.5, .87, 2)
   const domeGrid = []
   for (let r = 1; r < DOME_RINGS; r++) {
     const phi = (r / DOME_RINGS) * Math.PI
@@ -309,11 +309,11 @@ export function rebuildWhaleLegs(origPos, origNorm, origUv, origIndices) {
       const x = DOME_CX + DOME_RX * sp * Math.cos(theta)
       const y = DOME_CY - DOME_RY * cp
       const z = DOME_CZ + DOME_RZ * sp * Math.sin(theta)
-      ring.push(pushVert(x, y, z, 0.5 + 0.45 * Math.cos(theta), .86 + .10 * r / DOME_RINGS, 2))
+      ring.push(pushVert(x, y, z, 0.5 + 0.45 * Math.cos(theta), .87 + .11 * r / DOME_RINGS, 2))
     }
     domeGrid.push(ring)
   }
-  const topPole = pushVert(DOME_CX, DOME_CY + DOME_RY, DOME_CZ, 0.5, .96, 2)
+  const topPole = pushVert(DOME_CX, DOME_CY + DOME_RY, DOME_CZ, 0.5, .98, 2)
   // Bottom pole cap (normal -Y)
   for (let j = 0; j < DOME_SEG; j++) {
     const j1 = (j + 1) % DOME_SEG

@@ -1,6 +1,6 @@
 // Coordinates in fractions of standing height, matching the PICO hit region.
 export function hitsHem(x,y){
-  return y>=.19&&y<=.37&&Math.abs(x)<=.15+(y-.19)*.32
+  return y>=.08&&y<=.40&&Math.abs(x)<=.17+(y-.08)*.36
 }
 
 export class HemSpring{
@@ -13,7 +13,7 @@ export class HemSpring{
   }
   pull(dx,dy){
     if(!Number.isFinite(dx+dy))return
-    this.up=Math.min(1,Math.max(0,-dy*412/126))
+    this.up=Math.min(1,Math.max(0,-dy*412/100))
     this.across=Math.min(1,Math.max(-1,dx*412/80))
   }
   release(){this.up=0;this.across=0}

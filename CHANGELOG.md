@@ -2,6 +2,15 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 大肥鱼纯白内裤与 6 骨裙摆抬起修复
+
+- **内衬改为纯白棉质内裤**（[cloth_material.mjs](tools/cloth_material.mjs)、[whale_legs.mjs](tools/whale_legs.mjs)、[Avatar.jsx](desktop/Avatar.jsx)）：`buildLegAtlas` 将原深蓝安全裤（`v > 0.77`）替换为弧形纯白棉质内裤（`vBrief = 0.815 + 0.055 * u`，带浅蓝白花边与腰边），镜像双腿横向 UV 使 `u = 0.05` 始终朝向大腿内侧；桌面端 `WhaleStocking` 同步新增白色哑光棉质着色。
+- **修复双端裙摆无法掀开问题**（[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)、[StageInteraction.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/StageInteraction.kt)、[HemMotion.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/HemMotion.kt)、[hem.mjs](desktop/hem.mjs)、[Avatar.jsx](desktop/Avatar.jsx)）：
+  - 改为驱动 6 根裙骨（`SkirtFront`/`HemFront`/`SkirtRight`/`HemRight`/`SkirtLeft`/`HemLeft`），按 BVH 零穿模角度联动掀开前摆与两侧（`SkirtFront -58°`、`HemFront -85°`、`SkirtLeft/Right -16°/±8°`、`HemLeft/Right -16°/±12°`）。
+  - 头显端遍历 `findSkinnedMeshEntity()` 绑定全部蒙皮实体的 `SkeletonPoseComponent`（先统一读取再写入，防止共享缓冲叠加旋转），并放宽 `hemEnabled` 为除 `sitSeiza`/`jump`/`bow` 外的所有站立片段（避免悬停眨眼后锁死拖动）。
+  - 扩大命中热区至 `y ∈ [0.08, 0.40]`、提升拉起灵敏度（`126 → 100`），并在 `onDragStart` 补充 `Offset3D` 命中判定。
+- **验证**：双端重建 `whale-portrait.glb`（119,689 三角面）与 `whale-desktop.glb`（317,793 三角面）；Node 28/28、Python 3/3、`check_portraits.mjs`、`check_whale_seat.mjs`（两档各 132 裙摆 / 718 站姿手臂 / 535 跪坐切换样本均 `issues=0`，`maxZ=0.4248 / 0.4249`）、Android `testDebugUnitTest assembleDebug` 与 `desktop/build.ps1`（`VRCompanion.exe`）全部通过。12 视角离屏渲染目视通过。头显 `PB3110MGL9260015B` 覆盖安装并启动，日志确认 `Loaded whale-portrait.glb` 与 `Bound 1 skinned meshes, hemJoints=6`，无报错；实际手势拖拽观感与桌面新客户端待人工复验。
+
 ## 未发布 · 大肥鱼过膝白袜与裙摆交互
 
 - 头显与桌面本地肖像改用过膝白袜，袜口位于膝关节上方，配浅色罗纹和深蓝不透明内衬。旧模型需重新生成。

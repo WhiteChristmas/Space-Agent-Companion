@@ -47,8 +47,12 @@ function portraitMaterial(source,renderer,modelFile){
         vec3 stockLight=mix(vec3(0.68,0.71,0.82),vec3(1.0,0.995,1.0),stockLit);
         vec3 nylonSheen=vec3(0.97,0.98,1.0)*(pow(1.0-ndotv,1.8)*0.22);
         float aboveCuff=smoothstep(.622,.628,vClothUv.y);
+        float vBrief=.815+.055*vClothUv.x;
+        float isBrief=smoothstep(vBrief-.004,vBrief+.004,vClothUv.y);
         vec3 matte=paint*mix(vec3(.77,.72,.76),vec3(1.),stockLit);
-        outgoingLight=mix(max(skinTint,vec3(0.0))*stockLight+nylonSheen,matte,aboveCuff);
+        vec3 cottonBrief=paint*mix(vec3(.82,.84,.90),vec3(1.0,1.0,1.0),stockLit);
+        vec3 overStocking=mix(matte,cottonBrief,isBrief);
+        outgoingLight=mix(max(skinTint,vec3(0.0))*stockLight+nylonSheen,overStocking,aboveCuff);
       }else if(uMatType>0.5){
         // Plush matte fabric: soft wrap diffuse, anti-aliased twill micro-weave,
         // and subtle microfiber sheen on grazing folds.
@@ -101,7 +105,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let nextBlink=performance.now()+2800, blinkStart=-1
     const cloth=new HemSpring(),hemJoints=[]
     let grip=null,dragged=false
-    const hemActive=()=>hemJoints.length===2&&["idle","listen","talk","think"].includes(active?.getClip().name)
+    const hemActive=()=>hemJoints.length===6&&active!=null&&!["sitSeiza","jump","bow"].includes(active.getClip().name)
     function grab(e){
       dragged=false
       if(!hemActive()||!e.isPrimary||e.button!==0)return
@@ -186,12 +190,14 @@ export function Avatar({pet,modelFile,onPortrait}) {
       for(const {bone,base} of hemJoints)bone.quaternion.copy(base)
       mixer.update(dt);last=t
       if(grip&&!hemActive())release()
-      if(hemJoints.length===2){
+      if(hemJoints.length===6){
         cloth.step(dt)
-        for(const {bone,base,pitch,roll} of hemJoints){
+        const l=cloth.lift,s=cloth.side
+        for(const {bone,base,pitch,liftRoll,sideDir,sideRoll} of hemJoints){
           base.copy(bone.quaternion)
+          const roll=sideDir===0?sideRoll*s:sideDir*(liftRoll*l+sideRoll*Math.max(0,sideDir*s))
           bone.quaternion.multiply(turn.setFromEuler(angles.set(
-            -pitch*cloth.lift*Math.PI/180,0,roll*cloth.side*Math.PI/180)))
+            -pitch*l*Math.PI/180,0,roll*Math.PI/180)))
         }
       }
       const alpha=1-Math.exp(-dt/0.16)
@@ -235,11 +241,19 @@ export function Avatar({pet,modelFile,onPortrait}) {
       model.traverse(o=>{if(o.isBone&&o.name.toLowerCase()==="head")head=o})
       if(head)headBase.copy(head.quaternion)
       if(portrait&&modelFile==="whale.glb"){
-        for(const [name,pitch,roll] of [["SkirtFront",35,4],["HemFront",82,12]]){
+        const spec=[
+          ["SkirtFront",58,0,0,8],
+          ["HemFront",85,0,0,14],
+          ["SkirtRight",16,8,1,4],
+          ["HemRight",16,12,1,6],
+          ["SkirtLeft",16,8,-1,4],
+          ["HemLeft",16,12,-1,6],
+        ]
+        for(const [name,pitch,liftRoll,sideDir,sideRoll] of spec){
           const bone=model.getObjectByName(name)
-          if(bone?.isBone)hemJoints.push({bone,base:bone.quaternion.clone(),pitch,roll})
+          if(bone?.isBone)hemJoints.push({bone,base:bone.quaternion.clone(),pitch,liftRoll,sideDir,sideRoll})
         }
-        if(hemJoints.length!==2)hemJoints.length=0
+        if(hemJoints.length!==6)hemJoints.length=0
       }
       function gazeLayer(name){
         const clip=g.animations.find(a=>a.name===name)

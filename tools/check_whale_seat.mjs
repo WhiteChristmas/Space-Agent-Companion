@@ -34,10 +34,19 @@ function pose(j, a, arr, xyz, clipName, frame, transition, hem) {
   sample(clipName, frame, 1)
   if (transition) sample(transition.name, transition.weight * 4, transition.weight)
   if(hem){
-    for(const [name,pitch,roll] of [["SkirtFront",35,4],["HemFront",82,12]]){
+    const spec=[
+      ["SkirtFront",58,0,0,8],
+      ["HemFront",85,0,0,14],
+      ["SkirtRight",16,8,1,4],
+      ["HemRight",16,12,1,6],
+      ["SkirtLeft",16,8,-1,4],
+      ["HemLeft",16,12,-1,6],
+    ]
+    for(const [name,pitch,liftRoll,sideDir,sideRoll] of spec){
       const joint=objects[j.nodes.findIndex(node=>node.name===name)]
+      const roll=sideDir===0?sideRoll*hem.side:sideDir*(liftRoll*hem.lift+sideRoll*Math.max(0,sideDir*hem.side))
       joint.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(
-        -pitch*hem.lift*Math.PI/180,0,roll*hem.side*Math.PI/180)))
+        -pitch*hem.lift*Math.PI/180,0,roll*Math.PI/180)))
     }
   }
   objects.forEach((o) => {

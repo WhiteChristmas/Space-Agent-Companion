@@ -10,8 +10,10 @@ class StagePresenceTest {
 
     @Test fun hemGripIsSeparateFromTorsoAndClampsToTheModel() {
         assertTrue(hitsHem(.14f, .3f))
-        assertFalse(hitsHem(.23f, .31f))
-        assertFalse(hitsHem(0f, .11f))
+        assertTrue(hitsHem(0f, .12f))
+        assertTrue(hitsHem(.24f, .38f))
+        assertFalse(hitsHem(.30f, .31f))
+        assertFalse(hitsHem(0f, .04f))
         assertFalse(hitsHem(0f, .46f))
         val pull = HemPull().move(1000f, -500f)
         assertEquals(HemPull(1f, 1f), pull)

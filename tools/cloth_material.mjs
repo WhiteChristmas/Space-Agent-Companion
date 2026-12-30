@@ -93,11 +93,25 @@ export function buildLegAtlas(size=256){
       // The opaque underlayer shares the leg atlas and skinning, so it
       // follows the thighs without a second coplanar surface.
       const v=y/(size-1)
-      if(v>.77){
-        const trim=v<.79||v>.93
-        raw[k]=(trim?150:54)+rib
-        raw[k+1]=(trim?165:66)+rib
-        raw[k+2]=(trim?211:118)+rib
+      const vBrief=.815+.055*(x/(size-1))
+      if(v>vBrief){
+        const rib1=Math.round(Math.sin(2*Math.PI*x/4))
+        const lace=v<vBrief+.016
+        const waist=v>.945
+        if(lace){
+          const scallop=((x&7)<4)?1:0
+          raw[k]=Math.min(255,(scallop?236:246)+rib1)
+          raw[k+1]=Math.min(255,(scallop?240:248)+rib1)
+          raw[k+2]=Math.min(255,(scallop?252:255))
+        }else if(waist){
+          raw[k]=Math.min(255,238+rib1)
+          raw[k+1]=Math.min(255,241+rib1)
+          raw[k+2]=Math.min(255,252+rib1)
+        }else{
+          raw[k]=Math.max(0,Math.min(255,249+rib1))
+          raw[k+1]=Math.max(0,Math.min(255,250+rib1))
+          raw[k+2]=Math.max(0,Math.min(255,254))
+        }
         continue
       }
       // Atlas V=.625 is y=.314, above the knee hinge at .255.
