@@ -2,6 +2,8 @@
 // CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 33 expressive body animations
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
 // Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
+import { faceTint, irisMask, footprint, knitRoughness } from "./vrm_surface.mjs"
+import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm } from "./whale_arms.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -361,6 +363,14 @@ function pngChunk(type, data) {
   const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([tag, data])), 0)
   return Buffer.concat([len, tag, data, crc])
 }
+function roughnessPng(size, sample) {
+  const raw = Buffer.alloc(size * (1 + size * 3))
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    raw[y * (1 + size * 3) + 2 + x * 3] = Math.round(255 * sample(x, y))
+  }
+  return rgbPng(size, size, raw)
+}
+
 function buildLegBriefsPng() {
   const W = 1024, H = 1024
   const stride = W * 3 + 1
@@ -443,6 +453,10 @@ function buildLegBriefsPng() {
       raw[pOff + 2] = clamp(b)
     }
   }
+  return rgbPng(W, H, raw)
+}
+
+function rgbPng(W, H, raw) {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(W, 0)
   ihdr.writeUInt32BE(H, 4)
@@ -644,6 +658,9 @@ export function prepareVrmWhale({
     if (!doc.extensionsUsed.length) delete doc.extensionsUsed
   }
   for (const n of doc.nodes) stripExt(n)
+  // Trilinear minification uses the projected texel footprint of each eye.
+  for (const sampler of doc.samplers) sampler.minFilter = 9987
+  doc.extensionsUsed = [...new Set([...(doc.extensionsUsed || []), "KHR_materials_anisotropy", "KHR_materials_sheen"])]
   const CLOTH_MATS = new Set(["Material_upper_body", "Material_lower_body", "Material_accessories"])
   for (const m of doc.materials || []) {
     stripExt(m)
@@ -651,13 +668,21 @@ export function prepareVrmWhale({
     const pbr = (m.pbrMetallicRoughness ||= {})
     pbr.metallicFactor = 0
     pbr.roughnessFactor = 1
+    if (m.name === "Material_hair") {
+      pbr.roughnessFactor = .54
+      m.extensions = { KHR_materials_anisotropy: { anisotropyStrength: .58, anisotropyRotation: 1.5708 } }
+    }
+    if (m.name === "Material_skin_unified") pbr.roughnessFactor = .8
+    if (CLOTH_MATS.has(m.name)) {
+      m.extensions = { KHR_materials_sheen: { sheenColorFactor: [.085,.095,.14], sheenRoughnessFactor: .74 } }
+    }
     const base = pbr.baseColorFactor ? [...pbr.baseColorFactor] : [1, 1, 1, 1]
     if (!desktop) {
       // Give cloth materials stronger PBR lighting (76/24) so normal-mapped embroidery,
       // twill weave & metallic gold trim read richly without crushing navy folds to black.
       const isCloth = CLOTH_MATS.has(m.name)
-      const litW = isCloth ? 0.76 : 0.42
-      const emW = isCloth ? 0.24 : 0.58
+      const litW = isCloth ? .76 : ["Material_head.001", "DeepSeek_Mouth_LipSkin"].includes(m.name) ? .32 : m.name === "Material_hair" ? .62 : .42
+      const emW = 1 - litW
       if (pbr.baseColorTexture) {
         const texIdx = pbr.baseColorTexture.index
         pbr.baseColorFactor = [base[0] * litW, base[1] * litW, base[2] * litW, base[3] ?? 1]
@@ -750,6 +775,16 @@ export function prepareVrmWhale({
     return doc.images.push({ bufferView: bvIdx, mimeType, name }) - 1
   }
 
+  function roughTexture(name, size, sample) {
+    const source = appendBytes(roughnessPng(size, sample), "image/png", name)
+    return { index: doc.textures.push({ sampler: 0, source }) - 1 }
+  }
+  function colors(bytes) {
+    const id = appendAccessor(new Uint8Array(bytes), "VEC4", 5121)
+    doc.accessors[id].normalized = true
+    return id
+  }
+
   // Synthesize 1:1 UV cloth PBR normal + metallicRoughness maps (no KHR_texture_transform).
   {
     const jobs = []
@@ -814,6 +849,33 @@ export function prepareVrmWhale({
     const byteLen = out.byteLength
     Buffer.from(origBin.buffer, origBin.byteOffset + off, byteLen).copy(Buffer.from(out.buffer))
     return { data: out, width: w, componentType: a.componentType, count: a.count }
+  }
+
+  // Bake only local folds: separate garment pieces avoid freezing a hand
+  // shadow on the dress when the arms move away.
+  for (const mesh of doc.meshes) for (const prim of mesh.primitives) {
+    const material = doc.materials[prim.material]
+    if (!CLOTH_MATS.has(material.name) || doc.accessors[prim.indices].count < 6000) continue
+    const attr = prim.attributes
+    const pos = readAcc(attr.POSITION).data
+    for (let i = 0; i < pos.length; i += 3) {
+      pos[i] /= 2
+      pos[i+1] /= 2
+      pos[i+2] = (pos[i+2] - .26) / 2
+    }
+    const normals = readAcc(attr.NORMAL).data
+    const tint = portraitShading(pos, normals, readAcc(prim.indices).data)
+    for (let i = 0; i < tint.length; i += 4) {
+      // Shade the turned-under edge of the lace, leaving outward faces bright.
+      const k = i / 4 * 3 + 1
+      const lining = material.name === "Material_lower_body" && pos[k] > .08 && pos[k] < .15
+        ? 44 * smooth(.2, .85, -normals[k]) : 0
+      const shadow = 255 - tint[i] + lining
+      tint[i] = Math.round(255 - .42 * shadow)
+      tint[i+1] = Math.round(255 - .39 * shadow)
+      tint[i+2] = Math.round(255 - .31 * shadow)
+    }
+    attr.COLOR_0 = colors(tint)
   }
 
   // Keep the roots on the head, but let the ends of long locks hang
@@ -945,7 +1007,8 @@ export function prepareVrmWhale({
       pbrMetallicRoughness: {
         baseColorTexture: { index: texIdx },
         metallicFactor: 0,
-        roughnessFactor: desktop ? 0.78 : 0.72,
+        roughnessFactor: 1,
+        metallicRoughnessTexture: roughTexture("KnitFinish", 256, (x, y) => knitRoughness((y + .5)/256, (x + .5)/256)),
         baseColorFactor: desktop ? [1, 1, 1, 1] : [0.58, 0.58, 0.58, 1],
       },
     }
@@ -1051,6 +1114,16 @@ export function prepareVrmWhale({
     if (leftCount < 120 || rightCount < 120) {
       throw Error(`Expected >=120 iris/highlight verts per eye, got L=${leftCount} R=${rightCount}`)
     }
+    const isEye = i => newJnt[4*i] === eyeLSkinIdx || newJnt[4*i] === eyeRSkinIdx
+    const size = 512
+    const mask = irisMask(size, readAcc(headPrim.attributes.TEXCOORD_0).data, idxA.data, isEye)
+    const face = doc.materials[headPrim.material].pbrMetallicRoughness
+    face.metallicRoughnessTexture = roughTexture("IrisGloss", size, (x,y) => mask[y*size+x] ? .28 : .87)
+    const tint = new Uint8Array(nV * 4).fill(255)
+    for (let i=0; i<nV; i++) if (!isEye(i)) {
+      tint.set(faceTint(...posA.data.subarray(i*3, i*3+3)), i*4)
+    }
+    headPrim.attributes.COLOR_0 = colors(tint)
     headPrim.attributes.JOINTS_0 = appendAccessor(newJnt, "VEC4", jntA.componentType, false)
     headPrim.attributes.WEIGHTS_0 = appendAccessor(newWgt, "VEC4", 5126, false)
     console.log(`VRM eye skinning: eye.L (joint ${eyeLSkinIdx})=${leftCount} verts, eye.R (joint ${eyeRSkinIdx})=${rightCount} verts`)
@@ -1692,6 +1765,21 @@ export function prepareVrmWhale({
     animations.push({ name: "gazePitch", samplers: vSamplers, channels: vChannels })
   }
 
+  // No extra skeleton, face channels or camera permission needed.
+  const shadow = footprint()
+  const shadowMaterial = doc.materials.push({
+    name: "ContactShadow", alphaMode: "BLEND", doubleSided: true,
+    pbrMetallicRoughness: { baseColorFactor: [.028,.023,.068,1], roughnessFactor: 1, metallicFactor: 0 },
+  }) - 1
+  const shadowMesh = doc.meshes.push({ name: "ContactShadow", primitives: [{
+    attributes: {
+      POSITION: appendAccessor(new Float32Array(shadow.pos), "VEC3", 5126, true),
+      COLOR_0: colors(shadow.rgba),
+    },
+    indices: appendAccessor(new Uint16Array(shadow.indices), "SCALAR", 5123, true),
+    material: shadowMaterial,
+  }] }) - 1
+  doc.scenes[doc.scene ?? 0].nodes.push(doc.nodes.push({ name: "ContactShadow", mesh: shadowMesh }) - 1)
   doc.animations = animations
   doc.buffers[0].byteLength = offset
 

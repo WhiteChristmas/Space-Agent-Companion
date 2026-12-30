@@ -105,6 +105,20 @@ for(const role of ["whale","dragon"]){
         assert.ok(cm?.normalTexture,`${cname} missing normalTexture`)
         assert.ok(cm?.pbrMetallicRoughness?.metallicRoughnessTexture,`${cname} missing metallicRoughnessTexture`)
       }
+      const byName = name => doc.materials.find(m=>m.name===name)
+      const shadow = doc.meshes.find(m=>m.name==="ContactShadow").primitives[0]
+      assert.equal(doc.materials[shadow.material].alphaMode,"BLEND")
+      assert.ok(doc.accessors[shadow.attributes.POSITION].min[1]>=0)
+      assert.ok(doc.accessors[shadow.attributes.COLOR_0].normalized)
+      assert.ok(doc.samplers.every(s=>s.minFilter===9987))
+      assert.ok(byName("Material_hair").extensions.KHR_materials_anisotropy.anisotropyStrength>0)
+      for(const name of ["Material_head.001","WhaleStockingsBriefs"]){
+        const finish=byName(name).pbrMetallicRoughness.metallicRoughnessTexture.index
+        assert.equal(doc.images[doc.textures[finish].source].mimeType,"image/png")
+      }
+      const skirt=doc.nodes.find(n=>n.name==="Spring_59_skirt")
+      const attrs=doc.meshes[skirt.mesh].primitives[0].attributes
+      assert.equal(doc.accessors[attrs.COLOR_0].count,doc.accessors[attrs.POSITION].count)
       console.log(role+" (VRM)",target,{triangles:triTotal,meshes:doc.meshes.length,clips:names.length,materials:doc.materials.length,morphs:headMesh.extras.targetNames.length})
       continue
     }

@@ -246,38 +246,33 @@ export function Avatar({pet,modelFile,onPortrait}) {
       scene.add(model)
       if(portrait&&modelFile!=="avatar.glb"){
         isVrm=Boolean(g.parser.json.asset.extras?.vrm)
-        model.userData.painted=!isVrm
+        model.userData.painted=true
         model.traverse(o=>{if(o.isMesh){
           const source=o.material
           if(isVrm){
-            if(source.map)source.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
-            if(source.normalMap||source.roughnessMap){
-              o.material=new THREE.MeshPhysicalMaterial({
-                map:source.map||null,
-                normalMap:source.normalMap||null,
-                normalScale:source.normalScale?source.normalScale.clone():new THREE.Vector2(0.82,0.82),
-                roughnessMap:source.roughnessMap||null,
-                metalnessMap:source.metalnessMap||null,
-                roughness:source.roughness??1,
-                metalness:source.metalness??1,
-                color:source.color?source.color.clone():new THREE.Color(1,1,1),
-                sheen:0.35,
-                sheenRoughness:0.65,
-                sheenColor:new THREE.Color(0xcbd6ff),
-                side:THREE.DoubleSide,
-              })
-            }else{
-              o.material=new THREE.MeshLambertMaterial({
-                map:source.map||null,
-                color:source.color?source.color.clone():new THREE.Color(1,1,1),
-                side:THREE.DoubleSide,
-              })
+            // GLTFLoader has already resolved anisotropy, sheen, vertex tint
+            // and the separate iris/knit roughness maps. Preserve those layers.
+            for(const map of [source.map,source.normalMap,source.roughnessMap]){
+              if(map)map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+            }
+            if(source.name==="ContactShadow"){
+              source.depthWrite=false
+              source.forceSinglePass=true
+            }
+            if(source.name.startsWith("Material_head")||source.name==="Material_skin_unified"||source.name==="DeepSeek_Mouth_LipSkin"){
+              // Soft fill on the diffuse layer leaves the specular eye response intact.
+              source.onBeforeCompile=shader=>{
+                shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+                  outgoingLight += (diffuseColor.rgb - totalDiffuse) * .68;
+                  #include <opaque_fragment>
+                `)
+              }
             }
             if(o.morphTargetDictionary?.EA_blink!==undefined)headMeshes.push(o)
           }else{
             o.material=portraitMaterial(source,renderer,modelFile)
           }
-          source.dispose()
+          if(o.material!==source)source.dispose()
         }})
       }
       fit()
@@ -365,7 +360,14 @@ export function Avatar({pet,modelFile,onPortrait}) {
       clearTimeout(seatTimer)
       for(const [type,fn] of Object.entries(handlers))el.removeEventListener(type,fn,true)
       closed=true;resize.disconnect();cancelAnimationFrame(frame);act.current=null
-      scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();o.skeleton?.dispose()}})
+      const textures=new Set()
+      scene.traverse(o=>{if(o.isMesh){
+        o.geometry.dispose()
+        for(const value of Object.values(o.material))if(value?.isTexture)textures.add(value)
+        o.material.dispose()
+        o.skeleton?.dispose()
+      }})
+      textures.forEach(t=>t.dispose())
       renderer.dispose();renderer.domElement.remove()
     }
   },[modelFile])

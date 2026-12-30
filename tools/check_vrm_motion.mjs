@@ -48,6 +48,7 @@ for(const x of [256,768]){
 const groups={}
 const meshes=[]
 for(const m of j.meshes)for(const p of m.primitives){
+  if(j.materials[p.material].name==="ContactShadow")continue
   const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes
   const pos=arrays[POSITION],joint=arrays[JOINTS_0],w=arrays[WEIGHTS_0],idx=arrays[p.indices]
   const offset=meshes.reduce((n,x)=>n+x.pos.length/3,0)
