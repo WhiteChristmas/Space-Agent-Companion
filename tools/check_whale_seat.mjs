@@ -90,7 +90,7 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     if (/^(Left|Right)(Shin|Foot)$/.test(n)) return n.startsWith("Left") ? "Left" : "Right"
     if (/^(Left|Right)Thigh$/.test(n)) return n.startsWith("Left") ? "LeftKnee" : "RightKnee"
     if (/^(Skirt|Hem)/.test(n)) return "Dress"
-    if (/^(Left|Right)(Elbow|Hand|Fingers)$/.test(n) && w > 0.4 && y < 0.56) return "Hand"
+    if (/^(Left|Right)(Elbow|Hand|(?:Thumb|Index|Middle|Ring|Pinky)(?:Tip)?)$/.test(n) && w > 0.4 && y < 0.56) return "Hand"
   }
   for (let i = 0; i < ids.length; i += 3) {
     let g = group(ids[i])
@@ -186,6 +186,41 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
       if (overlap) issues.push(`${file} ${label} overlap ${x}/${y}`)
     }
   }
+  // Include the full hand surface, not just joints. Wave at a normal viewing
+  // height, maintain a distinct finger fan, and clear the apron on the way up.
+  const tipIds = ["Thumb","Index","Middle","Ring","Pinky"].map(name=>{
+    const id=bones.indexOf("Right"+name+"Tip")
+    const selected=[...new Set(idParts[4])].filter(i=>J[4*i+2]===id&&W[4*i+2]>.85)
+    assert.ok(id>=0&&selected.length>=3, name+" has no skinned fingertip")
+    return selected
+  })
+  let armSamples=0
+  for(const anim of j.animations){
+    if(anim.name==="sitSeiza"||anim.channels.length<10)continue
+    const last=j.accessors[anim.samplers[0].input].count-1
+    const greeting=["wave","hello"].includes(anim.name)
+    const steps=greeting?last:8
+    for(let i=0;i<=steps;i++){
+      const f=i*last/steps
+      xyz.set(rest)
+      pose(j,a,arr,xyz,anim.name,f)
+      armSamples++
+      for(const g of [geoms.Hand,geoms.Dress])g.boundsTree.refit()
+      if(geoms.Hand.boundsTree.bvhcast(geoms.Dress.boundsTree,mat,{
+        intersectsTriangles:(a,b)=>a.intersectsTriangle(b)
+      }))issues.push(file+" "+anim.name+" f"+f+" hand/dress overlap")
+      if(greeting&&i===Math.floor(steps/2)){
+        const tips=tipIds.map(ids=>{
+          const v=new T.Vector3()
+          for(const id of ids)v.add(new T.Vector3().fromArray(xyz,3*id))
+          return v.divideScalar(ids.length)
+        })
+        assert.ok(tips[2].y>.72&&tips[0].x<tips[4].x,"wave must raise and turn the palm")
+        for(let k=1;k<tips.length;k++)assert.ok(tips[k].distanceTo(tips[k-1])>.006,"collapsed fingers")
+      }
+    }
+  }
+  console.log(file,"standing arm samples",armSamples)
   console.log(file, samples.length, "samples", "floorMin=", floorMin.toFixed(4), "issues=", issues.length)
 
   // --- W-P0-4 Regression Gate 1: Topology check (body/cloth/stocking primitives) ---
@@ -200,7 +235,7 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     vWeld[i] = id
   }
   const edgeCnt = new Map()
-  const bodyStockIds = idParts.slice(0, 3) // exclude open eyelid crescent shells
+  const bodyStockIds = [...idParts.slice(0, 3), idParts[4]] // exclude open eyelid crescent shells
   for (const part of bodyStockIds) {
     for (let i = 0; i < part.length; i += 3) {
       const w0 = vWeld[part[i]], w1 = vWeld[part[i + 1]], w2 = vWeld[part[i + 2]]

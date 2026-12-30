@@ -107,7 +107,7 @@ function buildWhiteStockingPng(size=64){
   ])
 }
 
-function buildEyelidPng(size=64){
+function buildSkinPng(size=64,hand=false){
   // Porcelain anime skin gradient matching sampled NoseBridge/CheekL RGB(244,224,226)->(238,212,216),
   // with a crisp tapered dark-navy eyelash line RGB(30,41,71) along the bottom rim (v = 0.80..1.0).
   const stride=1+size*3
@@ -116,16 +116,16 @@ function buildEyelidPng(size=64){
     const v=y/(size-1)
     const row=y*stride
     raw[row]=0
-    const skinR=244+(238-244)*v
-    const skinG=224+(212-224)*v
-    const skinB=226+(216-226)*v
+    const skinR=hand?255-32*v:244+(238-244)*v
+    const skinG=hand?243-65*v:224+(212-224)*v
+    const skinB=hand?241-57*v:226+(216-226)*v
     for(let x=0;x<size;x++){
       const u=x/(size-1)
       const edgeTaper=Math.sin(Math.PI*Math.min(1,Math.max(0,u)))
       const lashThickness=.13+.09*Math.pow(edgeTaper,.65)
       const lashStart=1-lashThickness
       const d=(v-lashStart)/.05
-      const lashAlpha=Math.max(0,Math.min(1,d))*Math.pow(edgeTaper,.25)
+      const lashAlpha=hand?0:Math.max(0,Math.min(1,d))*Math.pow(edgeTaper,.25)
       const k=row+1+x*3
       raw[k]=Math.round(skinR*(1-lashAlpha)+30*lashAlpha)
       raw[k+1]=Math.round(skinG*(1-lashAlpha)+41*lashAlpha)
@@ -144,7 +144,7 @@ function buildEyelidPng(size=64){
   ])
 }
 
-export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appendView,stockingIndices=null,eyelidIndices=null){
+export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appendView,stockingIndices=null,eyelidIndices=null,handIndices=null){
   const body=[],cloth=[]
   for(let i=0;i<indices.length;i+=3){
     const a=indices[i],b=indices[i+1],c=indices[i+2]
@@ -286,7 +286,7 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
       type:"SCALAR",
       ...minMax(eyelidIndices),
     })-1
-    const lidPng=buildEyelidPng(64)
+    const lidPng=buildSkinPng(64)
     const lidPngView=appendView(lidPng)
     const lidImgIdx=doc.images.push({
       name:"whale-eyelid.png",
@@ -318,5 +318,19 @@ export function applyWhaleClothMaterial(doc,indices,clothMask,desktop,store,appe
     lidTris=eyelidIndices.length/3
   }
 
+  if(handIndices){
+    const indices=doc.accessors.push({bufferView:appendView(handIndices,34963),componentType:5125,
+      type:"SCALAR",count:handIndices.length,...minMax(handIndices)})-1
+    const source=doc.images.push({name:"whale-hand.png",bufferView:appendView(buildSkinPng(64,true)),mimeType:"image/png"})-1
+    const index=doc.textures.push({source})-1
+    const skin={name:"WhaleHand",pbrMetallicRoughness:{baseColorTexture:{index},metallicFactor:0,roughnessFactor:.86}}
+    if(!desktop){
+      skin.pbrMetallicRoughness.baseColorFactor=[.42,.42,.42,1]
+      skin.emissiveTexture={index}
+      skin.emissiveFactor=[.58,.58,.58]
+    }
+    const material=doc.materials.push(skin)-1
+    doc.meshes[0].primitives.push({attributes:{...basePrim.attributes},indices,material})
+  }
   console.log("whale cloth split:",bodyIdx.length/3,"body tris,",clothIdx.length/3,"cloth tris,",stockTris,"stocking tris,",lidTris,"eyelid tris, normal PNG",png.length,"bytes")
 }

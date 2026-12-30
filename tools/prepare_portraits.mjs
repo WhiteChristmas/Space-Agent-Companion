@@ -1,3 +1,4 @@
+import {rebuildHands} from "./whale_hands.mjs"
 // Prepare locally supplied AI Girls 3D v1.0.0 GLBs. Never download or publish assets.
 import {rigWhale} from "./whale_rig.mjs"
 import {rigDragon} from "./dragon_rig.mjs"
@@ -82,9 +83,10 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     if(idx===3)uvOut=out
     if(role!=="whale")store(idx,out)
   }
-  let workIndices=indices, stockingIndices=null, eyelidIndices=null, legTags=null
+  let handIndices=null, workIndices=indices, stockingIndices=null, eyelidIndices=null, legTags=null
   if(role==="whale"){
-    const rebuilt=rebuildWhaleLegs(positions,rotatedNormals,uvOut,indices)
+    const rebuilt=rebuildHands(rebuildWhaleLegs(positions,rotatedNormals,uvOut,indices),opt,desktop)
+    handIndices=rebuilt.handIndices
     const withLids=addWhaleEyelids(rebuilt.positions,rebuilt.normals,rebuilt.uv,rebuilt.legTags)
     positions=withLids.positions
     rotatedNormals=withLids.normals
@@ -138,7 +140,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
     return doc.accessors.push({bufferView,type,count:data.length/width,componentType:data instanceof Uint16Array?5123:5126})-1
   },legTags)
   if(role==="whale"){
-    applyWhaleClothMaterial(doc,workIndices,clothMask,desktop,store,appendView,stockingIndices,eyelidIndices)
+    applyWhaleClothMaterial(doc,workIndices,clothMask,desktop,store,appendView,stockingIndices,eyelidIndices,handIndices)
   }
   doc.buffers[0].byteLength=offset
   doc.asset.copyright="AI Girls 3D / ZipZipPipe"+(role==="whale"?" / 上善无形 / CC BY-NC-SA 4.0":" / noncommercial local display")

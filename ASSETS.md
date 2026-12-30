@@ -50,9 +50,9 @@ git check-ignore app/src/main/assets/whale-portrait.glb app/src/main/assets/drag
 
 头显版每个模型上限 12 万三角形。仅构建头显版时可跳过第二次生成和双端检查。桌面版上限 32 万三角形，输出到 `build/portraits/`。双端检查核对文件摘要、贴图、索引、法线、动画和头显版面部采样区顶点数。采样区仅适用于上述固定版本，无法代替目视验收。
 
-本地大肥鱼有 39 个关节（含 `Spine`、`BackHairL`/`BackHairR`、`LeftElbow`/`RightElbow`/`LeftHand`/`RightHand`/`LeftFingers`/`RightFingers`、3D 上眼睑 `EyelidL`/`EyelidR`、三段父子腿骨及 8 骨骼 2 层径向裙摆），白龙娘有 17 个。大肥鱼有 33 段身体动作（含 `Root`、脊柱、后发、手指与 6 根腿骨复位轨道，35 通道）及 4 个面部控制层 `jawLevel`、`blinkLevel`、`gazeLevel`、`gazePitch`；白龙娘有 33 段身体动作与 3 个面部控制层。大肥鱼拆分为 4 个共享顶点材质：`body`、`WhaleCloth`（128×128 斜纹法线 + `KHR_texture_transform` + `KHR_materials_sheen`）、`WhaleStocking`（[whale_legs.mjs](tools/whale_legs.mjs) 重建完整白丝双腿与骨盆底裆 + 非流形清理/封盖，64×64 丝白针织贴图）与 `WhaleEyelid`（[whale_eyelids.mjs](tools/whale_eyelids.mjs) 弧形 3D 上眼睑 + 睫毛贴图）。瞳孔骨骼驱动贴图所在的面部网格。两端重新生成并重建后生效。旧版无动画文件仍可静态显示。
+本地大肥鱼有 57 个关节（含 `Spine`、`BackHairL`/`BackHairR`、`LeftElbow`/`RightElbow`/`LeftHand`/`RightHand`、十指各两段指骨、3D 上眼睑 `EyelidL`/`EyelidR`、三段父子腿骨及 8 骨骼 2 层径向裙摆），白龙娘有 17 个。大肥鱼有 33 段身体动作（含 `Root`、脊柱、后发、手指与 6 根腿骨复位轨道，53 通道）及 4 个面部控制层 `jawLevel`、`blinkLevel`、`gazeLevel`、`gazePitch`；白龙娘有 33 段身体动作与 3 个面部控制层。大肥鱼拆分为 5 个共享顶点材质：`body`、`WhaleCloth`（128×128 斜纹法线 + `KHR_texture_transform` + `KHR_materials_sheen`）、`WhaleStocking`（[whale_legs.mjs](tools/whale_legs.mjs) 重建完整白丝双腿与骨盆底裆 + 非流形清理/封盖，64×64 丝白针织贴图）、`WhaleHand`（[双手重建与指骨](tools/whale_hands.mjs)）与 `WhaleEyelid`（[whale_eyelids.mjs](tools/whale_eyelids.mjs) 弧形 3D 上眼睑 + 睫毛贴图）。瞳孔骨骼驱动贴图所在的面部网格。两端重新生成并重建后生效。旧版无动画文件仍可静态显示。
 
-两个生成命令均可加 `--whale` 只生成大肥鱼。生成两档后可单独检查日式跪坐（`sitSeiza`）。脚本每秒采样 48 次，按四元数球面插值还原蒙皮，检查左右腿及鞋、前臂及手部、8 骨骼径向裙摆之间的三角形相交、裙摆外扩、`f224` 站直复位与地面高度。另检查跪坐中段手部间距及站姿两端与听、说、挥手的 54 个混合姿势。不覆盖混合接缝、头发、采样点之间的瞬时穿插或设备运行时调度。
+两个生成命令均可加 `--whale` 只生成大肥鱼。生成两档后可单独检查日式跪坐（`sitSeiza`）。脚本每秒采样 48 次，按四元数球面插值还原蒙皮，检查左右腿及鞋、前臂及手部、8 骨骼径向裙摆之间的三角形相交、裙摆外扩、`f224` 站直复位与地面高度。另对 32 段站姿动作采样，检查手与裙摆相交、挥手高度及指尖间距。检查跪坐中段手部间距及站姿两端与听、说、挥手的 54 个混合姿势。不覆盖混合接缝、头发、采样点之间的瞬时穿插或设备运行时调度。
 
 ```powershell
 npm.cmd install --prefix build/seatqa --no-save --ignore-scripts --no-audit --no-fund three@0.188.0 three-mesh-bvh@0.10.1

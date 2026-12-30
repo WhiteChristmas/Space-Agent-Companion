@@ -16,7 +16,7 @@ for(const role of ["whale","dragon"]){
     assert.equal(b.readUInt32LE(8),b.length)
     const prims=doc.meshes[0].primitives
     const prim=prims[0],attr=prim.attributes
-    assert.equal(prims.length,role==="whale"?4:1)
+    assert.equal(prims.length,role==="whale"?5:1)
     for(const p of prims){
       assert.deepEqual(p.attributes,attr)
     }
@@ -57,7 +57,7 @@ for(const role of ["whale","dragon"]){
     {
       const skin=doc.skins[doc.nodes[0].skin]
       const bones=skin.joints.map(i=>doc.nodes[i].name)
-      assert.equal(bones.length,role==="whale"?39:17)
+      assert.equal(bones.length,role==="whale"?57:17)
       const pupils=["pupilL","pupilR"]
       const head=doc.nodes[skin.joints[bones.indexOf("Head")]]
       for(const name of pupils)assert.ok(head.children.includes(skin.joints[bones.indexOf(name)]))
@@ -94,11 +94,22 @@ for(const role of ["whale","dragon"]){
         const gaze=["gazeLevel","gazePitch"].includes(anim.name)
         if(gaze)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),pupils)
         if(blink)assert.deepEqual(anim.channels.map(c=>doc.nodes[c.target.node].name),["EyelidL","EyelidR"])
-        assert.equal(anim.channels.length,gaze?2:blink?2:role==="dragon"?(jaw?1:15):jaw?5:35)
+        assert.equal(anim.channels.length,gaze?2:blink?2:role==="dragon"?(jaw?1:15):jaw?5:53)
+        if(role==="whale"&&!jaw&&!blink&&!gaze){
+          const tracked=new Set(anim.channels.map(c=>doc.nodes[c.target.node].name))
+          for(const side of ["Left","Right"]){
+            for(const finger of ["Thumb","Index","Middle","Ring","Pinky"]){
+              const base=side+finger,tip=base+"Tip"
+              assert.ok(tracked.has(base)&&tracked.has(tip),anim.name+" missing "+base)
+              const node=doc.nodes[skin.joints[bones.indexOf(base)]]
+              assert.ok(node.children.includes(skin.joints[bones.indexOf(tip)]))
+            }
+          }
+        }
         if(role==="whale"&&anim.name==="idle"){
           const targets=new Map(anim.channels.map(c=>[doc.nodes[c.target.node].name,c.target.path]))
           assert.equal(targets.get("Root"),"translation")
-          for(const b of ["Spine","Chest","BackHairL","BackHairR","LeftFingers","RightFingers","LeftThigh","LeftShin","LeftFoot","RightThigh","RightShin","RightFoot"]){
+          for(const b of ["Spine","Chest","BackHairL","BackHairR","LeftIndex","RightIndex","LeftThigh","LeftShin","LeftFoot","RightThigh","RightShin","RightFoot"]){
             assert.equal(targets.get(b),"rotation","idle missing rest track for "+b)
           }
         }
@@ -124,6 +135,8 @@ for(const role of ["whale","dragon"]){
       }
     }
     if(role==="whale"){
+      assert.equal(doc.materials[prims[4].material].name,"WhaleHand")
+      assert.ok(doc.accessors[prims[4].indices].count/3 >= (target==="headset"?4300:11000))
       const cloth=doc.materials[prims[1].material]
       assert.equal(cloth.name,"WhaleCloth")
       assert.equal(cloth.doubleSided,true)
