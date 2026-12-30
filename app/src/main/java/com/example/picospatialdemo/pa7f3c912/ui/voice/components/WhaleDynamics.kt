@@ -1,0 +1,138 @@
+package com.example.picospatialdemo.pa7f3c912.ui.voice.components
+
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.SkeletonPoseComponent
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+
+/** One simulation for the entire VRM. Read the pose once before writing to the skinned meshes. */
+internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) {
+    private val poses = meshes.map { it.second }
+    private val meshNames = meshes.map { it.first.getName() }
+    private class Bone(val name: String, val parent: Bone?, val spring: SecondaryPoint?, val inertia: JointInertia?) {
+        lateinit var point: MotionVec
+        lateinit var orientation: MotionRotation
+        var bind: MotionVec? = null
+        lateinit var targets: List<SkeletonPoseComponent>
+        var input: Quat? = null
+        var output: Quat? = null
+    }
+    private val bones = linkedMapOf<String, Bone>()
+    private val segments = mutableListOf<Triple<Bone,Bone,Float>>()
+    private var reported = false
+    private var lastClip: String? = null
+    private val source = poses.first()
+    private val names = source.getJointNames().toSet()
+    // Only the weighted submeshes need spring translations. Fall back to all
+    // poses if the importer does not preserve the VRM submesh names.
+    private fun targets(name: String): List<SkeletonPoseComponent> {
+        val ids = when {
+            name.startsWith("DS_skirt") -> setOf("59")
+            name.startsWith("DS_hair_01") -> setOf("01","32","47","48")
+            name.startsWith("DS_hair_31") -> setOf("04","31")
+            name.startsWith("DS_hair_51") -> setOf("03","51")
+            name.startsWith("DS_hair_56") -> setOf("30","56","57")
+            name.startsWith("DS_hair_40") -> setOf("13","14","19","20","40","42")
+            else -> return poses
+        }
+        val selected = poses.filterIndexed { i,_ -> ids.any { meshNames[i].startsWith("Spring_${it}_") } }
+        return if (selected.size == ids.size) selected else poses
+    }
+    private fun add(name: String, parent: String? = null, hair: Boolean? = null, smooth: Boolean = false) {
+        if (name !in names || (parent != null && parent !in bones)) return
+        bones[name] = Bone(name, bones[parent], hair?.let { SecondaryPoint(it) }, if (smooth) JointInertia() else null).also { it.targets = targets(name) }
+    }
+    private fun segment(a: String, b: String, r: Float) {
+        segments.add(Triple(bones[a] ?: return, bones[b] ?: return, r))
+    }
+    init {
+        add("hips")
+        add("spine","hips", smooth=true)
+        add("chest","spine", smooth=true)
+        add("neck","chest", smooth=true)
+        add("head","neck")
+        for (s in listOf("L","R")) {
+            add("shoulder.$s","chest", smooth=true)
+            add("upper_arm.$s","shoulder.$s", smooth=true)
+            add("lower_arm.$s","upper_arm.$s", smooth=true)
+            add("hand.$s","lower_arm.$s", smooth=true)
+            add("middle_proximal.$s","hand.$s")
+            add("upper_leg.$s","hips")
+            add("lower_leg.$s","upper_leg.$s")
+            add("foot.$s","lower_leg.$s")
+            segment("upper_arm.$s","lower_arm.$s",.075f)
+            segment("lower_arm.$s","hand.$s",.065f)
+            segment("hand.$s","middle_proximal.$s",.059f)
+            segment("upper_leg.$s","lower_leg.$s",.092f)
+            segment("lower_leg.$s","foot.$s",.067f)
+            add("DS_skirtFold_${s}_Upper","hips")
+            add("DS_skirtFold_${s}_Lower","DS_skirtFold_${s}_Upper",false)
+        }
+        add("DS_skirtFold_C_UpperL","hips")
+        add("DS_skirtFold_C_UpperR","DS_skirtFold_C_UpperL")
+        add("DS_skirtFold_C_LowerL","DS_skirtFold_C_UpperR",false)
+        for (i in listOf(1, 5, 6, 8)) {
+            add("DS_skirt_${i}_01","hips")
+            add("DS_skirt_${i}_02","DS_skirt_${i}_01",false)
+        }
+        for (id in listOf("01_1","01_2","01_3","31_1","51_1","56_1","40_1","40_2")) {
+            val prefix = "DS_hair_${id}_0"
+            add(prefix+"1","head")
+            add(prefix+"2",prefix+"1")
+            add(prefix+"3",prefix+"2",true)
+        }
+    }
+    // Some native animation channels retain the last post-update write.
+    fun restoreRotations() {
+        for (b in bones.values) {
+            val old = b.output ?: continue
+            val q = source.getJointTransform(b.name)?.quaternion ?: continue
+            if (kotlin.math.abs(q.x*old.x+q.y*old.y+q.z*old.z+q.w*old.w) > .9999999f) {
+                val raw = b.input ?: continue
+                for (pose in poses) pose.setJointRotation(b.name, raw)
+            }
+            b.output = null
+        }
+    }
+    fun step(dt: Float, clip: String?) {
+        val changed = clip != lastClip && lastClip != null
+        lastClip = clip
+        for (b in bones.values) {
+            val local = source.getJointTransform(b.name) ?: return
+            val q = local.quaternion
+            val raw = MotionRotation(MotionVec(q.x,q.y,q.z),q.w)
+            val rotation = b.inertia?.step(raw,dt,changed) ?: raw
+            if (rotation !== raw) {
+                val out = Quat(rotation.v.x,rotation.v.y,rotation.v.z,rotation.w)
+                b.input = q
+                b.output = out
+                for (pose in poses) pose.setJointRotation(b.name,out)
+            }
+            val p = local.position
+            val point = b.bind ?: MotionVec(p.x,p.y,p.z)
+            if (b.spring != null) b.bind = point
+            val parent = b.parent
+            b.point = if (parent == null) point else parent.point + parent.orientation.rotate(point)
+            b.orientation = if (parent == null) rotation else parent.orientation * rotation
+        }
+        if (!reported) {
+            reported = true
+            android.util.Log.i("WhaleDynamics", "Active: springs=${bones.values.count { it.spring != null }}, capsules=${segments.size}")
+        }
+        val obstacles = segments.map { (a,b,r) -> BodyCapsule(a.point,b.point,r) }
+        for (b in bones.values) {
+            val spring = b.spring ?: continue
+            val delta = spring.step(b.point,dt,obstacles)
+            val local = b.parent!!.orientation.inverse().rotate(delta)
+            publish(b, b.bind!! + local)
+        }
+    }
+    private fun publish(b: Bone, p: MotionVec) {
+        val value = Vector3(p.x,p.y,p.z)
+        for (pose in b.targets) pose.setJointPosition(b.name,value)
+    }
+    fun close() {
+        restoreRotations()
+        for (b in bones.values) b.bind?.let { publish(b,it) }
+    }
+}

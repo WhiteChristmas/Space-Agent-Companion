@@ -658,6 +658,7 @@ private fun MascotModelViewport(
             var readProbe = target != null
             var probeLogged = false
             target?.setViewerAsTarget()
+            val dynamics = if (vrmHem) WhaleDynamics(activeRig.skeletonPoses) else null
             val headStates = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
                 val suppressed = suppressGaze(currentAct.value, currentAction.value)
@@ -688,6 +689,7 @@ private fun MascotModelViewport(
                     )
                 }
                 userGazeTarget = userPose.gazeTarget
+                dynamics?.restoreRotations()
                 val skelPoses = activeRig.skeletonPoses
                 if (skelPoses.isNotEmpty() && hemJoints.isNotEmpty()) {
                     val targetPull = if (currentHemEnabled.value) hemPull.value else released
@@ -721,6 +723,7 @@ private fun MascotModelViewport(
                         }
                     }
                 }
+                dynamics?.step(event.deltaTime, currentPlayingClip.value)
                 if (activeRig.blendShapes.isNotEmpty()) {
                     val clipName = currentPlayingClip.value
                     val blinkVal = if (clipName in setOf("sleep", "wink")) 0f
@@ -742,6 +745,7 @@ private fun MascotModelViewport(
                 if (activeRig.postUpdateSub === subscription) {
                     activeRig.postUpdateSub = null
                     target?.clearTarget()
+                    dynamics?.close()
                     hemPull.value = released
                     if (activeRig.skeletonPoses.isNotEmpty()) {
                         for (hemJoint in hemJoints) hemJoint.updateAll(activeRig.skeletonPoses, released)

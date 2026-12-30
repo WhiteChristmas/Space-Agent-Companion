@@ -62,6 +62,9 @@ node tools/check_vrm_motion.mjs
 node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb
 node tools/check_vrm_motion.mjs app/src/main/assets/whale-portrait.glb --overlays
 node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb --overlays
+# 加入动作切换惯性、发束和裙褶碰撞，替换路径可检查桌面模型
+node tools/check_vrm_motion.mjs app/src/main/assets/whale-portrait.glb --dynamics
+node tools/check_vrm_motion.mjs app/src/main/assets/whale-portrait.glb --overlays --dynamics
 # 仅旧版 Tripo
 node tools/check_whale_seat.mjs
 ```

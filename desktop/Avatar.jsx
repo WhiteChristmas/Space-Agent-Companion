@@ -1,3 +1,4 @@
+import {WhaleDynamics} from "./dynamics.mjs"
 import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
 import React,{useEffect,useRef,useState} from "react"
 import * as THREE from "three"
@@ -102,6 +103,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     rim.position.set(-4,3,-3);scene.add(rim)
     let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0,eyeX=0,eyeY=0
     let head,horizontal,vertical,blinker,seatExit=null
+    let dynamics
     let isVrm=false,headMeshes=[]
     let nextBlink=performance.now()+2800, blinkStart=-1
     const cloth=new HemSpring(),hemJoints=[]
@@ -154,6 +156,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
       frame=requestAnimationFrame(draw)
       if(!model || document.hidden || t-last<32)return
       const dt=Math.min(0.08,(t-last)/1000)
+      dynamics?.restore()
       if(head)head.quaternion.copy(headBase)
       const focus=["sleep","bow","peek","shake","shy"].includes(active?.getClip().name)?{x:0,y:0}:gaze.current
       const fast=1-Math.exp(-dt/.065)
@@ -220,6 +223,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
         const pitchSign=isVrm?1:-1
         head.quaternion.multiply(turn.setFromEuler(angles.set(pitchSign*curY*.08,curX*.16,0)))
       }
+      dynamics?.step(dt,active?.getClip().name)
       renderer.render(scene,camera)
     }
     let seatTimer
@@ -283,6 +287,14 @@ export function Avatar({pet,modelFile,onPortrait}) {
       if(head)headBase.copy(head.quaternion)
       if(portrait&&modelFile==="whale.glb"){
         model.updateMatrixWorld(true)
+        // GLTFLoader sanitizes punctuation such as the dot in upper_arm.L.
+        const bones=new Map()
+        model.traverse(o=>{
+          if(!o.isBone)return
+          const index=g.parser.associations.get(o)?.nodes
+          bones.set(g.parser.json.nodes[index]?.name??o.name,o)
+        })
+        if(isVrm)dynamics=new WhaleDynamics(bones)
         const spec=isVrm?vrmHemJoints:[
           ["SkirtFront",58,0,0,8],
           ["HemFront",85,0,0,14],
@@ -292,7 +304,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
           ["HemLeft",16,12,-1,6],
         ]
         for(const [name,pitch,liftRoll,sideDir,sideRoll] of spec){
-          const bone=model.getObjectByName(name)
+          const bone=bones.get(name)
           if(bone?.isBone){
             const worldRest=isVrm?bone.getWorldQuaternion(new THREE.Quaternion()):null
             const worldRestInv=worldRest?worldRest.clone().invert():null

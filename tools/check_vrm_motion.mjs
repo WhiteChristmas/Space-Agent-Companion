@@ -1,4 +1,5 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
+import {WhaleDynamics} from "../desktop/dynamics.mjs"
 import assert from "node:assert/strict"
 import {inflateSync} from "node:zlib"
 import {canPullHem,vrmHemJoints} from "../desktop/hem.mjs"
@@ -121,6 +122,12 @@ function overlay([yaw,pitch,lift,side]){
 const tracking=[[28,15,0,0],[-28,15,0,0],[28,-15,0,0],[-28,-15,0,0]]
 const pulls=[[0,0,.25,0],[0,0,.5,0],[0,0,.75,0],[0,0,1,0],
   [28,15,1,1],[-28,15,1,-1],[0,0,.5,-1],[0,0,.5,1],[0,0,0,1],[0,0,0,-1]]
+const simulate=process.argv.includes("--dynamics")
+const dynamics=simulate?new WhaleDynamics(new Map(j.nodes.map((n,i)=>[n.name,nodes[i]]))):null
+if(simulate){
+  assert.equal(dynamics.points.length,15)
+  assert.equal(dynamics.segments.length,10)
+}
 const overlays=process.argv.includes("--overlays")
 for(const clip of clips){
   const count=arrays[clip.samplers[0].input].length
@@ -130,6 +137,7 @@ for(const clip of clips){
   const cases=overlays?(canPullHem(clip.name,true)?tracking.concat(pulls):tracking):[null]
   const step=overlays?Math.max(1,Math.floor((count-1)/8)):.5
   for(let f=overlays?0:-4;f<=count-1;f+=step)for(const test of cases){
+    dynamics?.restore()
     const weight=f<0?(f+4)/4:1
     const at=f<0?weight*4:f
     const frame=Math.floor(at),mix=at-frame
@@ -148,6 +156,7 @@ for(const clip of clips){
       }
     }
     if(test)overlay(test)
+    dynamics?.step(1/60,clip.name)
     update()
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
@@ -174,6 +183,13 @@ for(const clip of clips){
     if(fail)bad++
   }
   if(Object.keys(issues).length)console.log(clip.name,Object.entries(issues).map(([k,v])=>k+"="+v.length+"["+v[0]+".."+v.at(-1)+"]").join(" "))
+}
+if(dynamics){
+  for(const hair of [true,false]){
+    const contacts=dynamics.points.filter(p=>p.hair===hair).reduce((sum,p)=>sum+p.contacts,0)
+    console.log(hair?"Hair contacts":"Cloth contacts",contacts)
+    assert.ok(contacts>0,"No contact response in sampled poses")
+  }
 }
 console.log({total,bad,floor})
 if(bad||!Number.isFinite(floor)||floor < -.001)process.exitCode=1
