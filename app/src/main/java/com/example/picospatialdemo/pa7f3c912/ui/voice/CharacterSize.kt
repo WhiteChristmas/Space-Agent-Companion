@@ -5,8 +5,8 @@ const val DEFAULT_CHARACTER_HEIGHT_M = 0.40f
 const val LIFE_SIZE_HEIGHT_M = 1.60f
 const val MAX_CHARACTER_HEIGHT_M = 1.65f
 
-private const val MAX_WINDOW_DP = 2640f
-private const val VERTICAL_CHROME_DP = 268f
+private const val MAX_WINDOW_DP = 2660f
+private const val VERTICAL_CHROME_DP = 300f
 private const val HORIZONTAL_CHROME_DP = 128f
 private const val DEPTH_PADDING_DP = 64f
 private const val FALLBACK_DP_PER_METER = 1250f
@@ -34,6 +34,7 @@ data class StageDimensions(
     val windowWidthDp: Float,
     val windowHeightDp: Float,
     val windowDepthDp: Float,
+    val hudZDp: Float,
 )
 
 fun resolveStageDimensions(
@@ -55,11 +56,13 @@ fun resolveStageDimensions(
     val windowWidthDp = (boxDp + HORIZONTAL_CHROME_DP).coerceIn(500f, MAX_WINDOW_DP)
     val windowHeightDp = (boxDp + VERTICAL_CHROME_DP).coerceIn(640f, MAX_WINDOW_DP)
     val windowDepthDp = (depthDp + DEPTH_PADDING_DP).coerceIn(360f, MAX_WINDOW_DP)
+    val hudZDp = (depthDp * 0.45f).coerceIn(48f, 880f)
     return StageDimensions(
         boxDp = boxDp,
         depthDp = depthDp,
         windowWidthDp = windowWidthDp,
         windowHeightDp = windowHeightDp,
         windowDepthDp = windowDepthDp,
+        hudZDp = hudZDp,
     )
 }

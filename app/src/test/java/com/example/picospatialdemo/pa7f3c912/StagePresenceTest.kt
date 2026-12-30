@@ -139,12 +139,14 @@ class StagePresenceTest {
             val heights = listOf(0.30f, 0.40f, 0.95f, 1.60f, 1.65f)
             val dims = heights.map { resolveStageDimensions(it, isPortrait = true, isWhale = true, dpPerMeter = dpm) }
             for (d in dims) {
-                assertTrue(d.windowWidthDp <= 2640f)
-                assertTrue(d.windowHeightDp <= 2640f)
-                assertTrue(d.windowDepthDp <= 2640f)
+                assertTrue(d.windowWidthDp <= 2660f)
+                assertTrue(d.windowHeightDp <= 2660f)
+                assertTrue(d.windowDepthDp <= 2660f)
                 assertTrue(d.windowHeightDp >= d.boxDp + 240f)
                 assertTrue(d.windowDepthDp >= d.depthDp + 48f)
+                assertTrue(d.hudZDp >= 48f && d.hudZDp < d.windowDepthDp * 0.5f)
             }
+            assertTrue(dims[3].hudZDp >= 400f)
             assertTrue(dims.zipWithNext().all { (a, b) -> b.boxDp >= a.boxDp })
         }
     }

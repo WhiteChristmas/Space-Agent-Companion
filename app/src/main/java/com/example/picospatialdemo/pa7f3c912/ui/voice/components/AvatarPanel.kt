@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.picospatialdemo.pa7f3c912.domain.model.ConnectionPhase
 import com.example.picospatialdemo.pa7f3c912.domain.model.PetMood
+import com.example.picospatialdemo.pa7f3c912.ui.voice.StageDimensions
 import com.example.picospatialdemo.pa7f3c912.ui.voice.VoiceUiState
 import com.example.picospatialdemo.pa7f3c912.ui.voice.resolveStageDimensions
 import kotlin.math.roundToInt
@@ -152,6 +153,20 @@ fun MascotStage(
         }
     }
 
+    val isPortraitAvatar = avatar.endsWith("-portrait.glb")
+    val converter = LocalPhysicalLengthConverter.current
+    val dpPerMeter = remember(converter) {
+        val m = converter.dpToLength(1000.dp, LengthUnit.Meters)
+        if (m.isFinite() && m > 0.05f) 1000f / m else 1250f
+    }
+    val dims = resolveStageDimensions(
+        heightMeters = state.characterHeightM,
+        isPortrait = isPortraitAvatar,
+        isWhale = avatar == "whale-portrait.glb",
+        dpPerMeter = dpPerMeter,
+    )
+    val hudZ = dims.hudZDp.dp
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -162,6 +177,7 @@ fun MascotStage(
         MascotSubtitleArea(
             state = state,
             clip = clip,
+            hudZ = hudZ,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(108.dp),
@@ -169,6 +185,8 @@ fun MascotStage(
 
         MascotModelViewport(
             state = state,
+            dims = dims,
+            dpPerMeter = dpPerMeter,
             onMotion = onMotion,
             onRigError = {
                 onMotion(emptySet())
@@ -207,6 +225,7 @@ fun MascotStage(
 
         MascotFootDock(
             state = state,
+            hudZ = hudZ,
             onCycleSize = onCycleSize,
             onStartListening = onStartListening,
             onTogglePanel = onTogglePanel,
@@ -219,6 +238,7 @@ fun MascotStage(
 private fun MascotSubtitleArea(
     state: VoiceUiState,
     clip: String?,
+    hudZ: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = PicoTheme.colorScheme
@@ -253,7 +273,7 @@ private fun MascotSubtitleArea(
             val shape = RoundedCornerShape(22.dp)
             Column(
                 modifier = Modifier
-                    .offset(z = 36.dp)
+                    .offset(z = hudZ)
                     .widthIn(min = 160.dp, max = 460.dp)
                     .heightIn(max = 104.dp)
                     .clip(shape)
@@ -393,6 +413,8 @@ private fun applyFitTransform(
 @Composable
 private fun MascotModelViewport(
     state: VoiceUiState,
+    dims: StageDimensions,
+    dpPerMeter: Float,
     speechLevel: () -> Float,
     onMotion: (Set<String>) -> Unit,
     onRigError: () -> Unit,
@@ -413,16 +435,6 @@ private fun MascotModelViewport(
         else -> 50f
     }
     val converter = LocalPhysicalLengthConverter.current
-    val dpPerMeter = remember(converter) {
-        val m = converter.dpToLength(1000.dp, LengthUnit.Meters)
-        if (m.isFinite() && m > 0.05f) 1000f / m else 1250f
-    }
-    val dims = resolveStageDimensions(
-        heightMeters = state.characterHeightM,
-        isPortrait = isPortrait,
-        isWhale = avatar == "whale-portrait.glb",
-        dpPerMeter = dpPerMeter,
-    )
     val boxDp = dims.boxDp.dp
     val depthDp = dims.depthDp.dp
     val boxWidthMeters = remember(converter, boxDp) { converter.dpToLength(boxDp, LengthUnit.Meters) }
@@ -491,7 +503,7 @@ private fun MascotModelViewport(
         applyFitTransform(rig.modelEntity, rig.boundsSize, rig.boundsCenter, boxWidthMeters, boxDepthMeters)
         android.util.Log.i(
             "PortraitPreview",
-            "Stage size: heightM=${state.characterHeightM}, dpPerMeter=$dpPerMeter, boxDp=${dims.boxDp}, win=${dims.windowWidthDp}x${dims.windowHeightDp}x${dims.windowDepthDp}",
+            "Stage size: heightM=${state.characterHeightM}, dpPerMeter=$dpPerMeter, boxDp=${dims.boxDp}, hudZ=${dims.hudZDp}, win=${dims.windowWidthDp}x${dims.windowHeightDp}x${dims.windowDepthDp}",
         )
     }
     val hemJoints = remember(activeRig) {
@@ -849,6 +861,7 @@ private fun MascotModelViewport(
 @Composable
 private fun MascotFootDock(
     state: VoiceUiState,
+    hudZ: androidx.compose.ui.unit.Dp,
     onCycleSize: () -> Unit,
     onStartListening: () -> Unit,
     onTogglePanel: () -> Unit,
@@ -887,7 +900,7 @@ private fun MascotFootDock(
 
     Row(
         modifier = Modifier
-            .offset(z = 40.dp)
+            .offset(z = hudZ)
             .clip(shape)
             .backgroundMaterial(enable = true, style = Material.Regular)
             .background(colors.fillTertiary.copy(alpha = 0.25f), shape)

@@ -66,7 +66,7 @@ fun mainApp(scope: SpatialAppScope) =
             enableMaterialBackground = true,
             placement = {
                 val main = containers.firstOrNull { it.id == MAIN_WINDOW_ID }
-                if (main != null) Placement.right(main, offset = 56.dp)
+                if (main != null) Placement.right(main, offset = 120.dp)
                 else Placement.none()
             },
         ) {

@@ -2,6 +2,12 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 修复等身尺寸下字幕/底栏与侧边面板遮挡
+
+- **动态 HUD 前置偏移 `hudZDp` 与垂直留白**（[CharacterSize.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/CharacterSize.kt)、[AvatarPanel.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/AvatarPanel.kt)、[StagePresenceTest.kt](app/src/test/java/com/example/picospatialdemo/pa7f3c912/StagePresenceTest.kt)）：原字幕（`z = 36 dp`）与底栏（`z = 40 dp`）在 `1.60 m` 等身下落在前突的裙摆与膝盖后方而被遮挡；现按 `depthDp * 0.45` 动态计算 `hudZDp`（限幅 `48..880 dp`），并将垂直留白由 `268 dp` 增至 `300 dp`（`MAX_WINDOW_DP = 2660 dp`）。
+- **增大侧边控制面板间距**（[Main.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/Main.kt)）：`NaiwaPanelWindow` 相对主窗口右侧偏移由 `56 dp` 增至 `120 dp`，避免等身宽裙摆与鲸尾遮挡面板。
+- **验证**：Android 单元测试与 `assembleDebug` 全部通过，已覆盖安装至 `PB3110MGL9260015B`（`lastUpdateTime=2026-12-30 12:56:00`）。
+
 ## 未发布 · 大肥鱼切换为 VRM 1.0 高精分层模型
 
 - **替换旧 Tripo 单壳雕像为 VRM 1.0 `DeepSeek-chan.vrm`**（[prepare_vrm_whale.mjs](tools/prepare_vrm_whale.mjs)、[prepare_portraits.mjs](tools/prepare_portraits.mjs)、[check_portraits.mjs](tools/check_portraits.mjs)，CC BY-NC-SA 4.0，上善无形 / ZipZipPipe / ニケ）：
