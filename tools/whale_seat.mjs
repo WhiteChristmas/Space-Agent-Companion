@@ -130,9 +130,9 @@ export function seatRig(xyz,indices,bone,root,legTags=null){
       [skirts[3],"rotation",(t,u)=>{const p=skirtPose(u);return rot(0,0,-22*p-.6*p*sin(2*t))}],
       [hems[3],"rotation",(_,u)=>{const h=hem(u);return rot(0,0,-28*h)}],
       ...legs.flatMap(({s,thigh,shin,foot})=>[
-        [thigh,"rotation",(_,u)=>{const p=leg(u);return rot(-24*p,0,s*6.5*p)}],
-        [shin,"rotation",(_,u)=>{const p=leg(u);return rot(116*p,-s*8.5*p,0)}],
-        [foot,"rotation",(_,u)=>{const fp=footPose(u);return rot(72*fp,-s*4*fp,0)}],
+        [thigh,"rotation",(_,u)=>{const p=leg(u);return rot(-36*p,0,s*6.5*p)}],
+        [shin,"rotation",(_,u)=>{const p=leg(u);return rot(110*p,-s*8.5*p,0)}],
+        [foot,"rotation",(_,u)=>{const fp=footPose(u);return rot(82*fp,-s*4*fp,0)}],
       ])
     ]
   }

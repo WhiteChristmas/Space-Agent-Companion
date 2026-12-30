@@ -5,21 +5,34 @@ import fs from "node:fs"
 import * as T from "../build/seatqa/node_modules/three/build/three.module.js"
 import { MeshBVH } from "../build/seatqa/node_modules/three-mesh-bvh/src/index.js"
 
-function pose(j, a, arr, xyz, clipName, frame) {
+function pose(j, a, arr, xyz, clipName, frame, transition) {
   let objects = j.nodes.map((n) => {
     let o = new T.Object3D()
     o.position.fromArray(n.translation || [0, 0, 0])
     return o
   })
   j.nodes.forEach((n, i) => n.children?.forEach((k) => objects[i].add(objects[k])))
-  const anim = j.animations.find((x) => x.name === clipName)
-  for (const { target, sampler } of anim.channels) {
-    let out = arr(anim.samplers[sampler].output)
-    let o = objects[target.node]
-    o[
-      target.path === "rotation" ? "quaternion" : target.path === "translation" ? "position" : "scale"
-    ].fromArray(out, frame * (target.path === "rotation" ? 4 : 3))
+  // glTF LINEAR uses spherical interpolation for rotations. Sample the
+  // incoming clip separately so its initial pose is not assumed to be neutral.
+  function sample(name, at, mix) {
+    const anim = j.animations.find(x => x.name === name)
+    for (const { target, sampler } of anim.channels) {
+      const track = anim.samplers[sampler]
+      assert.equal(track.interpolation, "LINEAR")
+      const out = arr(track.output)
+      const rotation = target.path === "rotation"
+      const key = rotation ? "quaternion" : target.path === "translation" ? "position" : "scale"
+      const joint = objects[target.node][key]
+      const width = rotation ? 4 : 3
+      const blend = rotation ? "slerp" : "lerp"
+      const i = Math.floor(at)
+      const value = joint.clone().fromArray(out, i * width)
+      if (at !== i) value[blend](joint.clone().fromArray(out, (i + 1) * width), at - i)
+      joint[blend](value, mix)
+    }
   }
+  sample(clipName, frame, 1)
+  if (transition) sample(transition.name, transition.weight * 4, transition.weight)
   objects.forEach((o) => {
     if (!o.parent) o.updateMatrixWorld(true)
   })
@@ -100,9 +113,18 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
   assert.equal(count, 241)
   let floorMin = Infinity
   let issues = []
-  for (let frame = 0; frame < count; frame += 2) {
+  const samples = Array.from({length: 2 * count - 1}, (_, i) => ({frame: i / 2}))
+  // The accelerated exit traverses the same samples in reverse or forward.
+  // Crossfade only from standing endpoints, never directly from bent knees.
+  for (const frame of [0, 240]) {
+    for (const name of ["listen", "talk", "wave"]) {
+      for (let step = 1; step < 10; step++) samples.push({frame, transition: {name, weight: step / 10}})
+    }
+  }
+  for (const {frame, transition} of samples) {
+    const label = transition ? `f${frame}->${transition.name}@${transition.weight}` : "f" + frame
     xyz.set(rest)
-    pose(j, a, arr, xyz, "sitSeiza", frame)
+    pose(j, a, arr, xyz, "sitSeiza", frame, transition)
     for (let geo of Object.values(geoms)) {
       geo.boundsTree.refit()
       geo.boundsTree.getBoundingBox((geo.boundingBox = new T.Box3()))
@@ -111,7 +133,7 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
       assert.ok(!geo.boundingBox.isEmpty(), name)
       floorMin = Math.min(floorMin, geo.boundingBox.min.y)
       if (geo.boundingBox.min.y < -0.005) {
-        issues.push(`${file} f${frame} floor ${name}=${geo.boundingBox.min.y.toFixed(4)}`)
+        issues.push(`${file} ${label} floor ${name}=${geo.boundingBox.min.y.toFixed(4)}`)
       }
     }
     if (frame === 224) {
@@ -127,7 +149,10 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
         DressMinY: +geoms.Dress.boundingBox.min.y.toFixed(4),
       })
     }
-    if (frame === 120) {
+    if (!transition && frame === 120) {
+      const gap = geoms.Hand.boundsTree.closestPointToGeometry(geoms.Dress, mat).distance
+      assert.ok(gap > 0 && gap < .018, file + " seated hand/cloth gap " + gap)
+      console.log(file, "hand/cloth gap", gap.toFixed(4))
       assert.ok(geoms.Left.boundingBox.min.z < geoms.LeftKnee.boundingBox.max.z, "left calf must tuck backward")
       assert.ok(geoms.Right.boundingBox.min.z < geoms.RightKnee.boundingBox.max.z, "right calf must tuck backward")
       const dressSize = geoms.Dress.boundingBox.getSize(new T.Vector3())
@@ -147,6 +172,10 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
     }
     for (let [x, y] of [
       ["Left", "Right"],
+      ["Left", "Dress"],
+      ["Right", "Dress"],
+      ["LeftKnee", "Dress"],
+      ["RightKnee", "Dress"],
       ["Hand", "Dress"],
       ["Left", "Hand"],
       ["Right", "Hand"],
@@ -154,10 +183,10 @@ for (const file of ["app/src/main/assets/whale-portrait.glb", "build/portraits/w
       const overlap = geoms[x].boundsTree.bvhcast(geoms[y].boundsTree, mat, {
         intersectsTriangles: (a, b) => a.intersectsTriangle(b),
       })
-      if (overlap) issues.push(`${file} f${frame} overlap ${x}/${y}`)
+      if (overlap) issues.push(`${file} ${label} overlap ${x}/${y}`)
     }
   }
-  console.log(file, "floorMin=", floorMin.toFixed(4), "issues=", issues.length)
+  console.log(file, samples.length, "samples", "floorMin=", floorMin.toFixed(4), "issues=", issues.length)
 
   // --- W-P0-4 Regression Gate 1: Topology check (body/cloth/stocking primitives) ---
   const vCount = rest.length / 3

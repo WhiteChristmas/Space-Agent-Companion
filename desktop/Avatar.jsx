@@ -94,7 +94,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     const rim=new THREE.DirectionalLight(0xe1ddff,2)
     rim.position.set(-4,3,-3);scene.add(rim)
     let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0,eyeX=0,eyeY=0
-    let head,horizontal,vertical,blinker
+    let head,horizontal,vertical,blinker,seatExit=null
     let nextBlink=performance.now()+2800, blinkStart=-1
     const headBase=new THREE.Quaternion(),turn=new THREE.Quaternion(),angles=new THREE.Euler()
     function fit(){
@@ -141,6 +141,14 @@ export function Avatar({pet,modelFile,onPortrait}) {
             else if(elapsed<180)blinker.time=1-(elapsed-90)/90
             else{blinker.time=0;blinkStart=-1}
           }else blinker.time=0
+        }
+      }
+      if(seatExit){
+        const exit=seatExit
+        active.time=exit.reverse?Math.max(0,active.time-8*dt):Math.min(10,active.time+8*dt)
+        if(active.time===0||active.time===10){
+          seatExit=null
+          act.current(exit.name,exit.once)
         }
       }
       mixer.update(dt);last=t
@@ -205,6 +213,14 @@ export function Avatar({pet,modelFile,onPortrait}) {
       let hasSat=false
       act.current=(name,once=false)=>{
         clearTimeout(seatTimer)
+        // Keep the latest request while the legs follow the original arc to standing.
+        if(active?.getClip().name==="sitSeiza"&&active.time>0&&active.time<10&&name!=="sitSeiza"){
+          active.paused=true
+          const reverse=active.time<2.5
+          if(!reverse)active.time=Math.max(active.time,7.2)
+          seatExit={name,once,reverse}
+          return
+        }
         if(canSit&&name==="idle"&&!once){
           seatTimer=setTimeout(()=>{
             hasSat=true
@@ -217,7 +233,9 @@ export function Avatar({pet,modelFile,onPortrait}) {
         next.reset().fadeIn(0.18).setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,once?1:Infinity).play()
         active=next
       }
-      mixer.addEventListener("finished",()=>act.current(moods[latest.current.state]||"idle"))
+      mixer.addEventListener("finished",({action})=>{
+        if(action===active)act.current(moods[latest.current.state]||"idle")
+      })
       const {action,state}=latest.current
       act.current(action||moods[state]||"idle",!!action)
       draw(0)

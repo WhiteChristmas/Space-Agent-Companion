@@ -55,6 +55,18 @@ internal fun attentionCycle(act: Act, clips: Set<String>): List<Pair<String, Lon
         .ifEmpty { listOf("idle" to 5200L) }
 }
 
+private data class BodyRequest(
+    val act: Act, val action: String?, val step: Long, val idle: IdleStyle?, val pending: Long?,
+)
+
+// Seek along the authored leg arc. Direct pose blending sinks both shoes below
+// the floor. Skip the stationary middle of the ten-second seated clip.
+internal fun seatExitSeconds(at: Float, elapsed: Float): Float {
+    val travel = elapsed.coerceAtLeast(0f) * 8f
+    return if (at < 2.5f) (at - travel).coerceAtLeast(0f)
+    else (at.coerceAtLeast(7.2f) + travel).coerceAtMost(10f)
+}
+
 @Composable
 internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any, role: CompanionRole, act: Act, action: String?, step: Long, style: IdleStyle,
                      onPlaying: (String?) -> Unit, feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
@@ -73,7 +85,10 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
     val pending = reactionId.takeIf { idle != null }
     // A display wake restarts the controller, not the spoken turn's greeting.
     val introPlayed = remember(modelKey, act, action, step, pending) { booleanArrayOf(false) }
-    MotionEffect(display, modelKey, role, act, action, step, idle, pending) {
+    val request = BodyRequest(act, action, step, idle, pending)
+    val latestRequest = rememberUpdatedState(request)
+    var seated by remember(modelKey, role) { mutableStateOf<BodyRequest?>(null) }
+    MotionEffect(display, modelKey, role, seated ?: request) {
         try {
             val clips = player.getAnimationResources().associateBy { it.getName() }
             check("idle" in clips) { "Missing idle clip: ${clips.keys}" }
@@ -116,7 +131,28 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                         check(controller.valid)
                         playing(name)
                         Log.i("NaiwaRig", "Playing $name (${clips.size} clips)")
-                        if (duration == 0L) awaitCancellation() else delay(duration)
+                        if (name == "sitSeiza" && duration == 10000L) {
+                            seated = request
+                            try {
+                                val start = System.nanoTime()
+                                while (latestRequest.value == request && System.nanoTime() - start < 10_000_000_000L) {
+                                    delay(16)
+                                }
+                                if (latestRequest.value != request) {
+                                    controller.pause()
+                                    val exit = System.nanoTime()
+                                    val at = (exit - start) / 1e9f
+                                    do {
+                                        withFrameNanos { }
+                                        val time = seatExitSeconds(at, (System.nanoTime() - exit) / 1e9f)
+                                        controller.setTime(time)
+                                    } while (time > 0f && time < 10f)
+                                }
+                            } finally {
+                                seated = null
+                            }
+                            if (latestRequest.value != request) return@MotionEffect
+                        } else if (duration == 0L) awaitCancellation() else delay(duration)
                     } finally {
                         controller.close()
                     }

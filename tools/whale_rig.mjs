@@ -270,14 +270,14 @@ export function rigWhale(doc, xyz, indices, add, legTags=null){
       const s=i?1:-1
       return [id,"rotation",(_,u)=>{
         const p=u<.5?ramp(.01,.20,u):ramp(.92,.75,u)
-        return rot(-31*p,-s*16*p,-s*12*p)
+        return rot(-18*p,-s*16*p,-s*12*p)
       }]
     }),
     ...[leftElbow,rightElbow].map((id,i)=>{
       const s=i?1:-1
       return [id,"rotation",(_,u)=>{
         const p=u<.5?ramp(.01,.20,u):ramp(.92,.75,u)
-        return rot(-26*p,-s*16*p,-s*17*p)
+        return rot(-21*p,-s*16*p,-s*17*p)
       }]
     }),
     ...[leftHand,rightHand].map((id,i)=>{

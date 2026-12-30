@@ -8,6 +8,21 @@ import org.junit.Test
 class StagePresenceTest {
     private val clips = PetMove.entries.map { it.name }.toSet() + "idle"
 
+    @Test fun seatExitUsesAuthoredArcsAndFinishesWithin350ms() {
+        for (frame in 0..240) {
+            val at = frame / 24f
+            val path = (0..35).map { seatExitSeconds(at, it / 100f) }
+            assertTrue(path.all { it in 0f..2.5f || it in 7.2f..10f })
+            if (at < 2.5f) {
+                assertTrue(path.zipWithNext().all { (a, b) -> a >= b })
+                assertEquals(0f, path.last(), .0001f)
+            } else {
+                assertTrue(path.zipWithNext().all { (a, b) -> a <= b })
+                assertEquals(10f, path.last(), .0001f)
+            }
+        }
+    }
+
     @Test fun seatedRestRequiresTheWhaleClipAndYieldsToQuietMode() {
         fun sits(role: CompanionRole, style: IdleStyle, round: Int, available: Set<String>) =
             role.restRoutine(style, Feeling.CALM, 0L, round, available).contains("sitSeiza" to 10000L)
