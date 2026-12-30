@@ -31,6 +31,18 @@ for(const role of ["whale","dragon"]){
       for(const req of ["airHeart","slowBlink","yawn","tiptoe","curiousLean","tailGreeting","shiftWeight","doubleWave","offerHands","bashfulTurn","report","idle","talk","listen","think","wave","sitSeiza","jawLevel","blinkLevel","gazeLevel","gazePitch"]){
         assert.ok(names.includes(req),"VRM missing clip "+req)
       }
+      const hairParts=doc.meshes.flatMap(m=>m.primitives).filter(p=>doc.materials[p.material].name==="Material_hair")
+      assert.equal(hairParts.length,1,"Hair should use one primitive")
+      const hair=hairParts[0]
+      const count=doc.accessors[hair.attributes.POSITION].count
+      assert.ok(count>19206&&count<65536)
+      for(const attr of Object.values(hair.attributes))assert.equal(doc.accessors[attr].count,count)
+      assert.ok(doc.accessors[hair.indices].max[0]<count)
+      const irisNode=doc.nodes.find(n=>n.name==="WhaleIris")
+      assert.equal(irisNode.skin,0)
+      const iris=doc.meshes[irisNode.mesh].primitives[0]
+      assert.equal(doc.materials[iris.material].name,"WhaleIris")
+      assert.ok(doc.accessors[iris.attributes.POSITION].count>=150)
       const headMesh=doc.meshes.find(m=>m.extras?.targetNames?.includes("EA_blink"))
       assert.ok(headMesh&&headMesh.extras.targetNames.length>=20,"VRM missing Head morph targets")
       assert.ok(headMesh.extras.targetNames.includes("EA_aa"),"VRM missing EA_aa")
@@ -41,6 +53,11 @@ for(const role of ["whale","dragon"]){
       const eyeLSkin=headSkin.joints.indexOf(eyeLNode)
       const eyeRSkin=headSkin.joints.indexOf(eyeRNode)
       assert.ok(eyeLSkin>=0&&eyeRSkin>=0,"VRM eye bones missing from head skin")
+      const eyeJoints=doc.accessors[iris.attributes.JOINTS_0]
+      const data=bytes(eyeJoints.bufferView)
+      const ids=new Set()
+      for(let i=0;i<eyeJoints.count;i++)ids.add(eyeJoints.componentType===5123?data.readUInt16LE(i*8):data[i*4])
+      assert.deepEqual(ids,new Set([eyeLSkin,eyeRSkin]),"Iris mesh must follow both eye bones")
       {
         const prim=headMesh.primitives[0]
         const jAcc=doc.accessors[prim.attributes.JOINTS_0]

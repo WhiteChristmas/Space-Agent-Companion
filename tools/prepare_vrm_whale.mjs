@@ -1,8 +1,9 @@
 // Converts locally supplied VRM 1.0 DeepSeek-chan (tegnike/deepseek-chan-vrm,
 // CC BY-NC-SA 4.0) into a clean glTF 2.0 GLB with 44 expressive body animations
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
-// Keeps all 66 separated meshes, 6x4K textures, 229 skin joints, and 23 Head morph targets.
-import { faceTint, irisMask, footprint, knitRoughness, hairOcclusion } from "./vrm_surface.mjs"
+// Batch matching hair meshes while retaining all skin joints and Head morphs.
+import {batchHair, packVrm} from "./vrm_hair.mjs"
+import { faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm, solveHeartArm, solveGreetingArm } from "./whale_arms.mjs"
 import { execFileSync } from "node:child_process"
@@ -1105,6 +1106,7 @@ export function prepareVrmWhale({
     const JntCtor = jntA.componentType === 5123 ? Uint16Array : Uint8Array
     const newJnt = new JntCtor(jntA.data)
     const newWgt = new Float32Array(wgtA.data)
+    const iris = new Set()
     let leftCount = 0, rightCount = 0
     for (const vs of comps.values()) {
       if (vs.length < 10 || vs.length > 150) continue
@@ -1132,6 +1134,7 @@ export function prepareVrmWhale({
       if (minY < 1.480 || maxY > 1.522) continue
       if (minZ < 0.318 || maxZ > 0.335) continue
       if (minAbsX < 0.022 || maxAbsX > 0.060) continue
+      if (maxY-minY>.025) for(const v of vs) iris.add(v)
       const isLeft = sumX / vs.length > 0
       const j = isLeft ? eyeLSkinIdx : eyeRSkinIdx
       for (const v of vs) {
@@ -1144,9 +1147,54 @@ export function prepareVrmWhale({
     if (leftCount < 120 || rightCount < 120) {
       throw Error(`Expected >=120 iris/highlight verts per eye, got L=${leftCount} R=${rightCount}`)
     }
+    // The two inner discs follow the eye joints, while the original eyelids
+    // and separate glints keep their original UVs and all expression tracks.
+    const discs=[...iris],remap=new Map(discs.map((v,i)=>[v,i]))
+    const kept=[],triangles=[]
+    for(let t=0;t<idxA.data.length;t+=3){
+      const tri=idxA.data.subarray(t,t+3)
+      if(tri.every(v=>iris.has(v))) triangles.push(...tri.map(v=>remap.get(v)))
+      else if(tri.some(v=>iris.has(v))) throw Error("Iris shares a triangle with the face")
+      else kept.push(...tri)
+    }
+    if(discs.length<150||!triangles.length)throw Error("Missing iris discs")
+    for(const target of headPrim.targets){
+      const delta=readAcc(target.POSITION).data
+      if(discs.some(v=>Math.hypot(...delta.subarray(v*3,v*3+3))>.00001))
+        throw Error("Iris must retain authored expression motion")
+    }
+    headPrim.indices=appendAccessor(new idxA.data.constructor(kept),"SCALAR",idxA.componentType,true)
+    const eyeSize=256,stride=eyeSize*3+1,pixels=Buffer.alloc(eyeSize*stride)
+    for(let y=0;y<eyeSize;y++)for(let x=0;x<eyeSize;x++){
+      pixels.set(irisColor((x+.5-eyeSize/2)/116,(y+.5-eyeSize/2)/116),y*stride+1+x*3)
+    }
+    const source=appendBytes(rgbPng(eyeSize,eyeSize,pixels),"image/png","WhaleIris")
+    const tex={index:doc.textures.push({sampler:0,source})-1}
+    const lit=desktop ? .52 : .40
+    const material=doc.materials.push({name:"WhaleIris",doubleSided:true,
+      pbrMetallicRoughness:{baseColorTexture:tex,baseColorFactor:[lit,lit,lit,1],metallicFactor:0,roughnessFactor:.35},
+      emissiveTexture:tex,emissiveFactor:[1-lit,1-lit,1-lit]})-1
+    function subset(data,width){
+      return new data.constructor(discs.flatMap(v=>Array.from(data.subarray(v*width,v*width+width))))
+    }
+    const uv=new Float32Array(discs.flatMap(v=>{
+      const x=posA.data[3*v],y=posA.data[3*v+1]
+      return [.5+(x-Math.sign(x)*.041)*116/(.0135*eyeSize),.5+(1.50126-y)*116/(.0169*eyeSize)]
+    }))
+    const mesh=doc.meshes.push({name:"WhaleIris",primitives:[{material,
+      indices:appendAccessor(new Uint16Array(triangles),"SCALAR",5123,true),
+      attributes:{
+        POSITION:appendAccessor(subset(posA.data,3),"VEC3",5126,true),
+        NORMAL:appendAccessor(subset(readAcc(headPrim.attributes.NORMAL).data,3),"VEC3"),
+        TEXCOORD_0:appendAccessor(uv,"VEC2"),
+        JOINTS_0:appendAccessor(subset(newJnt,4),"VEC4",jntA.componentType),
+        WEIGHTS_0:appendAccessor(subset(newWgt,4),"VEC4")
+      }
+    }]})-1
+    doc.scenes[doc.scene??0].nodes.push(doc.nodes.push({mesh,name:"WhaleIris",skin:0})-1)
     const isEye = i => newJnt[4*i] === eyeLSkinIdx || newJnt[4*i] === eyeRSkinIdx
     const size = 512
-    const mask = irisMask(size, readAcc(headPrim.attributes.TEXCOORD_0).data, idxA.data, isEye)
+    const mask = irisMask(size, readAcc(headPrim.attributes.TEXCOORD_0).data, kept, isEye)
     const face = doc.materials[headPrim.material].pbrMetallicRoughness
     face.metallicRoughnessTexture = roughTexture("IrisGloss", size, (x,y) => mask[y*size+x] ? .28 : .87)
     const tint = new Uint8Array(nV * 4).fill(255)
@@ -1601,7 +1649,7 @@ export function prepareVrmWhale({
   addClip("puzzle", 2.6, 33, (p, u) => {
     const env = Math.sin(u * Math.PI), s = Math.sin(u * TAU * 2) * env
     p.addR(B.head, 3 * env, -6 * env, -12 * env)
-    p.addR(B.uArmR, -32 * env, 0, -106 * env)
+    p.addR(B.uArmR, -36 * env, 0, -101 * env)
     p.addR(B.lArmR, -28 * env, -18 * env, -44 * env + 14 * s)
     p.setM("EA_brow_sad", 0.45 * env)
     p.setM("EA_sad_mouth", 0.3 * env)
@@ -1948,14 +1996,16 @@ export function prepareVrmWhale({
   }] }) - 1
   doc.scenes[doc.scene ?? 0].nodes.push(doc.nodes.push({ name: "ContactShadow", mesh: shadowMesh }) - 1)
   doc.animations = animations
-  doc.buffers[0].byteLength = offset
+  batchHair(doc,Buffer.concat(chunks),appendAccessor,desktop)
+  const packed = packVrm(doc,Buffer.concat(chunks))
+  offset = packed.length
 
   const json = Buffer.from(JSON.stringify(doc))
   const padded = Buffer.concat([json, Buffer.alloc((-json.length) & 3, 32)])
   const totalLen = 28 + padded.length + offset
   const header = Buffer.from(new Uint32Array([0x46546c67, 2, totalLen, padded.length, 0x4e4f534a]).buffer)
   const binHdr = Buffer.from(new Uint32Array([offset, 0x004e4942]).buffer)
-  const output = Buffer.concat([header, padded, binHdr, ...chunks])
+  const output = Buffer.concat([header, padded, binHdr, packed])
 
   writeFileSync(outPath, output)
   if (hashPath) {

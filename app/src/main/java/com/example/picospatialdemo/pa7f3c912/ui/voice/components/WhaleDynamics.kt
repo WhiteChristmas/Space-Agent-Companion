@@ -24,12 +24,15 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
     private var lastClip: String? = null
     private val body = meshes.singleOrNull { it.first.getName() == "Body" }?.second
     private val source = body ?: poses.first()
+    private val batchedHair = meshes.singleOrNull { it.first.getName() == "Hair" }
+        ?.takeIf { meshNames.none { name -> name.startsWith("Spring_") && "_hair_" in name } }?.second
     private val names = source.getJointNames().toSet()
     // Only the weighted submeshes need spring translations. Fall back to all
     // poses if the importer does not preserve the VRM submesh names.
     private fun targets(name: String): List<SkeletonPoseComponent> {
         if (body != null && (name.startsWith("shoulder.") || name.startsWith("upper_arm.") ||
             name.startsWith("lower_arm.") || name.startsWith("hand."))) return listOf(body)
+        if (batchedHair != null && name.startsWith("DS_hair_")) return listOf(batchedHair)
         val ids = when {
             name.startsWith("DS_skirt") -> setOf("59")
             name.startsWith("DS_hair_01") -> setOf("01","32","47","48")

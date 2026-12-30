@@ -99,3 +99,29 @@ export function hairOcclusion(parts) {
     return 1-Math.exp(-total*1.8)
   }
 }
+
+// Hand-designed iris in normalized eye coordinates. Existing moving highlights
+// remain separate geometry. Keep the pupil dark against the lower caustic.
+export function irisColor(x,y) {
+  const r=Math.hypot(x,y),a=Math.atan2(y,x)
+  const mix=(c,d,t)=>c.map((v,i)=>v+(d[i]-v)*t)
+  const ramp=(lo,hi,v)=>{
+    const t=Math.max(0,Math.min(1,(v-lo)/(hi-lo)))
+    return t*t*(3-2*t)
+  }
+  const lower=ramp(-.45,.65,y)
+  let c=mix([47,47,111],[103,180,247],lower)
+  const ring=Math.exp(-(((r-.68)/.21)**2))
+  const rays=ring*(.5+.5*Math.sin(a*53+2*Math.sin(a*13)+r*7)*Math.cos(a*31-r*4))
+  c=mix(c,[164,239,255],lower*ring*(.46+.38*rays))
+  c=mix(c,[37,39,87],ramp(.74,1,r))
+  const pupil=Math.hypot(x/.304,(y+.052)/.44)
+  c=mix([30,28,70],c,ramp(.83,1.09,pupil))
+  c=mix(c,[160,181,252],.34*Math.exp(-(((y+.38+x*x*.4)/.094)**2)))
+  c=mix(c,[247,254,255],1-ramp(.028,.058,Math.hypot(x+.29,y-.42)))
+  const light=Math.hypot(x+.33,(y+.245)*.96)
+  c=mix(c,[175,206,255],.48*(1-ramp(.1,.26,light)))
+  c=mix(c,[255,254,255],1-ramp(.115,.145,light))
+  c=mix(c,[221,253,255],1-ramp(.045,.079,Math.hypot(x-.355,y-.29)))
+  return c.map(Math.round)
+}
