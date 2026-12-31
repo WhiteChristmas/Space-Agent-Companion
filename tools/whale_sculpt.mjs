@@ -208,8 +208,16 @@ export function closeLid(part,name,restY,[x,y,z]){
   return [x,y,z]
 }
 
+// Lower the high lace collar and bring it forward along the neckline.
+// Apply the same displacement to the bow and its separate pearl.
+export function neckline([x,y,z]){
+  const center=fade(.103,.045,Math.abs(x))
+  const drop=center*(.016*fade(1.288,1.364,y)+.009*fade(1.405,1.431,y))
+  return [x,y-drop,z+.48*drop*fade(.195,.28,z)]
+}
+
 export function sculpt(doc,snapshot,append,images){
-  const bin=snapshot()
+  let bin=snapshot()
   const paint=createPaint(doc,images,append)
   let accessory
   function read(id){
@@ -322,5 +330,35 @@ export function sculpt(doc,snapshot,append,images){
   const shaped=snapshot()
   installTrim(doc,shaped,append)
   jawLine(doc,shaped,append)
-  doc.asset.extras.remaster="Whale portrait study 08"
+  bin=snapshot()
+  const body=doc.meshes[doc.nodes.find(n=>n.name==="Body").mesh]
+  for(const p of body.primitives){
+    if(doc.materials[p.material].name==="Material_skin_unified"){
+      const pos=read(p.attributes.POSITION)
+      const a=doc.accessors[p.attributes.TEXCOORD_0],v=doc.bufferViews[a.bufferView]
+      const uv=new Float32Array(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count*2).slice()
+      const color=new Uint8Array(a.count*4).fill(255)
+      for(let i=0;i<a.count;i++){
+        const x=pos[3*i],y=pos[3*i+1]
+        if(Math.abs(x)>.04||y<1.385||uv[2*i]>.2)continue
+        uv.set([.095,.143],2*i)
+        const shade=fade(1.39,1.43,y)
+        color.set([255-12*shade,244-54*shade,240-55*shade,255],4*i)
+      }
+      p.attributes.TEXCOORD_0=append(uv,"VEC2")
+      p.attributes.COLOR_0=append(color,"VEC4",5121)
+      doc.accessors[p.attributes.COLOR_0].normalized=true
+    }
+    if(!["Material_upper_body","WhalePearlTrim"].includes(doc.materials[p.material].name))continue
+    const pos=read(p.attributes.POSITION),norm=read(p.attributes.NORMAL)
+    const out=pos.slice(),normals=norm.slice()
+    for(let i=0;i<pos.length;i+=3){
+      const point=Array.from(pos.subarray(i,i+3)),q=neckline(point)
+      out.set(q,i)
+      normals.set(normalAt(neckline,point,q,norm.subarray(i,i+3)),i)
+    }
+    p.attributes.POSITION=append(out,"VEC3",5126,true)
+    p.attributes.NORMAL=append(normals,"VEC3")
+  }
+  doc.asset.extras.remaster="Whale portrait study 09"
 }

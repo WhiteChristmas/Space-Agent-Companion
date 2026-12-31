@@ -1,10 +1,25 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {face,fringe,curl,back,hand,fluke,irisPalette,closeLid} from "./whale_sculpt.mjs"
+import {face,fringe,curl,back,hand,fluke,irisPalette,closeLid,neckline} from "./whale_sculpt.mjs"
 import {createPaint,skinColor} from "./whale_face_paint.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
 import {profileAt,checkProfile,checkLips,speechProfiles,irisProbes} from "./whale_profile.mjs"
+
+test("lace clears the chin without flattening the pearl or shifting the sleeves",()=>{
+  const lace=neckline([0,1.429,.28])
+  assert.ok(1.415-lace[1]>.010)
+  const pearl=[[0,1.366,.313],[.017,1.405,.341]]
+  for(const p of pearl){
+    const [x,y,z]=neckline(p)
+    assert.equal(x,p[0])
+    assert.ok(Math.abs(y-p[1]+.016)<1e-7&&Math.abs(z-p[2]-.00768)<1e-7)
+  }
+  for(const p of [[.15,1.389,.23],[-.39,1.42,.25],[0,1.24,.36]])assert.deepEqual(neckline(p),p)
+  for(let y=1.29;y<1.44;y+=.001){
+    assert.ok(neckline([0,y+.001,.28])[1]>neckline([0,y,.28])[1])
+  }
+})
 
 test("both lids cover the outer iris without moving the opposite eye during a wink",()=>{
   for(const side of [1,-1]){
