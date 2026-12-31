@@ -188,7 +188,22 @@ if(simulate){
   assert.equal(dynamics.segments.length,10)
 }
 const overlays=process.argv.includes("--overlays")
-if(process.argv.includes("--lap"))assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),"--lap requires sitSeiza without --overlays")
+for(const flag of ["--lap","--hem"])if(process.argv.includes(flag))
+  assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires sitSeiza without --overlays")
+
+// Measure four regions independently so one low fold can't hide a floating back.
+function checkHem(){
+  const gaps={front:Infinity,back:Infinity,left:Infinity,right:Infinity}
+  const point=new T.Vector3()
+  for(const i of groups.skirt){
+    const {x,y,z}=point.fromBufferAttribute(attr,i)
+    const region=z>.65?"front":z<-.15?"back":x>0?"left":"right"
+    gaps[region]=Math.min(gaps[region],y*1000)
+  }
+  console.log("Seated hem gaps (mm)",gaps)
+  for(const [region,gap] of Object.entries(gaps))
+    assert.ok(gap>=0&&gap<12,`Seated ${region} hem outside 0–12 mm: ${gap}`)
+}
 if(process.argv.includes("--gaze"))checkGaze(j,arrays,nodes,inv)
 if(process.argv.includes("--turns"))checkTurns()
 
@@ -317,6 +332,7 @@ for(const clip of clips){
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
       if(process.argv.includes("--lap"))checkLap()
+      if(process.argv.includes("--hem"))checkHem()
       const hem=new T.Box3(),vertex=new T.Vector3()
       for(const i of groups.skirt)hem.expandByPoint(vertex.fromBufferAttribute(attr,i))
       console.log("Seated hem (m)",hem.min.toArray(),hem.max.toArray())

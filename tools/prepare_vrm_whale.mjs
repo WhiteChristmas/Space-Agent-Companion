@@ -1389,7 +1389,13 @@ export function prepareVrmWhale({
       gather(skirtBackC[0],.65)
       for(const chain of [skirtFrontL,skirtFrontR])gather(chain[0],.68)
       for(const key of ["C_UpperR","L_Upper","R_Upper"])gather(byName("DS_skirtFold_"+key),.86)
-      for(const key of ["C_LowerR","L_Lower","R_Lower"])gather(byName("DS_skirtFold_"+key),.74)
+      for(const key of ["C_LowerR","L_Lower","R_Lower"])gather(byName("DS_skirtFold_"+key),sculpt ? .789 : .74)
+      if(sculpt){
+        // Let the lower folds reach the floor without moving the lap or waist.
+        for(const chain of [skirtSideL,skirtSideR,skirtBackL,skirtBackR])gather(chain[2],1.06)
+        for(const chain of [skirtFrontL,skirtFrontR])gather(chain[2],1.18)
+        gather(skirtBackC[2],1.12)
+      }
     }
     if (loop) {
       const shadows = sampled.map(p => groundShadow(p.pos.get(B.hips) ?? [0,0,0], p.settle))
