@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {face,fringe,curl,back,hand,fluke,irisPalette,closeLid,neckline} from "./whale_sculpt.mjs"
+import {face,fringe,curl,back,hand,fluke,irisPalette,closeLid,neckline,silhouette} from "./whale_sculpt.mjs"
 import {createPaint,skinColor} from "./whale_face_paint.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
@@ -256,7 +256,7 @@ test("cheeks remain symmetric and lower face keeps the portrait proportions",()=
   const [x,y]=face([.041,1.501,.327])
   const chin=(y-face([0,1.42,.33])[1])/(2*x)
   const lips=(y-face([0,1.452,.348])[1])/(2*x)
-  assert.ok(chin>1.04&&chin<1.16)
+  assert.ok(chin>1.01&&chin<1.04)
   assert.ok(lips>.62&&lips<.73)
   assert.ok(face([.078,1.499,.314])[0]<.074)
   assert.ok(face([.041,1.517,.327])[1]>1.518)
@@ -268,8 +268,8 @@ test("cheek volume holds below the eyes and tapers through the jaw",()=>{
   const profile=[[61,1472,301],[52,1454,315],[33,1433,315],[12,1420,325]]
   const width=profile.map(p=>face(p.map(v=>v/1000))[0]*1000)
   assert.ok(width[0]>66&&width[0]<69)
-  assert.ok(width[1]>58&&width[1]<61)
-  assert.ok(width[2]>36&&width[2]<39)
+  assert.ok(width[1]>55&&width[1]<57)
+  assert.ok(width[2]>32&&width[2]<34)
   assert.ok(width[3]>11&&width[3]<13)
   // Keep the front points of the two curled locks clear of the lower lid.
   for(const lock of [fringe,curl]){
@@ -343,10 +343,21 @@ test("the inner ringlet bends below the chin and the fringe clears the upper las
   assert.ok(fringe([.023,1.502,.351])[1]>1.520)
 })
 
-test("sculpt preserves local orientation in the facial and hair volumes",()=>{
-  for(const [fn,start,end] of [[face,1.42,1.55],[fringe,1.45,1.63],[back,1,1.4],[curl,1.24,1.52]]){
+test("waist rises while the lap, collar and wrist stay anchored",()=>{
+  const [x,y]=silhouette([.09,1.102,.25])
+  assert.ok(x>.075&&x<.078&&Math.abs(y-1.121)<1e-6)
+  for(const point of [[.15,.89,.4],[.58,1.28,.22],[0,1.41,.25]]){
+    assert.ok(Math.hypot(...silhouette(point).map((v,i)=>v-point[i]))<.00001)
+  }
+  const sleeve=silhouette([.24,1.37,.28])
+  assert.ok(sleeve[1]<1.36&&sleeve[2]<.275)
+})
+
+test("sculpt preserves local orientation in the facial, hair and clothing volumes",()=>{
+  for(const [fn,start,end] of [[silhouette,.93,1.43],[face,1.42,1.55],[fringe,1.45,1.63],[back,1,1.4],[curl,1.24,1.52]]){
     const step=fn===face ? .006 : .014
-    for(let x=-.21;x<.21;x+=step)for(let y=start;y<end;y+=step)
+    const extent=fn===silhouette ? .39 : .21
+    for(let x=-extent;x<extent;x+=step)for(let y=start;y<end;y+=step)
       for(let z=.1;z<.42;z+=step){
         const p=[x,y,z],q=fn(p)
         const [a,b,c]=p.map((v,i)=>{

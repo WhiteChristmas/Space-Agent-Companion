@@ -36,9 +36,8 @@ export function face([x,y,z]){
   const cheek=bell(y-1.464,.028)*bell(u-.052,.034)
   const jaw=fade(1.458,1.436,y)*fade(1.418,1.432,y)*bell(u-.034,.027)
   const chin=fade(1.449,1.417,y)*bell(x,.017)
-  // Soften the point under the lips and carry a little more volume
-  // around the corners of the jaw, without moving the mouth or brow.
-  const jawCorner=bell(y-1.445,.015)*bell(u-.049,.016)
+  // Taper below the cheek, leaving the lip seam and eye sockets fixed.
+  const taper=fade(1.481,1.418,y)*fade(.007,.029,u)
   const orbit=fade(.003,.019,u)*fade(.094,.074,u)*bell(y-1.502,.032)
   const brow=bell(y-1.544,.014)*fade(.005,.024,u)
   const lips=fade(.046,.019,u)*bell(y-1.454,.027)
@@ -46,9 +45,9 @@ export function face([x,y,z]){
   // Bring the lash ends inward without scaling the eye spacing.
   const wing=fade(.055,.080,u)
   return [
-    x+mask*(side*((.008*cheek+.003*jaw)*fade(.012,.039,u)+.0007*jawCorner-.007*wing*orbit)
+    x+mask*(side*((.008*cheek+.003*jaw)*fade(.012,.039,u)-.007*wing*orbit)-.16*x*taper
       +(.047+.13*bell(y-1.448,.005))*x*lips),
-    y+mask*(-.00115*chin-.002*cheek+.0003*jaw+(.004+.002*wing-.070*(y-1.501))*orbit
+    y+mask*(-.00115*chin+.003*fade(1.45,1.418,y)-.002*cheek+.0003*jaw+(.004+.002*wing-.070*(y-1.501))*orbit
       +.003*brow+lips*(-.001+.48*(y-1.454)-.0007*fade(.004,.016,u))),
     z+mask*(.003*cheek-.008*nose-.002*chin),
   ]
@@ -216,6 +215,18 @@ export function neckline([x,y,z]){
   return [x,y-drop,z+.48*drop*fade(.195,.28,z)]
 }
 
+// Keep the bodice, exposed shoulders, sash and top of the apron continuous.
+// Fade out before the lap and elbows so seated contacts keep their anchors.
+export function silhouette([x,y,z]){
+  const u=Math.abs(x)
+  const waist=bell(y-1.102,.099)*fade(.32,.15,u)*fade(.935,1.04,y)
+  const shoulder=bell(y-1.272,.114)*fade(.27,.16,u)*fade(.065,.15,u)
+  const sleeve=fade(.16,.211,u)*fade(.35,.29,u)*fade(1.10,1.18,y)
+  return [x*(1-.145*waist-.06*shoulder),y+.019*waist-.21*sleeve*(y-1.30),z-.15*sleeve*(z-.235)]
+}
+
+const bodice=p=>silhouette(neckline(p))
+
 export function sculpt(doc,snapshot,append,images){
   let bin=snapshot()
   const paint=createPaint(doc,images,append)
@@ -349,16 +360,21 @@ export function sculpt(doc,snapshot,append,images){
       p.attributes.COLOR_0=append(color,"VEC4",5121)
       doc.accessors[p.attributes.COLOR_0].normalized=true
     }
-    if(!["Material_upper_body","WhalePearlTrim"].includes(doc.materials[p.material].name))continue
-    const pos=read(p.attributes.POSITION),norm=read(p.attributes.NORMAL)
-    const out=pos.slice(),normals=norm.slice()
-    for(let i=0;i<pos.length;i+=3){
-      const point=Array.from(pos.subarray(i,i+3)),q=neckline(point)
-      out.set(q,i)
-      normals.set(normalAt(neckline,point,q,norm.subarray(i,i+3)),i)
-    }
-    p.attributes.POSITION=append(out,"VEC3",5126,true)
-    p.attributes.NORMAL=append(normals,"VEC3")
   }
-  doc.asset.extras.remaster="Whale portrait study 12"
+  for(const node of doc.nodes){
+    if(node.mesh==null||!/^Spring_(59|6[1-4])_|^Body$/.test(node.name))continue
+    for(const p of doc.meshes[node.mesh].primitives){
+      const shape=["Material_upper_body","WhalePearlTrim"].includes(doc.materials[p.material].name)?bodice:silhouette
+      const pos=read(p.attributes.POSITION),norm=read(p.attributes.NORMAL)
+      const out=pos.slice(),normals=norm.slice()
+      for(let i=0;i<pos.length;i+=3){
+        const point=Array.from(pos.subarray(i,i+3)),q=shape(point)
+        out.set(q,i)
+        normals.set(normalAt(shape,point,q,norm.subarray(i,i+3)),i)
+      }
+      p.attributes.POSITION=append(out,"VEC3",5126,true)
+      p.attributes.NORMAL=append(normals,"VEC3")
+    }
+  }
+  doc.asset.extras.remaster="Whale portrait study 13"
 }

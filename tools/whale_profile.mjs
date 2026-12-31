@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import {PreviewSpeech,previewVowels} from "../desktop/whaleBehavior.mjs"
 
-// Review landmarks in mm on the exported 04 bind mesh, from chin to cheek.
+// Review landmarks in mm on the exported bind meshes, from chin to cheek.
 // These are regression limits, not measurements of a drawing or a headset.
-const sections=[[1424,25],[1436,42],[1448,54],[1460,63],[1472,67]]
+const legacy=[[1424,25],[1436,42],[1448,54],[1460,63],[1472,67]]
+const tapered=[[1424,18],[1436,36.4],[1448,50],[1460,61],[1472,66.3]]
 
 // Both irises share an atlas. Select the centre and eight points on the
 // inner colour ring independently on each disc, before skinning.
@@ -98,6 +99,8 @@ export function checkLips(pos,blink,vowels){
 }
 
 export function checkProfile(doc,arrays,includeSpeech=false){
+  const version=Number(doc.asset?.extras?.remaster?.split(" ").at(-1))
+  const sections=version>=13?tapered:legacy
   const mesh=doc.meshes[doc.nodes.find(n=>n.name==="Head").mesh]
   const names=mesh.extras.targetNames
   const skin=mesh.primitives.find(p=>doc.materials[p.material].name==="WhaleFace")
