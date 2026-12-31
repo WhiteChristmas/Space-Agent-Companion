@@ -17,6 +17,9 @@ test("head shoulders and hands react on both sides without capturing the hem",()
     assert.equal(whaleTouch(side*.19,.3),null)
   }
   assert.equal(whaleTouch(0,0),null)
+  assert.deepEqual([0,1,2].map(r=>whaleTouch(0,-.32,r)),["wink","pat","laugh"])
+  assert.deepEqual([0,1,2].map(r=>whaleTouch(.12,-.16,r)),["shy","bashfulTurn","curiousLean"])
+  assert.deepEqual([0,1,2].map(r=>whaleTouch(.19,0,r)),["hello","offerHands","tailGreeting"])
 })
 test("short glances return to the viewer",()=>{
   assert.deepEqual([0,3,4,8,9,14].map(glance),[0,.22,0,-.26,0,.22])

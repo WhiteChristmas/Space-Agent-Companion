@@ -6,6 +6,7 @@ import {batchHair, packVrm} from "./vrm_hair.mjs"
 import {conversationOffsets} from "./whale_cadence.mjs"
 import {stanceTargets, solveStandingStance} from "./whale_stance.mjs"
 import {clavicleOffset} from "./whale_arm_skin.mjs"
+import {fingerOffsets} from "./whale_fingers.mjs"
 import { conversationFace, groundShadow, faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm, solveHeartArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
@@ -623,6 +624,16 @@ export function prepareVrmWhale({
     R: ["Index", "Middle", "Ring", "Little"].flatMap(f => [
       boneIdx(`right${f}Proximal`), boneIdx(`right${f}Intermediate`), boneIdx(`right${f}Distal`),
     ]).filter(i => i >= 0),
+  }
+  const thumbBones = {
+    L: [boneIdx("leftThumbMetacarpal"), boneIdx("leftThumbProximal"), boneIdx("leftThumbDistal")].filter(i => i >= 0),
+    R: [boneIdx("rightThumbMetacarpal"), boneIdx("rightThumbProximal"), boneIdx("rightThumbDistal")].filter(i => i >= 0),
+  }
+  const handBoneMap = {
+    L: Object.fromEntries(["thumb","index","middle","ring","little"].flatMap(f =>
+      ["proximal","intermediate","distal"].map(s => [`${f}_${s}`, byName(`${f}_${s}.L`)]))),
+    R: Object.fromEntries(["thumb","index","middle","ring","little"].flatMap(f =>
+      ["proximal","intermediate","distal"].map(s => [`${f}_${s}`, byName(`${f}_${s}.R`)]))),
   }
   // The source T-pose is asymmetric. Measure each link from the actual rig.
   function bindLink(node) {
@@ -1332,6 +1343,14 @@ export function prepareVrmWhale({
               p.addR(uArmNode,...upperArmCounter)
             }
           }
+          for(const [side,label] of [[1,"L"],[-1,"R"]]){
+            const fPose=fingerOffsets(name,side,u,p.armWeight||0)
+            if(!fPose)continue
+            for(const [bName,angles] of Object.entries(fPose)){
+              const bNode=handBoneMap[label][bName]
+              if(bNode>=0)p.addR(bNode,...angles)
+            }
+          }
         }
       }
       // Enforce exact loop closure on looping body clips.
@@ -1360,6 +1379,10 @@ export function prepareVrmWhale({
       for (const b of skirtAll) allRotNodes.add(b)
       for (const b of tailBones) allRotNodes.add(b)
       for (const b of ribbonBones) allRotNodes.add(b)
+      for (const side of ["L", "R"]) {
+        for (const b of Object.values(handBoneMap[side])) if (b >= 0) allRotNodes.add(b)
+        for (const b of thumbBones[side]) allRotNodes.add(b)
+      }
     }
 
     const timeAcc = appendAccessor(times, "SCALAR", 5126, true)
@@ -1679,6 +1702,7 @@ export function prepareVrmWhale({
     const env = Math.sin(u * Math.PI)
     p.addR(B.head, 2 * env, -7 * env, 11 * env)
     p.addR(B.spine, 0, -3 * env, -2 * env)
+    if (sculpt) { p.addR(B.neck, 2 * env, -2 * env, 3 * env); p.setM("EA_brow_happy", 0.35 * env) }
     p.setM("EA_blink_R", Math.min(1, env * 1.4))
     p.setM("EA_happy_mouth", 0.75 * env)
     addSecondaryMotion(p, u, 1.1)
@@ -1819,6 +1843,7 @@ export function prepareVrmWhale({
     p.addR(B.uArmR, -28 * env, -22 * env, -12 * env)
     p.addR(B.lArmL, (-54 - 10 * b) * env, 24 * env, 0)
     p.addR(B.lArmR, (-54 + 10 * b) * env, -24 * env, 0)
+    if (sculpt) { p.addR(B.head, 4 * env, 3 * b, 6 * env); p.setM("EA_happy_eye", 0.4 * env); p.setM("EA_brow_relaxed", 0.35 * env) }
     p.setM("EA_happy_mouth", 0.55 * env)
     addSecondaryMotion(p, u, 1.0)
   })

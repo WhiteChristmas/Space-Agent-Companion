@@ -138,12 +138,19 @@ export function Avatar({pet,modelFile,onPortrait}) {
       grip=null
       cloth.release()
     }
+    const touchCounts={}
     function click(e){
       if(dragged){e.stopPropagation();dragged=false;return}
       if(!isVrm||active?.getClip().name!=="idle")return
       const box=el.getBoundingClientRect(),h=.96*box.height/camera.top
-      const reaction=whaleTouch((e.clientX-box.left-box.width/2)/h,(e.clientY-box.top-box.height/2)/h)
-      if(reaction){e.stopPropagation();act.current?.(reaction,true)}
+      const mx=(e.clientX-box.left-box.width/2)/h,my=(e.clientY-box.top-box.height/2)/h
+      const zone=whaleTouch(mx,my)
+      if(zone){
+        const count=touchCounts[zone]??0
+        touchCounts[zone]=count+1
+        const reaction=whaleTouch(mx,my,count)
+        e.stopPropagation();act.current?.(reaction,true)
+      }
     }
     const handlers={pointerdown:grab,pointermove:pull,pointerup:release,pointercancel:release,lostpointercapture:release,click}
     for(const [type,fn] of Object.entries(handlers))el.addEventListener(type,fn,true)

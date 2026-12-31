@@ -100,11 +100,14 @@ internal class StageDrag {
     fun finish(): StageOffset? = origin.also { origin = null }
 }
 
-internal fun whaleTouch(x: Float, y: Float): PetMove? = when {
-    y in -.48f..-.25f && kotlin.math.abs(x) <= .13f -> PetMove.wink
-    y in -.24f..-.12f && kotlin.math.abs(x) in .07f.. .18f -> PetMove.shy
-    y in -.12f.. .09f && kotlin.math.abs(x) in .145f.. .28f -> PetMove.hello
-    else -> null
+internal fun whaleTouch(x: Float, y: Float, repeat: Int = 0): PetMove? {
+    val i = (repeat.coerceAtLeast(0)) % 3
+    return when {
+        y in -.48f..-.25f && kotlin.math.abs(x) <= .13f -> listOf(PetMove.wink, PetMove.pat, PetMove.laugh)[i]
+        y in -.24f..-.12f && kotlin.math.abs(x) in .07f.. .18f -> listOf(PetMove.shy, PetMove.shrug, PetMove.nod)[i]
+        y in -.12f.. .09f && kotlin.math.abs(x) in .145f.. .28f -> listOf(PetMove.hello, PetMove.wave, PetMove.cheer)[i]
+        else -> null
+    }
 }
 
 internal data class StageInteraction(val input: Modifier, val placement: Modifier)
@@ -167,6 +170,7 @@ internal fun Modifier.stageInteraction(
     }
     fun isPointOnHem(x: Float, y: Float) = modelPoint(x, y)?.let { hitsHem(it.first, it.second) } == true
     var dragging by remember { mutableStateOf(false) }
+    val touchCounts = remember { mutableMapOf<PetMove, Int>() }
     var handledReset by remember { mutableStateOf(resetSeq) }
     LaunchedEffect(resetSeq) {
         if (handledReset != resetSeq) {
@@ -203,7 +207,14 @@ internal fun Modifier.stageInteraction(
                     if (event.type == PointerEventType.Press && !dragging) {
                         gesture.press()
                         val point = event.changes.firstOrNull()?.position
-                        tapReaction = point?.let { modelPoint(it.x, it.y) }?.let { whaleTouch(it.first, it.second) }
+                        tapReaction = point?.let { modelPoint(it.x, it.y) }?.let { (mx, my) ->
+                            val zone = whaleTouch(mx, my)
+                            if (zone != null) {
+                                val next = (touchCounts[zone] ?: 0)
+                                touchCounts[zone] = next + 1
+                                whaleTouch(mx, my, next)
+                            } else null
+                        }
                         hitHem = allowHem && point != null && isPointOnHem(point.x, point.y)
                     }
                     pressed = event.changes.any { it.pressed }

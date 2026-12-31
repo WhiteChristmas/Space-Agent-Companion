@@ -2,6 +2,12 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 大肥鱼立绘重制研究版 17
+
+- 新增 `tools/whale_fingers.mjs` 与单测，为双手全部 30 根指骨加入按动作区分的独立弯曲级联、近端张角与拇指对掌（`idle`/`listen`/`talk`/`wave`/`wink`/`shy`/`offerHands`/`think`/`tailGreeting` 等，保留 `sitSeiza` 跪坐标定不变）；强化 `wink`/`pat` 触碰回应的微歪头与笑眼微表情。
+- 桌面端 [whaleBehavior.mjs](desktop/whaleBehavior.mjs) / [Avatar.jsx](desktop/Avatar.jsx) 与头显端 [StageInteraction.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/StageInteraction.kt) 的 `whaleTouch` 均支持按头/肩/手分区计数并轮换 3 种自然回应。
+- 新增 `--fingers` 门禁：`30` 指骨、`thumbMaxDeg = 21.0°`、`maxSpreadDeg = 22.2°`、`minTipGapMm = 15.5 mm`；79 项 Node 测试、基础动作 `3,704` 采样（`bad: 0`、`floor: -0.00080 m`）及叠加动作 `4,670` 采样（`bad: 0`）全部通过，完成手部 9 视角近景渲染目视复核。仅更新本地研究版，未替换稳定模型或实机验证。
+
 ## 未发布 · 大肥鱼立绘重制研究版 16
 
 - 新增 `tools/whale_arm_skin.mjs` 与单测，在研究版 `Body` 网格上执行位置焊接拓扑拉普拉斯权重平滑（忽略 `< 2%` 微量 `neck` 噪声权重以修平腋窝接缝），新增叶骨 `lower_arm_twist.L/R`（`229 → 231` 骨骼，零额外网格或绘制调用），自动分解 `hand.L/R` 轴向扭转的 55% 至扭转骨，并平滑分配前臂袖管、腕部皮肤与十褶袖口权重；修复 `prepare_vrm_whale.mjs` 中 `appendAccessor` 缺失 `MAT4` 宽度导致的逆绑定矩阵计数异常。

@@ -6,10 +6,11 @@ export function whaleRest(clips,round){
   const index=clips.has("sitSeiza")?round-1-Math.floor(round/4):round
   return available[index%available.length]
 }
-export function whaleTouch(x,y){
-  if(y>=-.48&&y<=-.25&&Math.abs(x)<=.13)return "wink"
-  if(y>=-.24&&y<=-.12&&Math.abs(x)>=.07&&Math.abs(x)<=.18)return "shy"
-  if(y>=-.12&&y<=.09&&Math.abs(x)>=.145&&Math.abs(x)<=.28)return "hello"
+export function whaleTouch(x,y,repeat=0){
+  const i=Math.max(0,Math.floor(repeat||0))%3
+  if(y>=-.48&&y<=-.25&&Math.abs(x)<=.13)return ["wink","pat","laugh"][i]
+  if(y>=-.24&&y<=-.12&&Math.abs(x)>=.07&&Math.abs(x)<=.18)return ["shy","bashfulTurn","curiousLean"][i]
+  if(y>=-.12&&y<=.09&&Math.abs(x)>=.145&&Math.abs(x)<=.28)return ["hello","offerHands","tailGreeting"][i]
   return null
 }
 export function glance(seconds){

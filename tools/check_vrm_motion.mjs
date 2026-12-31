@@ -190,7 +190,8 @@ if(simulate){
 const overlays=process.argv.includes("--overlays")
 const checkStance=process.argv.includes("--stance")
 const checkArms=process.argv.includes("--arms")
-for(const flag of ["--lap","--hem","--digits","--stance","--arms"])if(process.argv.includes(flag))
+const checkFingers=process.argv.includes("--fingers")
+for(const flag of ["--lap","--hem","--digits","--stance","--arms","--fingers"])if(process.argv.includes(flag))
   assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires base motion run without --overlays")
 
 const footVerts=[]
@@ -245,6 +246,64 @@ function checkHem(){
 if(process.argv.includes("--gaze"))checkGaze(j,arrays,nodes,inv)
 if(process.argv.includes("--turns"))checkTurns()
 if(checkArms)runArmsCheck()
+if(checkFingers)runFingersCheck()
+
+function runFingersCheck(){
+  const fingers=["thumb","index","middle","ring","little"],segs=["proximal","intermediate","distal"]
+  const fingerNodes=new Map()
+  for(const side of ["L","R"])for(const f of fingers)for(const seg of segs){
+    const name=`${f}_${seg}.${side}`
+    const idx=j.nodes.findIndex(n=>n.name===name)
+    assert.ok(idx>=0,`Missing finger joint ${name}`)
+    fingerNodes.set(name,idx)
+  }
+  const saved=nodes.map(o=>[o.position.clone(),o.quaternion.clone(),o.scale.clone()])
+  const qTmp=new T.Quaternion(),pA=new T.Vector3(),pB=new T.Vector3()
+  let thumbMaxDeg=0,maxSpreadDeg=0,minTipGapMm=Infinity
+  const tipPairs=[["index","middle"],["middle","ring"],["ring","little"]]
+  for(const cn of ["idle","talk","wave","wink","shy","offerHands"]){
+    const c=j.animations.find(a=>a.name===cn)
+    assert.ok(c,`Missing clip ${cn}`)
+    if(["idle","talk","wave","wink"].includes(cn)){
+      for(const [name,ni] of fingerNodes){
+        assert.ok(c.channels.some(ch=>ch.target.node===ni&&ch.target.path==="rotation"),`Missing ${name} track in ${cn}`)
+      }
+    }
+    const count=arrays[c.samplers[0].input].length
+    for(let f=0;f<count;f++){
+      nodes.forEach((o,i)=>{o.position.copy(saved[i][0]);o.quaternion.copy(saved[i][1]);o.scale.copy(saved[i][2])})
+      for(const {target:t,sampler:s} of c.channels){
+        const v=arrays[c.samplers[s].output],o=nodes[t.node]
+        if(t.path==="rotation")o.quaternion.fromArray(v,4*f)
+        if(t.path==="translation")o.position.fromArray(v,3*f)
+        if(t.path==="scale")o.scale.fromArray(v,3*f)
+      }
+      roots.forEach(o=>o.updateMatrixWorld(true))
+      for(const side of ["L","R"]){
+        const ti=fingerNodes.get(`thumb_proximal.${side}`)
+        qTmp.copy(saved[ti][1]).invert().multiply(nodes[ti].quaternion)
+        thumbMaxDeg=Math.max(thumbMaxDeg,2*Math.acos(Math.min(1,Math.abs(qTmp.w)))/rad)
+        const curls=["index","middle","ring","little"].map(fn=>{
+          const fi=fingerNodes.get(`${fn}_proximal.${side}`)
+          qTmp.copy(saved[fi][1]).invert().multiply(nodes[fi].quaternion)
+          return 2*Math.acos(Math.min(1,Math.abs(qTmp.w)))/rad
+        })
+        maxSpreadDeg=Math.max(maxSpreadDeg,Math.max(...curls)-Math.min(...curls))
+        for(const [fa,fb] of tipPairs){
+          nodes[fingerNodes.get(`${fa}_distal.${side}`)].getWorldPosition(pA)
+          nodes[fingerNodes.get(`${fb}_distal.${side}`)].getWorldPosition(pB)
+          minTipGapMm=Math.min(minTipGapMm,pA.distanceTo(pB)*1000)
+        }
+      }
+    }
+  }
+  nodes.forEach((o,i)=>{o.position.copy(saved[i][0]);o.quaternion.copy(saved[i][1]);o.scale.copy(saved[i][2])})
+  update()
+  console.log("Fingers check:",{joints:fingerNodes.size,thumbMaxDeg:+thumbMaxDeg.toFixed(1),maxSpreadDeg:+maxSpreadDeg.toFixed(1),minTipGapMm:+minTipGapMm.toFixed(1)})
+  assert.ok(thumbMaxDeg>=3,`Thumb motion too small: ${thumbMaxDeg.toFixed(1)} deg`)
+  assert.ok(maxSpreadDeg>2,`Finger curls too uniform: ${maxSpreadDeg.toFixed(1)} deg`)
+  assert.ok(minTipGapMm>=8,`Adjacent fingertips too close: ${minTipGapMm.toFixed(1)} mm`)
+}
 
 function runArmsCheck(){
   const bodyMesh=j.meshes[j.nodes.find(n=>n.name==="Body").mesh]
