@@ -1,6 +1,6 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
-import {checkProfile} from "./whale_profile.mjs"
+import {checkProfile,irisProbes} from "./whale_profile.mjs"
 import assert from "node:assert/strict"
 import {inflateSync} from "node:zlib"
 import {canPullHem,vrmHemJoints} from "../desktop/hem.mjs"
@@ -75,7 +75,7 @@ for(const m of j.meshes)for(const p of m.primitives){
   const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes
   const pos=arrays[POSITION],joint=arrays[JOINTS_0],w=arrays[WEIGHTS_0],idx=arrays[p.indices]
   const offset=meshes.reduce((n,x)=>n+x.pos.length/3,0)
-  meshes.push({pos,joint,w,offset})
+  meshes.push({pos,joint,w,offset,primitive:p})
   const labels=Array.from({length:pos.length/3},(_,i)=>{
     let k=i*4
     for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
@@ -83,7 +83,7 @@ for(const m of j.meshes)for(const p of m.primitives){
     if(/^(lower_arm|hand|index_|thumb_|little_|ring_|middle_)/.test(b))return b.slice(-1)
     if(b.startsWith("DS_skirt"))return "skirt"
     if(/leg|foot|toes/.test(b))return "legs"
-    if(p.material===4)return "hair"
+    if(j.materials[p.material].name==="Material_hair")return "hair"
     if(b==="head")return "head"
     if(/^(chest|spine|hips|neck)$/.test(b))return "body"
   })
@@ -153,6 +153,63 @@ if(simulate){
   assert.equal(dynamics.segments.length,10)
 }
 const overlays=process.argv.includes("--overlays")
+if(process.argv.includes("--turns"))checkTurns()
+
+function checkTurns(){
+  const iris=meshes.find(m=>j.materials[m.primitive.material].name==="WhaleIris")
+  const line=meshes.find(m=>j.materials[m.primitive.material].name==="WhaleFringeLine")
+  assert.ok(iris&&line,"Expected a portrait study with skinned irises and fringe outline")
+  groups.fringe=Array.from(arrays[line.primitive.indices],i=>i+line.offset)
+  const probes=irisProbes(iris.pos,arrays[iris.primitive.attributes.TEXCOORD_0])
+  const saved=nodes.map(o=>[o.position.clone(),o.quaternion.clone()])
+  const point=new T.Vector3(),ray=new T.Ray()
+  const start=head.quaternion.clone()
+  const gaze=j.animations.find(a=>a.name==="gazeLevel")
+  assert.equal(gaze?.channels.length,2,"Expected two gaze tracks")
+  let sampled=0,hits=0,centres=0,maxBlocked=0,firstHit
+  for(const pitch of [-15,0,15]){
+    const motion=new WhaleDynamics(new Map(j.nodes.map((n,i)=>[n.name,nodes[i]])))
+    for(let frame=0;frame<=60;frame++){
+      motion.restore()
+      // Sweep through the tracking range, reverse, then settle at rest.
+      const amount=frame<48?Math.sin(Math.PI*frame/12):0
+      head.quaternion.copy(start).multiply(new T.Quaternion().setFromEuler(new T.Euler(pitch*rad,28*rad*amount,0)))
+      for(const {target,sampler} of gaze.channels){
+        const values=arrays[gaze.samplers[sampler].output]
+        nodes[target.node].position.fromArray(values,3).lerp(point.fromArray(values,amount>0?0:6),Math.abs(amount))
+      }
+      motion.step(1/60,"idle")
+      update()
+      for(const x of [-.032,.032]){
+        ray.origin.set(x,1.505,.975)
+        const blocked=[0,0]
+        for(const {side,vertex,centre} of probes){
+          point.fromArray(coords,3*(iris.offset+vertex))
+          ray.direction.subVectors(point,ray.origin).normalize()
+          sampled++
+          const far=ray.origin.distanceTo(point)
+          assert.ok(Number.isFinite(far)&&far>.3&&far<1,"Invalid skinned iris position")
+          const hit=trees.hair.raycastFirst(ray,T.DoubleSide,0,far)
+            ??trees.fringe.raycastFirst(ray,T.FrontSide,0,far)
+          if(!hit)continue
+          firstHit??={pitch,frame,x,side,vertex}
+          hits++
+          if(centre)centres++
+          blocked[side<0?0:1]++
+        }
+        maxBlocked=Math.max(maxBlocked,...blocked)
+      }
+    }
+    motion.restore()
+  }
+  delete groups.fringe
+  delete trees.fringe
+  nodes.forEach((o,i)=>{o.position.copy(saved[i][0]);o.quaternion.copy(saved[i][1])})
+  update()
+  console.log("Hair across irises",{sampled,hits,centres,maxBlocked,firstHit})
+  assert.equal(hits,0,"Hair obscures the iris during a turn")
+}
+
 for(const clip of clips){
   const count=arrays[clip.samplers[0].input].length
   const issues={}

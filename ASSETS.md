@@ -98,13 +98,15 @@ VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、�
 
 ```powershell
 node tools/prepare_whale_study.mjs
-node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --face
+node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --face --turns
 node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --overlays
 & 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe' -b --factory-startup --python-exit-code 1 -P tools/whale_study.py
 ```
 
 结果为 `build/portraits/whale-study.glb` 和 `build/portraits/whale-study.blend`。先在桌面核对正面、侧面、斜侧面、闭眼和张嘴，再决定是否接入默认导出。
 
-`--face` 适用于研究版 04 和 05。它在导出的头部网格上，从下巴到脸颊依次取 1424、1436、1448、1460、1472 mm 五个水平截面，检查静止姿态和逐一启用的 23 个表情。输出的五对数字是静止时左右半脸宽度，单位为毫米。检查以 04 版为基准，允许半宽偏差小于 1 mm，要求描线在截面上比皮肤向外多 0.15 至 2.5 mm。主动调整脸型时，先复核同机位渲染，再决定是否更新 `tools/whale_profile.mjs` 的基准。
+`--face` 适用于研究版 04 至 06。它在导出的头部网格上，从下巴到脸颊依次取 1424、1436、1448、1460、1472 mm 五个水平截面，检查静止姿态和逐一启用的 23 个表情。输出的五对数字是静止时左右半脸宽度，单位为毫米。检查以 04 版为基准，允许半宽偏差小于 1 mm，要求描线在截面上比皮肤向外多 0.15 至 2.5 mm。主动调整脸型时，先复核同机位渲染，再决定是否更新 `tools/whale_profile.mjs` 的基准。
 
-同一命令还会在 `talk` 的每个面部关键帧上叠加桌面预览口型，分别检查睁眼、半闭眼、闭眼。检查唇部中线两侧 1 mm 内的顶点，完全眨眼引起的位移须小于 0.1 mm，五个元音单独启用时均须能让上下唇向相反方向各移动超过 1 mm。该检查无需采音，未覆盖所有中间帧、头显实时语音或转头遮挡，立绘相似度仍需目视复核。
+同一命令还会在 `talk` 的每个面部关键帧上叠加桌面预览口型，分别检查睁眼、半闭眼、闭眼。检查唇部中线两侧 1 mm 内的顶点，完全眨眼引起的位移须小于 0.1 mm，五个元音单独启用时均须能让上下唇向相反方向各移动超过 1 mm。该检查无需采音，未覆盖所有中间帧或头显实时语音，立绘相似度仍需目视复核。
+
+`--turns` 用于研究版 06 的转头检查。以约 65 cm 的视距和 64 mm 的视点间距，在俯仰角 −15°、0°、15° 下各模拟 61 帧。头部在 ±28° 内往返并回正，同时采样水平追视和发束惯性。每个视点向两眼各投射九条视线，若到达虹膜前先遇到头发或刘海描线，则报告首个受影响的帧和顶点并返回失败。此项仅检查发束遮挡，不评判眼皮遮挡或其他视距下的效果。复查旧版时可省略此项。

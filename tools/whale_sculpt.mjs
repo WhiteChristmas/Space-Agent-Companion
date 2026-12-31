@@ -60,8 +60,12 @@ export function fringe([x,y,z],lock=""){
   // centre lock above the other eye. Keep the cheek curls below the lid.
   const lift=fade(1.484,1.507,y)*fade(1.559,1.52,y)*fade(.272,.319,z)
     *(.008*bell(x+.055,.018)+.005*bell(x-.023,.012))
-  return [x+tip*(.001-.24*x)+thread*trace+Math.sign(x)*.011*temple,
-    y+tip*(.015+.004*Math.sin(135*x))+thread*trace*.45-.002*temple+lift,z-.007*tip-.013*temple]
+  // Tuck the projecting middle lock closer to the brow. Its base and
+  // the curls beside the cheeks stay put during an oblique upward glance.
+  const tuck=fade(.332,.387,z)*fade(1.577,1.524,y)*fade(.048,.021,u)
+  return [x+tip*(.001-.24*x)+thread*trace+Math.sign(x)*.011*temple+.005*tuck,
+    y+tip*(.015+.004*Math.sin(135*x))+thread*trace*.45-.002*temple+lift+.002*tuck,
+    z-.007*tip-.013*temple-.008*tuck]
 }
 
 export function curl([x,y,z]){
@@ -307,5 +311,5 @@ export function sculpt(doc,snapshot,append){
   const shaped=snapshot()
   installTrim(doc,shaped,append)
   jawLine(doc,shaped,append)
-  doc.asset.extras.remaster="Whale portrait study 05"
+  doc.asset.extras.remaster="Whale portrait study 06"
 }

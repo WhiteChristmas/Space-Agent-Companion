@@ -3,7 +3,24 @@ import assert from "node:assert/strict"
 import {face,fringe,curl,back,hand,fluke,irisPalette,noseUV} from "./whale_sculpt.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
-import {profileAt,checkProfile,checkLips,speechProfiles} from "./whale_profile.mjs"
+import {profileAt,checkProfile,checkLips,speechProfiles,irisProbes} from "./whale_profile.mjs"
+
+test("iris visibility probes distinguish the two eyes even with shared UVs",()=>{
+  const pos=[],uv=[]
+  for(let i=0;i<=8;i++){
+    const angle=i*Math.PI/4,radius=i===8?0:.2
+    for(const side of [1,-1]){
+      pos.push(side*.042,1.505,.325)
+      uv.push(.5+radius*Math.cos(angle),.5+radius*Math.sin(angle))
+    }
+  }
+  const points=irisProbes(pos,uv)
+  assert.equal(points.length,18)
+  assert.deepEqual(points.filter(p=>p.centre).map(p=>p.vertex),[17,16])
+  for(const p of points)assert.equal(Math.sign(pos[p.vertex*3]),p.side)
+  assert.throws(()=>irisProbes(pos.map(Math.abs),uv),/Missing iris probe/)
+  assert.throws(()=>irisProbes(pos,uv.map(()=>.5)),/Missing iris probe/)
+})
 
 test("talk samples retain authored expressions while vowels overlap an automatic blink",()=>{
   const names=["EA_happy_mouth","EA_oh","EA_aa","EA_ee","EA_ih","EA_ou","EA_blink"]

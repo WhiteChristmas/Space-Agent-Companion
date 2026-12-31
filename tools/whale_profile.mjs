@@ -5,6 +5,28 @@ import {PreviewSpeech,previewVowels} from "../desktop/whaleBehavior.mjs"
 // These are regression limits, not measurements of a drawing or a headset.
 const sections=[[1424,25],[1436,42],[1448,54],[1460,63],[1472,67]]
 
+// Both irises share an atlas. Select the centre and eight points on the
+// inner colour ring independently on each disc, before skinning.
+export function irisProbes(pos,uv){
+  const probes=[]
+  for(const side of [-1,1]){
+    for(let i=0;i<9;i++){
+      const a=(i-1)*Math.PI/4,r=i===0?0:.2
+      const u=.5+r*Math.cos(a),v=.5+r*Math.sin(a)
+      let best=Infinity,vertex
+      for(let k=0;k<pos.length/3;k++){
+        if(side*pos[k*3]<=0)continue
+        const gap=Math.hypot(uv[2*k]-u,uv[2*k+1]-v)
+        if(gap<best){best=gap;vertex=k}
+      }
+      assert.ok(best<.06,"Missing iris probe on side "+side)
+      probes.push({side,vertex,centre:i===0})
+    }
+  }
+  assert.equal(new Set(probes.map(p=>p.vertex)).size,18,"Duplicate iris probe")
+  return probes
+}
+
 // Intersect triangle edges rather than choosing the closest vertex, which
 // would change the measurement when a cheek is subdivided. Ignore the neck
 // and back of the head. Return unsigned distances from the midline in mm.
