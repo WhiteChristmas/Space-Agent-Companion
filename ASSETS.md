@@ -98,7 +98,7 @@ VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、�
 
 ```powershell
 node tools/prepare_whale_study.mjs
-node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --face --turns --gaze --digits --hem --stance --arms --fingers --expression
+node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
 node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --overlays
 & 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe' -b --factory-startup --python-exit-code 1 -P tools/whale_study.py
 ```
@@ -107,7 +107,9 @@ node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --ove
 
 07 版由 `tools/whale_face_paint.mjs` 为脸与唇周生成共用的 512 × 512 贴图。脸、虹膜与口腔使用 `KHR_materials_unlit`，头饰和耳鳍保留原纹理。全身画面较 06 版多一次绘制。换渲染器时需检查无光照材质支持、顶点色和纹理的色彩空间。
 
-`--expression` 用于研究版 18 的基础动作检查，不能和 `--overlays` 同用。验证 `idle`、`listen`、`talk` 包含活跃眉眼/微笑微表情轨道与闭环连续性，`talk` 不烘焙 `EA_blink`，并验证 `GazeExpressionController` 的眼→头→上身三段滞后顺序。
+`--physics` 用于研究版 19 的基础动作检查，不能和 `--overlays` 同用。验证双层头发弹簧（8 束中段 + 8 束发梢）、7 处耦合裙褶弹簧与 12 个碰撞胶囊（2 躯干 + 10 四肢），转头时发梢位移大于中段 `1.15×`，且相邻裙褶位移能通过耦合环传递。`--dynamics` 同步校验 `23` 弹簧点与 `12` 胶囊。
+
+`--expression` 用于研究版 18 至 19 的基础动作检查，不能和 `--overlays` 同用。验证 `idle`、`listen`、`talk` 包含活跃眉眼/微笑微表情轨道与闭环连续性，`talk` 不烘焙 `EA_blink`，并验证 `GazeExpressionController` 的眼→头→上身三段滞后顺序。
 
 `--fingers` 用于研究版 17 至 18 的基础动作检查，不能和 `--overlays` 同用。验证双手全部 30 根指骨在 `idle`、`talk`、`wave`、`wink` 中均有旋转轨道，拇指最大活动角 `≥ 3°`，四指近端弯曲差异 `> 2°`，且 `idle`、`talk`、`wave`、`wink`、`shy`、`offerHands` 中相邻指尖骨骼距离 `≥ 8 mm`。
 

@@ -38,4 +38,27 @@ class SecondaryMotionTest {
         assertEquals(start,joint.step(start,.016f,false))
         assertEquals(end,joint.step(end,.5f,true))
     }
+    @Test fun layeredHairAndCoupledPleatsBehavePhysically() {
+        val mid = SecondaryPoint(hair = true, stiffness = 340f, damping = 25f, cap = .013f, gravityY = -.002f, margin = .006f)
+        val tip = SecondaryPoint(hair = true, stiffness = 205f, damping = 17f, cap = .025f, gravityY = -.004f, margin = .008f)
+        val a0 = MotionVec(0f, 1.2f, 0f)
+        val a1 = MotionVec(.06f, 1.2f, 0f)
+        mid.step(a0, 1f/60f, emptyList())
+        tip.step(a0, 1f/60f, emptyList())
+        var midMax = 0f; var tipMax = 0f
+        repeat(12) {
+            midMax = maxOf(midMax, mid.step(a1, 1f/60f, emptyList()).length())
+            tipMax = maxOf(tipMax, tip.step(a1, 1f/60f, emptyList()).length())
+        }
+        assertTrue("tip ($tipMax) should deflect further than mid ($midMax)", tipMax > midMax * 1.15f)
+
+        val pleat = SecondaryPoint(hair = false, gravityY = -.0018f)
+        val anchor = MotionVec(.15f, .5f, .2f)
+        val parent = MotionVec(.15f, .6f, .2f)
+        pleat.step(anchor, 1f/60f, emptyList(), parentAnchor = parent, restLen = .1f)
+        var d = zero
+        repeat(10) { d = pleat.step(anchor, 1f/60f, emptyList(), neighborDelta = MotionVec(.02f, 0f, .01f), parentAnchor = parent, restLen = .1f) }
+        assertTrue("neighbor pull should deflect pleat (${d.x})", d.x > .002f)
+        assertTrue("arc constraint violated", (anchor + d - parent).length() <= .105f)
+    }
 }

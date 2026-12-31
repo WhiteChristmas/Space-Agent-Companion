@@ -445,5 +445,5 @@ export function sculpt(doc,snapshot,append,images){
   }
   const armStats=installArmSkinning(doc,snapshot(),append)
   if(armStats)console.log(`VRM arm skinning: ${armStats.oldJointCount} -> ${armStats.newJointCount} joints`)
-  doc.asset.extras.remaster="Whale portrait study 18"
+  doc.asset.extras.remaster="Whale portrait study 19"
 }

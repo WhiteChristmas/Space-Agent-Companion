@@ -1,9 +1,22 @@
-// Measurements are in bind-pose metres. Run after authored clips, gaze and cloth input.
+// Layered hair inertia/damping (16 springs), coupled cloth pleats (7 springs),
+// and torso+limb capsule collision (12 capsules) in bind-pose metres (V19).
+// Run after authored clips, gaze and cloth input.
 import {Vector3, Quaternion} from "three"
 
 const smooth=/^(spine|chest|neck|(?:shoulder|upper_arm|lower_arm|hand)\.[LR])$/
-const hair=/^DS_hair_(01_[123]|31_1|51_1|56_1|40_[12])_03$/
+const hairMid=/^DS_hair_(01_[123]|31_1|51_1|56_1|40_[12])_02$/
+const hairTip=/^DS_hair_(01_[123]|31_1|51_1|56_1|40_[12])_03$/
 const cloth=/^DS_skirt(?:Fold_(C_LowerL|[LR]_Lower)|_[1568]_02)$/
+
+const PLEAT_NEIGHBORS = {
+  DS_skirtFold_C_LowerL: ["DS_skirtFold_L_Lower", "DS_skirtFold_R_Lower"],
+  DS_skirtFold_L_Lower:  ["DS_skirtFold_C_LowerL", "DS_skirt_1_02", "DS_skirt_5_02"],
+  DS_skirtFold_R_Lower:  ["DS_skirtFold_C_LowerL", "DS_skirt_6_02", "DS_skirt_8_02"],
+  DS_skirt_1_02:         ["DS_skirtFold_L_Lower", "DS_skirt_5_02"],
+  DS_skirt_5_02:         ["DS_skirtFold_L_Lower", "DS_skirt_1_02"],
+  DS_skirt_6_02:         ["DS_skirtFold_R_Lower", "DS_skirt_8_02"],
+  DS_skirt_8_02:         ["DS_skirtFold_R_Lower", "DS_skirt_6_02"],
+}
 
 class Turn {
   constructor(bone){
@@ -39,30 +52,52 @@ class Turn {
 }
 
 export class SecondaryPoint{
-  constructor(bone,isHair){
+  constructor(bone,isHair,{layer=isHair?"tip":"cloth",stiffness,damping,cap,gravityY}={}){
     this.bone=bone
-    this.bind=bone.position.clone()
+    this.name=bone?.name??""
+    this.bind=bone?.position?.clone()??new Vector3()
     this.hair=isHair
+    this.layer=layer
+    this.stiffness=stiffness??(isHair?(layer==="mid"?340:205):350)
+    this.damping=damping??(isHair?(layer==="mid"?25:17):22)
+    this.cap=cap??(isHair?(layer==="mid"?.013:.025):.014)
+    this.gravityY=gravityY??(isHair?(layer==="mid"?-.002:-.004):-.0018)
     this.velocity=new Vector3()
+    this.lastOffset=new Vector3()
     this.contacts=0
   }
-  step(anchor,dt,segments){
+  step(anchor,dt,segments,neighborDelta=null,parentAnchor=null,restLen=0){
     const p=this.position??=anchor.clone(),v=this.velocity
     if(!(dt>=.0001&&dt<=.1)||p.distanceToSquared(anchor)>.15**2){
       p.copy(anchor)
       v.setScalar(0)
+      this.lastOffset.setScalar(0)
       return new Vector3()
     }
-    const cap=this.hair ? .022 : .014,d=new Vector3()
+    // Only apply gentle gravity sag while elevated above floor plane (protects sitSeiza hem gap).
+    const grav=anchor.y>.08?this.gravityY:0
+    const target=new Vector3(anchor.x,anchor.y+grav,anchor.z)
+    if(neighborDelta)target.addScaledVector(neighborDelta,.28)
+    const d=new Vector3(),kN=neighborDelta?48:0
     for(let left=dt;left>0;){
       const h=Math.min(left,1/120)
-      v.multiplyScalar(1-22*h).addScaledVector(d.subVectors(anchor,p),h*(this.hair?245:350))
+      v.multiplyScalar(Math.max(0,1-this.damping*h))
+        .addScaledVector(d.subVectors(target,p),h*this.stiffness)
+      if(neighborDelta)v.addScaledVector(neighborDelta,h*kN)
       p.addScaledVector(v,h)
       left-=h
     }
-    p.sub(anchor).clampLength(0,cap).add(anchor)
-    for(const {start,axis,radius:limb} of segments){
-      const radius=limb+(this.hair ? .008 : .05)
+    // Inextensible arc constraint for cloth pleats so fabric swings on a realistic radius.
+    if(!this.hair&&parentAnchor&&restLen>1e-4){
+      d.subVectors(p,parentAnchor)
+      const len=d.length()
+      if(len>restLen*1.02)p.copy(parentAnchor).addScaledVector(d,(restLen*1.02)/len)
+    }
+    p.sub(anchor).clampLength(0,this.cap).add(anchor)
+    for(const {start,axis,radius:limb,torso} of segments){
+      // Torso capsules guide hair away from the chest/back without pushing seated skirt folds.
+      if(torso&&!this.hair)continue
+      const radius=limb+(this.hair ? (this.layer==="mid"?.006:.008) : .05)
       d.subVectors(p,start)
       d.addScaledVector(axis,-Math.max(0,Math.min(1,d.dot(axis)/Math.max(axis.lengthSq(),1e-9))))
       const n=d.length()
@@ -73,8 +108,9 @@ export class SecondaryPoint{
       p.addScaledVector(d,radius-n)
       v.addScaledVector(d,-1.12*Math.min(0,v.dot(d)))
     }
-    d.subVectors(p,anchor).clampLength(0,cap)
+    d.subVectors(p,anchor).clampLength(0,this.cap)
     p.copy(anchor).add(d)
+    this.lastOffset.copy(d)
     return d
   }
 }
@@ -83,17 +119,31 @@ export class WhaleDynamics{
   constructor(bones){
     this.turns=[]
     this.points=[]
+    this.pointByName=new Map()
     this.segments=[]
     this.root=bones.get("hips")?.parent
     for(const [name,bone] of bones){
       if(smooth.test(name))this.turns.push(new Turn(bone))
-      if(hair.test(name)||cloth.test(name))this.points.push(new SecondaryPoint(bone,hair.test(name)))
+      let pt=null
+      if(hairMid.test(name))pt=new SecondaryPoint(bone,true,{layer:"mid"})
+      else if(hairTip.test(name))pt=new SecondaryPoint(bone,true,{layer:"tip"})
+      else if(cloth.test(name))pt=new SecondaryPoint(bone,false,{layer:"cloth"})
+      if(pt){
+        pt.name=name
+        pt.restLen=bone.position.length()
+        this.points.push(pt)
+        this.pointByName.set(name,pt)
+      }
+    }
+    for(const [from,to,radius] of [["spine","chest",.095],["chest","neck",.075]]){
+      const a=bones.get(from),b=bones.get(to)
+      if(a&&b)this.segments.push({a,b,radius,torso:true,start:new Vector3(),axis:new Vector3()})
     }
     for(const side of [".L",".R"]){
       for(const [from,to,radius] of [["upper_arm","lower_arm",.075],["lower_arm","hand",.065],
         ["hand","middle_proximal",.059],["upper_leg","lower_leg",.092],["lower_leg","foot",.067]]){
         const a=bones.get(from+side),b=bones.get(to+side)
-        if(a&&b)this.segments.push({a,b,radius,start:new Vector3(),axis:new Vector3()})
+        if(a&&b)this.segments.push({a,b,radius,torso:false,start:new Vector3(),axis:new Vector3()})
       }
     }
   }
@@ -114,9 +164,25 @@ export class WhaleDynamics{
       s.start.setFromMatrixPosition(s.a.matrixWorld).applyMatrix4(inv)
       s.axis.setFromMatrixPosition(s.b.matrixWorld).applyMatrix4(inv).sub(s.start)
     }
+    // Snapshot previous frame pleat offsets for symmetric ring force propagation.
+    const prevCloth=new Map()
+    for(const p of this.points)if(!p.hair)prevCloth.set(p.name,p.lastOffset.clone())
+    const parentPos=new Vector3()
     for(const p of this.points){
       const anchor=new Vector3().setFromMatrixPosition(p.bone.matrixWorld).applyMatrix4(inv)
-      const d=p.step(anchor,dt,this.segments)
+      let nbDelta=null,pAnc=null
+      if(!p.hair){
+        const nbs=PLEAT_NEIGHBORS[p.name]
+        if(nbs){
+          nbDelta=new Vector3()
+          let n=0
+          for(const nm of nbs){const d=prevCloth.get(nm);if(d){nbDelta.add(d);n++}}
+          if(n>0)nbDelta.divideScalar(n)
+          else nbDelta=null
+        }
+        pAnc=parentPos.setFromMatrixPosition(p.bone.parent.matrixWorld).applyMatrix4(inv)
+      }
+      const d=p.step(anchor,dt,this.segments,nbDelta,pAnc,p.restLen)
       const local=p.bone.parent.matrixWorld.clone().invert().multiply(this.root.matrixWorld)
       p.bone.position.copy(anchor.add(d).applyMatrix4(local))
     }

@@ -8,6 +8,7 @@ import {stanceTargets, solveStandingStance} from "./whale_stance.mjs"
 import {clavicleOffset} from "./whale_arm_skin.mjs"
 import {fingerOffsets} from "./whale_fingers.mjs"
 import {expressionOffsets} from "./whale_expression.mjs"
+import {layeredSecondaryMotion} from "./whale_physics.mjs"
 import { conversationFace, groundShadow, faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm, solveHeartArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
@@ -1281,6 +1282,15 @@ export function prepareVrmWhale({
   }
 
   function addSecondaryMotion(p, t, amp = 1, sit = 0) {
+    if (sculpt) {
+      const hipVelX = p.hipVelX ?? 0
+      layeredSecondaryMotion(p, t, amp, sit, hipVelX, {
+        spine: B.spine, chest: B.chest,
+        tailBones, ahogeBones, ribbonBones,
+        skirtFront, skirtBack, skirtLeft, skirtRight,
+      })
+      return
+    }
     const s1 = Math.sin(t * TAU), c1 = Math.cos(t * TAU), s2 = Math.sin(t * TAU * 2)
     tailBones.forEach((b, k) => {
       const ph = t * TAU - k * 0.45
@@ -1491,6 +1501,9 @@ export function prepareVrmWhale({
     if(!targets)return
     const stance=solveStandingStance(legLinks,targets)
     p.setP(B.hips,...stance.hipPos)
+    const eps=1e-3
+    const tPrev=stanceTargets(name,(u-eps+1)%1,duration),tNext=stanceTargets(name,(u+eps)%1,duration)
+    p.hipVelX=tPrev&&tNext?(tNext.hipX-tPrev.hipX)/(2*eps*(duration||1)):0
     p.addR(B.hips,...stance.hips)
     p.addR(B.spine,...stance.spine)
     p.addR(B.chest,...stance.chest)

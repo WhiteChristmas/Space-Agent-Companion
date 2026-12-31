@@ -5,21 +5,23 @@ import com.pico.spatial.core.ecs.SkeletonPoseComponent
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 
-/** One simulation for the entire VRM. Read the pose once before writing to the skinned meshes. */
+/** One layered physics simulation for the entire VRM: 16 hair + 7 coupled cloth springs, 12 capsules. */
 internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) {
     private val poses = meshes.map { it.second }
     private val meshNames = meshes.map { it.first.getName() }
-    private class Bone(val name: String, val parent: Bone?, val spring: SecondaryPoint?, val inertia: JointInertia?) {
+    private class Bone(val name: String, val parent: Bone?, val spring: SecondaryPoint?, val inertia: JointInertia?, val hair: Boolean = false) {
         lateinit var point: MotionVec
         lateinit var orientation: MotionRotation
         var bind: MotionVec? = null
+        var restLen = 0f
         var scale = 1f
         lateinit var targets: List<SkeletonPoseComponent>
         var input: Quat? = null
         var output: Quat? = null
     }
     private val bones = linkedMapOf<String, Bone>()
-    private val segments = mutableListOf<Triple<Bone,Bone,Float>>()
+    private val segments = mutableListOf<Quad>()
+    private data class Quad(val a: Bone, val b: Bone, val r: Float, val torso: Boolean)
     private var reported = false
     private var lastClip: String? = null
     private val body = meshes.singleOrNull { it.first.getName() == "Body" }?.second
@@ -27,8 +29,16 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
     private val batchedHair = meshes.singleOrNull { it.first.getName() == "Hair" }
         ?.takeIf { meshNames.none { name -> name.startsWith("Spring_") && "_hair_" in name } }?.second
     private val names = source.getJointNames().toSet()
-    // Only the weighted submeshes need spring translations. Fall back to all
-    // poses if the importer does not preserve the VRM submesh names.
+    private val pleatNeighbors = mapOf(
+        "DS_skirtFold_C_LowerL" to listOf("DS_skirtFold_L_Lower", "DS_skirtFold_R_Lower"),
+        "DS_skirtFold_L_Lower" to listOf("DS_skirtFold_C_LowerL", "DS_skirt_1_02", "DS_skirt_5_02"),
+        "DS_skirtFold_R_Lower" to listOf("DS_skirtFold_C_LowerL", "DS_skirt_6_02", "DS_skirt_8_02"),
+        "DS_skirt_1_02" to listOf("DS_skirtFold_L_Lower", "DS_skirt_5_02"),
+        "DS_skirt_5_02" to listOf("DS_skirtFold_L_Lower", "DS_skirt_1_02"),
+        "DS_skirt_6_02" to listOf("DS_skirtFold_R_Lower", "DS_skirt_8_02"),
+        "DS_skirt_8_02" to listOf("DS_skirtFold_R_Lower", "DS_skirt_6_02"),
+    )
+
     private fun targets(name: String): List<SkeletonPoseComponent> {
         if (body != null && (name.startsWith("shoulder.") || name.startsWith("upper_arm.") ||
             name.startsWith("lower_arm.") || name.startsWith("hand."))) return listOf(body)
@@ -45,12 +55,12 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
         val selected = poses.filterIndexed { i,_ -> ids.any { meshNames[i].startsWith("Spring_${it}_") } }
         return if (selected.size == ids.size) selected else poses
     }
-    private fun add(name: String, parent: String? = null, hair: Boolean? = null, smooth: Boolean = false) {
+    private fun add(name: String, parent: String? = null, spring: SecondaryPoint? = null, hair: Boolean = false, smooth: Boolean = false) {
         if (name !in names || (parent != null && parent !in bones)) return
-        bones[name] = Bone(name, bones[parent], hair?.let { SecondaryPoint(it) }, if (smooth) JointInertia() else null).also { it.targets = targets(name) }
+        bones[name] = Bone(name, bones[parent], spring, if (smooth) JointInertia() else null, hair).also { it.targets = targets(name) }
     }
-    private fun segment(a: String, b: String, r: Float) {
-        segments.add(Triple(bones[a] ?: return, bones[b] ?: return, r))
+    private fun segment(a: String, b: String, r: Float, torso: Boolean = false) {
+        segments.add(Quad(bones[a] ?: return, bones[b] ?: return, r, torso))
     }
     init {
         add("hips")
@@ -58,6 +68,8 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
         add("chest","spine", smooth=true)
         add("neck","chest", smooth=true)
         add("head","neck")
+        segment("spine","chest",.095f, torso=true)
+        segment("chest","neck",.075f, torso=true)
         for (s in listOf("L","R")) {
             add("shoulder.$s","chest", smooth=true)
             add("upper_arm.$s","shoulder.$s", smooth=true)
@@ -73,23 +85,22 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
             segment("upper_leg.$s","lower_leg.$s",.092f)
             segment("lower_leg.$s","foot.$s",.067f)
             add("DS_skirtFold_${s}_Upper","hips")
-            add("DS_skirtFold_${s}_Lower","DS_skirtFold_${s}_Upper",false)
+            add("DS_skirtFold_${s}_Lower","DS_skirtFold_${s}_Upper", SecondaryPoint(false, gravityY = -.0018f))
         }
         add("DS_skirtFold_C_UpperL","hips")
         add("DS_skirtFold_C_UpperR","DS_skirtFold_C_UpperL")
-        add("DS_skirtFold_C_LowerL","DS_skirtFold_C_UpperR",false)
+        add("DS_skirtFold_C_LowerL","DS_skirtFold_C_UpperR", SecondaryPoint(false, gravityY = -.0018f))
         for (i in listOf(1, 5, 6, 8)) {
             add("DS_skirt_${i}_01","hips")
-            add("DS_skirt_${i}_02","DS_skirt_${i}_01",false)
+            add("DS_skirt_${i}_02","DS_skirt_${i}_01", SecondaryPoint(false, gravityY = -.0018f))
         }
         for (id in listOf("01_1","01_2","01_3","31_1","51_1","56_1","40_1","40_2")) {
             val prefix = "DS_hair_${id}_0"
             add(prefix+"1","head")
-            add(prefix+"2",prefix+"1")
-            add(prefix+"3",prefix+"2",true)
+            add(prefix+"2",prefix+"1", SecondaryPoint(true, stiffness = 340f, damping = 25f, cap = .013f, gravityY = -.002f, margin = .006f), hair = true)
+            add(prefix+"3",prefix+"2", SecondaryPoint(true, stiffness = 205f, damping = 17f, cap = .025f, gravityY = -.004f, margin = .008f), hair = true)
         }
     }
-    // Some native animation channels retain the last post-update write.
     fun restoreRotations() {
         for (b in bones.values) {
             val old = b.output ?: continue
@@ -117,9 +128,11 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
             }
             val p = local.position
             val point = b.bind ?: MotionVec(p.x,p.y,p.z)
-            if (b.spring != null) b.bind = point
+            if (b.spring != null && b.bind == null) {
+                b.bind = point
+                b.restLen = point.length()
+            }
             val parent = b.parent
-            // The seated skirt gathers uniformly along each chain.
             val parentScale = parent?.scale ?: 1f
             b.scale = parentScale * local.scale.x
             b.point = if (parent == null) point else parent.point + parent.orientation.rotate(point * parentScale)
@@ -129,11 +142,16 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
             reported = true
             android.util.Log.i("WhaleDynamics", "Active: springs=${bones.values.count { it.spring != null }}, capsules=${segments.size}")
         }
-        val obstacles = segments.map { (a,b,r) -> BodyCapsule(a.point,b.point,r) }
+        val obstacles = segments.map { (a,b,r,torso) -> BodyCapsule(a.point,b.point,r,torso) }
+        val prevCloth = bones.values.filter { it.spring != null && !it.hair }.associate { it.name to it.spring!!.lastOffset }
         for (b in bones.values) {
             val spring = b.spring ?: continue
-            val delta = spring.step(b.point,dt,obstacles)
             val parent = checkNotNull(b.parent)
+            val nbDelta = if (!b.hair) {
+                val nbs = pleatNeighbors[b.name].orEmpty().mapNotNull { prevCloth[it] }
+                if (nbs.isNotEmpty()) nbs.fold(MotionVec.ZERO) { acc, v -> acc + v } * (1f / nbs.size) else null
+            } else null
+            val delta = spring.step(b.point, dt, obstacles, nbDelta, if (!b.hair) parent.point else null, b.restLen)
             val local = parent.orientation.inverse().rotate(delta) * (1f / parent.scale.coerceAtLeast(.1f))
             publish(b, b.bind!! + local)
         }

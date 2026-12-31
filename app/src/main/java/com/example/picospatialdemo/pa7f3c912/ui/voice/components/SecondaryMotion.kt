@@ -10,6 +10,7 @@ internal data class MotionVec(val x: Float, val y: Float, val z: Float) {
     operator fun times(k: Float) = MotionVec(x * k, y * k, z * k)
     fun dot(b: MotionVec) = x*b.x + y*b.y + z*b.z
     fun cross(b: MotionVec) = MotionVec(y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x)
+    fun length() = sqrt(dot(this))
     fun limit(cap: Float): MotionVec {
         val n = dot(this)
         return if (n > cap*cap) this * (cap / sqrt(n)) else this
@@ -64,7 +65,12 @@ internal class JointInertia {
     }
 }
 
-internal class BodyCapsule(private val start: MotionVec, end: MotionVec, val radius: Float) {
+internal class BodyCapsule(
+    private val start: MotionVec,
+    end: MotionVec,
+    val radius: Float,
+    val torso: Boolean = false,
+) {
     private val axis = end - start
     private val invLength2 = 1f / axis.dot(axis).coerceAtLeast(1e-9f)
     fun distanceVector(p: MotionVec): MotionVec {
@@ -73,32 +79,60 @@ internal class BodyCapsule(private val start: MotionVec, end: MotionVec, val rad
     }
 }
 
-internal class SecondaryPoint(private val hair: Boolean) {
+internal class SecondaryPoint(
+    private val hair: Boolean,
+    private val stiffness: Float = if (hair) 245f else 350f,
+    private val damping: Float = 22f,
+    private val cap: Float = if (hair) .022f else .014f,
+    private val gravityY: Float = 0f,
+    private val margin: Float = if (hair) .008f else .05f,
+) {
     private var position: MotionVec? = null
     private var velocity = MotionVec.ZERO
-    fun step(anchor: MotionVec, dt: Float, obstacles: List<BodyCapsule>): MotionVec {
-        val cap = if (hair) .022f else .014f
-        val stiffness = if (hair) 245f else 350f
+    var lastOffset: MotionVec = MotionVec.ZERO
+        private set
+
+    fun step(
+        anchor: MotionVec,
+        dt: Float,
+        obstacles: List<BodyCapsule>,
+        neighborDelta: MotionVec? = null,
+        parentAnchor: MotionVec? = null,
+        restLen: Float = 0f,
+    ): MotionVec {
         var p = position ?: anchor
         val delta = p - anchor
         if (dt !in .0001f.. .1f || delta.dot(delta) > .15f * .15f) {
             position = anchor
             velocity = MotionVec.ZERO
+            lastOffset = MotionVec.ZERO
             return MotionVec.ZERO
         }
+        val grav = if (anchor.y > .08f) gravityY else 0f
+        var target = MotionVec(anchor.x, anchor.y + grav, anchor.z)
+        if (neighborDelta != null) target += neighborDelta * .28f
+        val kN = if (neighborDelta != null) 48f else 0f
         var remaining = dt
         while (remaining > 0f) {
             val h = minOf(remaining, 1f / 120f)
-            velocity = velocity + ((anchor - p) * stiffness - velocity * 22f) * h
+            var accel = (target - p) * stiffness - velocity * damping
+            if (neighborDelta != null) accel += neighborDelta * kN
+            velocity += accel * h
             p += velocity * h
             remaining -= h
         }
+        // Inextensible arc constraint for cloth folds.
+        if (!hair && parentAnchor != null && restLen > 1e-4f) {
+            val seg = p - parentAnchor
+            val len = seg.length()
+            if (len > restLen * 1.02f) p = parentAnchor + seg * ((restLen * 1.02f) / len)
+        }
         p = anchor + (p - anchor).limit(cap)
         for (body in obstacles) {
+            if (body.torso && !hair) continue
             val d = body.distanceVector(p)
             val n = d.dot(d)
-            // A fold represents a wider strip of fabric than a lock of hair.
-            val radius = body.radius + if (hair) .008f else .05f
+            val radius = body.radius + margin
             if (n >= radius * radius) continue
             val normal = if (n > 1e-10f) d * (1f / sqrt(n)) else MotionVec(0f, 0f, if (hair) -1f else 1f)
             p += normal * (radius - sqrt(n))
@@ -106,6 +140,7 @@ internal class SecondaryPoint(private val hair: Boolean) {
         }
         val offset = (p - anchor).limit(cap)
         position = anchor + offset
+        lastOffset = offset
         return offset
     }
 }

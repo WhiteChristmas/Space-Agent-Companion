@@ -2,6 +2,12 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 大肥鱼立绘重制研究版 19
+
+- 升级桌面端 [dynamics.mjs](desktop/dynamics.mjs) 与头显端 [SecondaryMotion.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/SecondaryMotion.kt) / [WhaleDynamics.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/WhaleDynamics.kt)：新增 8 束中段头发弹簧（`k=340, d=25, cap=13 mm`）配 8 束发梢弹簧（`k=205, d=17, cap=25 mm`）形成双层惯性级联；新增 2 个躯干/胸口胶囊（仅引导发丝避让，不影响跪坐裙褶），共 **23 弹簧点 / 12 胶囊**；为 7 处裙褶加入不可伸长摆弧约束、轻微重力垂坠及相邻裙褶环向力耦合（`kNeighbor=48`）。
+- 新增 [whale_physics.mjs](tools/whale_physics.mjs) 与单测，为研究版尾巴、呆毛、丝带与裙链加入根→梢相位滞后与振幅锥度，并将站姿裙摆横向摆动耦合至 V15 骨盆横移速度。
+- 新增 `--physics` 门禁并更新 `--dynamics` 至 `23/12`：`midMaxMm = 13.0`、`tipMaxMm = 25.0`、`pleatCoupleMm = 4.77`，头发接触响应由 `21/1,195` 提升至 `974/4,892`。87 项 Node 测试、Android `testDebugUnitTest`、全部 11 项检查、基础动作 `3,704` 采样（`bad: 0`、`floor: -0.00080 m`）及叠加动作 `4,670` 采样（`bad: 0`）全部通过，完成 6 视角物理渲染目视复核。仅更新本地研究版，未替换稳定模型或实机验证。
+
 ## 未发布 · 大肥鱼立绘重制研究版 18
 
 - 新增桌面端 [gazeController.mjs](desktop/gazeController.mjs) 与单测，并同步扩展头显端 [EyeGazeMotion.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/EyeGazeMotion.kt)，实现眼（`τ=55–65 ms`）→ 头（`τ=160–175 ms`）→ 上身（`τ=380 ms`）三段生物滞后、非对称反射/双眨眼调度（闭 `48 ms`/停 `36 ms`/睁 `110 ms`、冷却 `650 ms`）以及眉梢微扬/放松与目光接触微微笑（说话与抑制动作下自动归零）。

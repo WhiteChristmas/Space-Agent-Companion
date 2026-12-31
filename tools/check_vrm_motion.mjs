@@ -185,15 +185,16 @@ const pulls=[[0,0,.25,0],[0,0,.5,0],[0,0,.75,0],[0,0,1,0],
 const simulate=process.argv.includes("--dynamics")
 const dynamics=simulate?new WhaleDynamics(new Map(j.nodes.map((n,i)=>[n.name,nodes[i]]))):null
 if(simulate){
-  assert.equal(dynamics.points.length,15)
-  assert.equal(dynamics.segments.length,10)
+  assert.equal(dynamics.points.length,23)
+  assert.equal(dynamics.segments.length,12)
 }
 const overlays=process.argv.includes("--overlays")
 const checkStance=process.argv.includes("--stance")
 const checkArms=process.argv.includes("--arms")
 const checkFingers=process.argv.includes("--fingers")
 const checkExpr=process.argv.includes("--expression")
-for(const flag of ["--lap","--hem","--digits","--stance","--arms","--fingers","--expression"])if(process.argv.includes(flag))
+const checkPhysics=process.argv.includes("--physics")
+for(const flag of ["--lap","--hem","--digits","--stance","--arms","--fingers","--expression","--physics"])if(process.argv.includes(flag))
   assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires base motion run without --overlays")
 
 const footVerts=[]
@@ -250,6 +251,49 @@ if(process.argv.includes("--turns"))checkTurns()
 if(checkArms)runArmsCheck()
 if(checkFingers)runFingersCheck()
 if(checkExpr)runExpressionCheck()
+if(checkPhysics)runPhysicsCheck()
+
+function runPhysicsCheck(){
+  const sim=new WhaleDynamics(new Map(j.nodes.map((n,i)=>[n.name,nodes[i]])))
+  const mids=sim.points.filter(p=>p.hair&&p.layer==="mid")
+  const tips=sim.points.filter(p=>p.hair&&p.layer==="tip")
+  const cloths=sim.points.filter(p=>!p.hair)
+  assert.equal(mids.length,8,"Expected 8 mid-strand hair springs")
+  assert.equal(tips.length,8,"Expected 8 tip-strand hair springs")
+  assert.equal(cloths.length,7,"Expected 7 coupled cloth springs")
+  assert.equal(sim.segments.length,12,"Expected 12 body capsules (2 torso + 10 limb)")
+  // Head turn test: tip strand must deflect further than mid strand.
+  const saved=nodes.map(o=>[o.position.clone(),o.quaternion.clone()])
+  sim.step(1/60,"idle")
+  const hQ0=head.quaternion.clone()
+  let midMax=0,tipMax=0
+  for(let f=0;f<12;f++){
+    sim.restore()
+    head.quaternion.copy(hQ0).multiply(new T.Quaternion().setFromEuler(new T.Euler(0,22*rad,0)))
+    sim.step(1/60,"idle")
+    for(const p of mids)midMax=Math.max(midMax,p.lastOffset.length())
+    for(const p of tips)tipMax=Math.max(tipMax,p.lastOffset.length())
+  }
+  // Pleat neighbor coupling test: seed displacement on C_LowerL and confirm L_Lower responds.
+  const front=sim.pointByName.get("DS_skirtFold_C_LowerL")
+  const left=sim.pointByName.get("DS_skirtFold_L_Lower")
+  assert.ok(front&&left,"Missing skirt fold springs")
+  front.lastOffset.set(0,.008,.014)
+  left.lastOffset.set(0,0,0)
+  left.position=null
+  left.velocity.set(0,0,0)
+  const leftAnc=new T.Vector3()
+  left.bone.getWorldPosition(leftAnc)
+  const before=left.lastOffset.length()
+  let after=0
+  for(let f=0;f<6;f++)after=left.step(leftAnc,1/60,[],front.lastOffset.clone(),null,left.restLen).length()
+  sim.restore()
+  nodes.forEach((o,i)=>{o.position.copy(saved[i][0]);o.quaternion.copy(saved[i][1])})
+  update()
+  console.log("Physics check:",{hairMid:mids.length,hairTip:tips.length,cloth:cloths.length,capsules:sim.segments.length,midMaxMm:+(midMax*1000).toFixed(2),tipMaxMm:+(tipMax*1000).toFixed(2),pleatCoupleMm:+(after*1000).toFixed(2)})
+  assert.ok(tipMax>midMax*1.15,`Expected tip deflection (${tipMax}) > mid * 1.15 (${midMax*1.15})`)
+  assert.ok(after>before+.0005,`Expected neighbor pleat coupling (${after} vs ${before})`)
+}
 
 function runExpressionCheck(){
   const headMesh=j.meshes[j.nodes.find(n=>n.name==="Head").mesh]
