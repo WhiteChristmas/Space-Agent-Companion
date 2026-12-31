@@ -188,6 +188,26 @@ function teeth(p){
   return [x*1.83,y+.0006,z]
 }
 
+// The eye discs keep tracking during a blink. Bring the outer lid over
+// the curved surface and close the seam even when seen from below.
+export function closeLid(part,name,restY,[x,y,z]){
+  if(name!=="EA_blink"&&name!==(x>0?"EA_blink_L":"EA_blink_R"))return [x,y,z]
+  const u=Math.abs(x)
+  if(part==="skin"){
+    const front=fade(.280,.300,z)
+    const travel=Math.max(-1,Math.min(1,(y-restY)*120))
+    const overlap=.0011*bell(u-.062,.010)*bell(y-1.500,.004)
+    const curve=.0025*bell(u-.056,.013)*bell(y-1.4995,.005)
+    return [x,y+travel*front*overlap,z+front*curve]
+  }
+  if(part==="white")return [x-Math.sign(x)*.0025*bell(u-.066,.012),y,z]
+  if(part==="liner"){
+    const arc=y+.0014*bell(u-.042,.015)-.0016
+    return [x,arc+.68*Math.max(0,1.502-arc)*fade(.05,.06,u),.343-.018*(u/.067)**2.65]
+  }
+  return [x,y,z]
+}
+
 export function sculpt(doc,snapshot,append,images){
   const bin=snapshot()
   const paint=createPaint(doc,images,append)
@@ -268,15 +288,8 @@ export function sculpt(doc,snapshot,append,images){
         const delta=read(target.POSITION).slice()
         for(let i=0;i<pos.length;i+=3){
           if(!delta[i]&&!delta[i+1]&&!delta[i+2])continue
-          const q=warp(i/3)([pos[i]+delta[i],pos[i+1]+delta[i+1]*(opened?1.30:1),pos[i+2]+delta[i+2]])
-          if(blink&&primary&&labels[i/3]==="liner"&&
-            (name==="EA_blink"||name===(pos[i]>0?"EA_blink_L":"EA_blink_R"))){
-            // In the original blink the lash folds behind the skin.
-            // Follow the curvature of the closed lid, including its outer tip.
-            q[2]=.343-.018*(Math.abs(q[0])/.067)**2.65
-            q[1]+=.0014*bell(Math.abs(q[0])-.042,.015)-.0016
-            q[1]+=.68*Math.max(0,1.502-q[1])*fade(.05,.06,Math.abs(q[0]))
-          }
+          let q=warp(i/3)([pos[i]+delta[i],pos[i+1]+delta[i+1]*(opened?1.30:1),pos[i+2]+delta[i+2]])
+          if(blink&&primary)q=closeLid(labels[i/3],name,out[i+1],q)
           for(let k=0;k<3;k++)delta[i+k]=q[k]-out[i+k]
         }
         target.POSITION=append(delta,"VEC3",5126,true)
@@ -309,5 +322,5 @@ export function sculpt(doc,snapshot,append,images){
   const shaped=snapshot()
   installTrim(doc,shaped,append)
   jawLine(doc,shaped,append)
-  doc.asset.extras.remaster="Whale portrait study 07"
+  doc.asset.extras.remaster="Whale portrait study 08"
 }

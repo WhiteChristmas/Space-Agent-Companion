@@ -1,6 +1,7 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
 import {checkProfile,irisProbes} from "./whale_profile.mjs"
+import {checkGaze} from "./whale_gaze.mjs"
 import assert from "node:assert/strict"
 import {inflateSync} from "node:zlib"
 import {canPullHem,vrmHemJoints} from "../desktop/hem.mjs"
@@ -187,6 +188,7 @@ if(simulate){
   assert.equal(dynamics.segments.length,10)
 }
 const overlays=process.argv.includes("--overlays")
+if(process.argv.includes("--gaze"))checkGaze(j,arrays,nodes,inv)
 if(process.argv.includes("--turns"))checkTurns()
 
 function checkTurns(){

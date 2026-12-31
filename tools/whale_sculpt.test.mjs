@@ -1,10 +1,38 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {face,fringe,curl,back,hand,fluke,irisPalette} from "./whale_sculpt.mjs"
+import {face,fringe,curl,back,hand,fluke,irisPalette,closeLid} from "./whale_sculpt.mjs"
 import {createPaint,skinColor} from "./whale_face_paint.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
 import {profileAt,checkProfile,checkLips,speechProfiles,irisProbes} from "./whale_profile.mjs"
+
+test("both lids cover the outer iris without moving the opposite eye during a wink",()=>{
+  for(const side of [1,-1]){
+    const point=[side*.058,1.4995,.324]
+    const wink=side>0?"EA_blink_L":"EA_blink_R"
+    const other=side>0?"EA_blink_R":"EA_blink_L"
+    const upper=closeLid("skin",wink,1.515,point)
+    const lower=closeLid("skin",wink,1.484,point)
+    assert.ok(upper[1]<point[1]&&lower[1]>point[1])
+    assert.ok(upper[2]>point[2]+.002&&lower[2]===upper[2])
+    assert.deepEqual(upper,closeLid("skin","EA_blink",1.515,point))
+    for(const part of ["liner","skin","white"]){
+      assert.deepEqual(closeLid(part,other,1.515,point),point)
+      assert.deepEqual(closeLid(part,"EA_aa",1.515,point),point)
+    }
+    const corner=[side*.066,1.503,.311]
+    const white=closeLid("white",wink,1.49,corner)
+    assert.ok(Math.abs(white[0])<.064)
+    assert.deepEqual(white.slice(1),corner.slice(1))
+  }
+})
+
+test("blink correction stays off the back of the head, mouth and accessories",()=>{
+  const behind=[.056,1.501,.27],lip=[.016,1.456,.35],bow=[.136,1.535,.27]
+  assert.deepEqual(closeLid("skin","EA_blink",1.51,behind),behind)
+  assert.deepEqual(closeLid("skin","EA_blink",1.456,lip),lip)
+  assert.deepEqual(closeLid("ribbon","EA_blink",1.51,bow),bow)
+})
 
 test("iris visibility probes distinguish the two eyes even with shared UVs",()=>{
   const pos=[],uv=[]
