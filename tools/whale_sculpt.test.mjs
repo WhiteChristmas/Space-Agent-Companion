@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {face,fringe,curl,back,hand,fluke,irisPalette,noseUV} from "./whale_sculpt.mjs"
+import {face,fringe,curl,back,hand,fluke,irisPalette} from "./whale_sculpt.mjs"
+import {createPaint,skinColor} from "./whale_face_paint.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
 import {profileAt,checkProfile,checkLips,speechProfiles,irisProbes} from "./whale_profile.mjs"
@@ -242,13 +243,42 @@ test("iris keeps a dark pupil and soft blue lower rim",()=>{
   for(const value of [...upper,...lower])assert.ok(Number.isInteger(value)&&value>=0&&value<=255)
 })
 
-test("nose UV correction stays inside both cheeks and off the lips",()=>{
-  const a=noseUV([.001,1.479,.365],[.002,.86])
-  const b=noseUV([-.001,1.479,.365],[.31,.70])
-  assert.ok(a[0]>.002&&a[1]<.86&&b[0]>.31&&b[1]>.70)
-  for(const p of [[0,1.452,.35],[.041,1.501,.33],[.03,1.478,.36]]){
-    assert.deepEqual(noseUV(p,[.5,.5]),[.5,.5])
+test("cheeks match across the seam and the nose mark stays clear of the bridge",()=>{
+  const base=skinColor(0,1450)
+  // Allow the very end of the fringe gradient, but no dark vertical stripe.
+  for(let y=1486;y<=1495;y++){
+    assert.ok(skinColor(0,y).every((c,i)=>Math.abs(c-base[i])<=2))
   }
+  assert.ok(skinColor(0,1414)[1]<base[1]-15)
+  assert.deepEqual(skinColor(47,1473),skinColor(-47,1473))
+  assert.ok(skinColor(47,1473)[1]<base[1]-35)
+  assert.ok(skinColor(-1,1477)[0]<base[0]-50)
+  assert.deepEqual(skinColor(2,1479),[255,255,255])
+})
+
+test("skin and lip patch share a map while trim keeps separate UVs and morph references",()=>{
+  const doc={materials:[{name:"original"}],textures:[],accessors:[]}
+  const append=data=>doc.accessors.push({data})-1
+  const images={appendBytes:()=>0,rgbPng:(w,h,pixels)=>pixels}
+  const paint=createPaint(doc,images,append)
+  const p={material:0,attributes:{POSITION:15,TEXCOORD_0:16},targets:[{POSITION:17}]}
+  const lips={attributes:{}}
+  const pos=new Float32Array(9*3).fill(0)
+  for(let i=1;i<pos.length;i+=3)pos[i]=1.45
+  const labels=["skin","ribbon","spark"].flatMap(x=>[x,x,x])
+  const trim=paint(p,pos,labels,[0,1,2,3,4,5,6,7,8])
+  paint(lips,pos.slice(0,9))
+  const data=id=>doc.accessors[id].data
+  assert.deepEqual([...data(p.indices)],[0,1,2])
+  assert.deepEqual([...data(trim.indices)],[3,4,5])
+  assert.equal(trim.material,0)
+  assert.equal(trim.attributes.TEXCOORD_0,16)
+  assert.equal(lips.material,p.material)
+  assert.deepEqual(data(lips.attributes.TEXCOORD_0),data(p.attributes.TEXCOORD_0).slice(0,6))
+  assert.ok(doc.accessors[p.attributes.COLOR_0].normalized)
+  trim.targets[0].POSITION=18
+  assert.equal(p.targets[0].POSITION,17)
+  assert.throws(()=>paint(p,pos,labels,[0,1,3]),/Split face island/)
 })
 
 test("hair roots remain fixed and locks clear the bib",()=>{

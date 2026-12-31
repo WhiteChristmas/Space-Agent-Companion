@@ -1,4 +1,4 @@
-import {faceTint} from "./vrm_surface.mjs"
+import {createPaint} from "./whale_face_paint.mjs"
 import {jawLine} from "./whale_ink.mjs"
 import {installTrim} from "./whale_trim.mjs"
 
@@ -10,18 +10,20 @@ const fade=(a,b,x)=>{
 const bell=(x,width)=>Math.exp(-((x/width)**2))
 
 // The art has a darker upper iris and a pale lower crescent, with only
-// a fine rim at the bottom. The moving glints are separate skinned islands.
+// a fine rim at the bottom. Two painted glints travel with the iris.
 export function irisPalette(x,y){
   const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
-  const r=Math.hypot(x,y),lower=fade(-.48,.65,y)
-  let rgb=mix([44,38,87],[111,183,250],lower)
-  const arc=bell(r-.69,.19)*fade(.02,.62,y)
-  rgb=mix(rgb,[202,233,255],.84*arc)
-  rgb=mix(rgb,[43,37,88],fade(.86,1,r)*(1-.73*lower))
-  const pupil=Math.hypot(x/.245,(y+.075)/.40)
-  rgb=mix([37,36,84],rgb,fade(.81,1.1,pupil))
-  rgb=mix(rgb,[168,172,252],.32*bell(y+.39+x*x*.29,.065))
-  rgb=mix(rgb,[253,254,255],1-fade(.078,.111,Math.hypot(x+.38,y+.23)))
+  const r=Math.hypot(x,y),lower=fade(-.47,.62,y)
+  let rgb=mix([51,40,76],[128,184,235],lower)
+  const arc=bell(r-.68,.165)*fade(.02,.62,y)
+  rgb=mix(rgb,[218,244,255],.90*arc)
+  rgb=mix(rgb,[48,44,96],fade(.79,1,r)*(1-.64*lower))
+  const pupil=Math.hypot(x/.207,(y+.09)/.34)
+  rgb=mix([35,25,61],rgb,fade(.81,1.1,pupil))
+  const reflection=bell(x-.38*y,.18)*bell(y-.47,.32)
+  rgb=mix(rgb,[246,255,255],.65*reflection)
+  rgb=mix(rgb,[168,172,252],.25*bell(y+.39+x*x*.29,.065))
+  rgb=mix(rgb,[253,254,255],1-fade(.099,.124,Math.hypot(x+.38,y+.23)))
   rgb=mix(rgb,[251,253,255],1-fade(.024,.048,Math.hypot(x-.32,y-.44)))
   return rgb.map(Math.round)
 }
@@ -34,6 +36,9 @@ export function face([x,y,z]){
   const cheek=bell(y-1.464,.028)*bell(u-.052,.034)
   const jaw=fade(1.458,1.436,y)*fade(1.418,1.432,y)*bell(u-.034,.027)
   const chin=fade(1.449,1.417,y)*bell(x,.017)
+  // Soften the point under the lips and carry a little more volume
+  // around the corners of the jaw, without moving the mouth or brow.
+  const jawCorner=bell(y-1.445,.015)*bell(u-.049,.016)
   const orbit=fade(.003,.019,u)*fade(.094,.074,u)*bell(y-1.502,.032)
   const brow=bell(y-1.544,.014)*fade(.005,.024,u)
   const lips=fade(.046,.019,u)*bell(y-1.454,.027)
@@ -41,8 +46,9 @@ export function face([x,y,z]){
   // Bring the lash ends inward without scaling the eye spacing.
   const wing=fade(.055,.080,u)
   return [
-    x+mask*(side*((.008*cheek+.003*jaw)*fade(.012,.039,u)-.007*wing*orbit)+.047*x*lips),
-    y+mask*(-.0024*chin-.002*cheek+.0003*jaw+(.004+.004*wing-.070*(y-1.501))*orbit
+    x+mask*(side*((.008*cheek+.003*jaw)*fade(.012,.039,u)+.0007*jawCorner-.007*wing*orbit)
+      +(.047+.13*bell(y-1.448,.005))*x*lips),
+    y+mask*(-.00115*chin-.002*cheek+.0003*jaw+(.004+.002*wing-.070*(y-1.501))*orbit
       +.003*brow+lips*(-.001+.48*(y-1.454)-.0007*fade(.004,.016,u))),
     z+mask*(.003*cheek-.008*nose-.002*chin),
   ]
@@ -63,9 +69,10 @@ export function fringe([x,y,z],lock=""){
   // Tuck the projecting middle lock closer to the brow. Its base and
   // the curls beside the cheeks stay put during an oblique upward glance.
   const tuck=fade(.332,.387,z)*fade(1.577,1.524,y)*fade(.048,.021,u)
-  return [x+tip*(.001-.24*x)+thread*trace+Math.sign(x)*.011*temple+.005*tuck,
-    y+tip*(.015+.004*Math.sin(135*x))+thread*trace*.45-.002*temple+lift+.002*tuck,
-    z-.007*tip-.013*temple-.008*tuck]
+  const cheek=bell(y-1.456,.026)*fade(-.016,-.046,x)*fade(.282,.33,z)
+  return [x+tip*(.001-.24*x)+thread*trace+Math.sign(x)*.011*temple+.005*tuck+.006*cheek,
+    y+tip*(.014+.002*fade(0,-.009,x)+.004*Math.sin(135*x))+thread*trace*.45-.002*temple+lift+.002*tuck-.003*cheek,
+    z-.007*tip-.013*temple-.012*tuck]
 }
 
 export function curl([x,y,z]){
@@ -147,10 +154,15 @@ function islandLabels(pos,indices){
     const x=extent(0).map(Math.abs),y=extent(1),z=extent(2)
     const bottom=Math.min(...y),top=Math.max(...y),front=Math.max(...z)
     let label=""
+    if(bottom<1425&&top>1580&&front>360)label="skin"
+    if(bottom>1479&&bottom<1484&&front>320&&top>1515&&top<1519)label="white"
     if(bottom>1468&&top<1476&&front>358&&Math.max(...x)<8)label="glint"
     if(bottom>1490&&top<1527&&front<344&&front>312&&Math.min(...x)>17)label="liner"
     if(bottom>1513&&top<1527&&front>318&&Math.min(...x)>17)label="crease"
     if(bottom>1538&&top<1552&&front>330&&Math.max(...x)<70)label="brow"
+    if(bottom>1486&&top<1515&&front>318&&group.length<34)label="spark"
+    if(Math.min(...x)>100&&Math.max(...x)<155&&bottom>1524&&top<1563&&front<295)label="ribbon"
+    if(Math.min(...x)>50&&Math.max(...x)>185&&bottom>1460&&top<1560&&front<284)label="ear"
 
     if(bottom>1500&&top<1527&&front>379)label="sweep"
     if(bottom>1500&&top<1537&&front>384&&Math.min(...x)>8)label="tuft"
@@ -161,38 +173,25 @@ function islandLabels(pos,indices){
 
 function detail(p,part){
   const [x,y,z]=p
-  if(part==="crease")return face([x,1.515+(y-1.524)*.65,z-.003])
+  if(part==="crease")return face([x,1.522+(y-1.524)*.7,z+.002])
+  if(part==="brow")return face([x,1.541+(y-1.546)*.63,z+.001])
   if(part==="liner"){
     const wing=fade(.056,.079,Math.abs(x))
-    return face([x-.003*wing*Math.sign(x),y+.0018*wing,z])
+    return face([x-.004*wing*Math.sign(x),y+.0008*wing,z])
   }
-  if(part==="glint"){
-    return face([.004+.48*(x-.004),1.472+.46*(y-1.472),z])
-  }
+  if(part==="ear")return [x,y-(x>0 ? .037 : .019)*fade(.15,.21,Math.abs(x)),z]
   return face(p)
 }
 
-// Both cheeks have separate UV islands. Slide the small patch of painted
-// glare towards nearby skin on the same island, fading before the lips.
-export function noseUV([x,y,z],[u,v]){
-  const region=fade(.34,.358,z)*fade(.018,.003,Math.abs(x))
-    *fade(1.471,1.477,y)*fade(1.494,1.481,y)
-  const offset=.015*region
-  return [u+offset,v+(u<.2?-.32:.32)*offset]
+function teeth(p){
+  const [x,y,z]=face(p)
+  return [x*1.83,y+.0006,z]
 }
 
-// Use identical bind-space colour on the split skin around the mouth.
-export function cheekTone(x,y,z){
-  const rgba=faceTint(x,y,z)
-  const blush=bell(Math.abs(x)-.042,.022)*bell(y-1.468,.012)
-    *fade(.288,.308,z)*fade(1.485,1.476,y)
-  rgba[1]=Math.round(rgba[1]*(1-.066*blush))
-  rgba[2]=Math.round(rgba[2]*(1-.026*blush))
-  return rgba
-}
-
-export function sculpt(doc,snapshot,append){
+export function sculpt(doc,snapshot,append,images){
   const bin=snapshot()
+  const paint=createPaint(doc,images,append)
+  let accessory
   function read(id){
     const a=doc.accessors[id],v=doc.bufferViews[a.bufferView]
     if(a.type!=="VEC3"||a.componentType!==5126||v.byteStride||a.sparse)throw Error("Expected dense float triples")
@@ -232,47 +231,28 @@ export function sculpt(doc,snapshot,append){
       const pos=read(p.attributes.POSITION),norm=read(p.attributes.NORMAL)
       let labels=[]
       const primary=mat.startsWith("Material_head")
+      let indices
       if(primary||fn===fringe){
         const a=doc.accessors[p.indices],v=doc.bufferViews[a.bufferView]
         const Type={5123:Uint16Array,5125:Uint32Array}[a.componentType]
-        labels=islandLabels(pos,new Type(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count))
+        indices=new Type(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count)
+        labels=islandLabels(pos,indices)
       }
-      if(primary){
-        const uvAttr=doc.accessors[p.attributes.TEXCOORD_0],view=doc.bufferViews[uvAttr.bufferView]
-        const uv=new Float32Array(bin.buffer,bin.byteOffset+(view.byteOffset||0)+(uvAttr.byteOffset||0),uvAttr.count*2).slice()
-        const a=doc.accessors[p.attributes.COLOR_0],v=doc.bufferViews[a.bufferView]
-        const tint=new Uint8Array(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count*4).slice()
-        for(let i=0;i<a.count;i++){
-          if(labels[i]==="liner")tint.set([91,76,106,255],4*i)
-          if(labels[i]==="crease")tint.set([220,166,188,255],4*i)
-          if(labels[i]==="brow")tint.set([135,103,143,255],4*i)
-          const [x,y,z]=pos.subarray(3*i,3*i+3)
-          if(!labels[i]&&y<1.482)tint.set(cheekTone(x,y,z),4*i)
-          if(z>.34&&Math.abs(x)<.018&&labels[i]!=="glint"){
-            uv.set(noseUV([x,y,z],uv.subarray(i*2,i*2+2)),i*2)
-          }
-        }
-        p.attributes.TEXCOORD_0=append(uv,"VEC2")
-        p.attributes.COLOR_0=append(tint,"VEC4",5121)
-        doc.accessors[p.attributes.COLOR_0].normalized=true
-      }
-      if(mat==="DeepSeek_Mouth_LipSkin"){
-        const tint=new Uint8Array(pos.length/3*4)
-        for(let i=0;i<pos.length;i+=3)tint.set(cheekTone(pos[i],pos[i+1],pos[i+2]),i/3*4)
-        p.attributes.COLOR_0=append(tint,"VEC4",5121)
-        doc.accessors[p.attributes.COLOR_0].normalized=true
-      }
+      if(mat==="DeepSeek_Mouth_LipSkin")paint(p,pos)
       if(mat==="DeepSeek_Mouth_Inner"){
         const opened=read(p.targets[doc.meshes[node.mesh].extras.targetNames.indexOf("EA_aa")].POSITION)
         const tint=new Uint8Array(pos.length/3*4)
         for(let i=0;i<pos.length/3;i++){
-          const upper=fade(1.452,1.459,pos[3*i+1]+opened[3*i+1])
-          tint.set([255-134*upper,255-176*upper,255-156*upper,255],4*i)
+          const upper=fade(1.454,1.458,pos[3*i+1]+opened[3*i+1])
+          const rim=fade(.32,.34,pos[3*i+2])
+          const shade=Math.max(.84*rim,.79*upper)
+          tint.set([255-175*shade,255-207*shade,255-194*shade,255],4*i)
         }
         p.attributes.COLOR_0=append(tint,"VEC4",5121)
         doc.accessors[p.attributes.COLOR_0].normalized=true
       }
-      const warp=i=>primary?q=>detail(q,labels[i]):fn===fringe?q=>fringe(q,labels[i]):fn
+      const warp=i=>primary?q=>detail(q,labels[i]):fn===fringe?q=>fringe(q,labels[i]):
+        mat==="DeepSeek_Mouth_Teeth"?teeth:fn
       const out=pos.slice(),normals=norm.slice()
       for(let i=0;i<pos.length;i+=3){
         const point=Array.from(pos.subarray(i,i+3)),deform=warp(i/3),q=deform(point)
@@ -283,17 +263,28 @@ export function sculpt(doc,snapshot,append){
       p.attributes.NORMAL=append(normals,"VEC3")
       // Rebase every existing expression, including the inner mouth and teeth.
       for(const [index,target] of (p.targets||[]).entries()){
-        const opened=doc.meshes[node.mesh].extras.targetNames[index]==="EA_aa"
+        const name=doc.meshes[node.mesh].extras.targetNames[index]
+        const opened=name==="EA_aa",blink=name.startsWith("EA_blink")
         const delta=read(target.POSITION).slice()
         for(let i=0;i<pos.length;i+=3){
           if(!delta[i]&&!delta[i+1]&&!delta[i+2])continue
-          const q=warp(i/3)([pos[i]+delta[i],pos[i+1]+delta[i+1]*(opened?1.22:1),pos[i+2]+delta[i+2]])
+          const q=warp(i/3)([pos[i]+delta[i],pos[i+1]+delta[i+1]*(opened?1.30:1),pos[i+2]+delta[i+2]])
+          if(blink&&primary&&labels[i/3]==="liner"&&
+            (name==="EA_blink"||name===(pos[i]>0?"EA_blink_L":"EA_blink_R"))){
+            // In the original blink the lash folds behind the skin.
+            // Follow the curvature of the closed lid, including its outer tip.
+            q[2]=.343-.018*(Math.abs(q[0])/.067)**2.65
+            q[1]+=.0014*bell(Math.abs(q[0])-.042,.015)-.0016
+            q[1]+=.68*Math.max(0,1.502-q[1])*fade(.05,.06,Math.abs(q[0]))
+          }
           for(let k=0;k<3;k++)delta[i+k]=q[k]-out[i+k]
         }
         target.POSITION=append(delta,"VEC3",5126,true)
       }
+      if(primary)accessory=paint(p,pos,labels,indices)
     }
   }
+  doc.meshes[doc.nodes.find(n=>n.name==="Head").mesh].primitives.push(accessory)
   for(const mat of doc.materials){
     if(/^Material_(upper|lower)_body$/.test(mat.name)){
       const pbr=mat.pbrMetallicRoughness
@@ -301,15 +292,22 @@ export function sculpt(doc,snapshot,append){
       mat.emissiveTexture={...pbr.baseColorTexture}
       mat.emissiveFactor=[.27,.29,.34]
     }
-    if(mat.name==="DeepSeek_Mouth_Tongue")mat.pbrMetallicRoughness.baseColorFactor=[.96,.40,.41,1]
-    if(mat.name==="DeepSeek_Mouth_Teeth")mat.emissiveFactor=[.32,.22,.20]
+    if(/^DeepSeek_Mouth_(Inner|Teeth|Tongue)$/.test(mat.name)){
+      const color=mat.name.endsWith("Teeth")?[1,.94,.84,1]:
+        mat.name.endsWith("Tongue")?[1,.42,.42,1]:[1,.405,.40,1]
+      mat.pbrMetallicRoughness={baseColorFactor:color,metallicFactor:0}
+      mat.extensions={KHR_materials_unlit:{}}
+      delete mat.emissiveTexture
+      delete mat.emissiveFactor
+    }
   }
   const eyes=doc.materials.find(m=>m.name==="WhaleIris")
-  eyes.pbrMetallicRoughness.roughnessFactor=.78
-  const mouth=doc.materials.find(m=>m.name==="DeepSeek_Mouth_Inner")
-  mouth.pbrMetallicRoughness.baseColorFactor=[.93,.34,.34,1]
+  eyes.pbrMetallicRoughness.baseColorFactor=[1,1,1,1]
+  eyes.extensions={KHR_materials_unlit:{}}
+  delete eyes.emissiveTexture
+  delete eyes.emissiveFactor
   const shaped=snapshot()
   installTrim(doc,shaped,append)
   jawLine(doc,shaped,append)
-  doc.asset.extras.remaster="Whale portrait study 06"
+  doc.asset.extras.remaster="Whale portrait study 07"
 }

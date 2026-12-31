@@ -22,14 +22,14 @@ export function strandColor(x,y){
   rgb=mix(rgb,[67,85,148],smooth(1588,1545,y))
   rgb=mix(rgb,[94,124,178],smooth(1530,1440,y))
   rgb=mix(rgb,[135,198,240],smooth(1440,1100,y))
-  const fringe=smooth(1545,1503,y)*smooth(1482,1500,y)*smooth(52,17,Math.abs(x))
-  rgb=mix(rgb,[212,177,198],.48*fringe)
+  const fringe=smooth(1570,1505,y)*smooth(1482,1500,y)*smooth(57,19,Math.abs(x))
+  rgb=mix(rgb,[212,177,198],.67*fringe)
   // A few long strokes starting at the parting break up the broad locks.
   const v=(1640-y)/130
   const sweep=x-16*v*v+6*v
   const strand=.6*Math.sin(sweep*.64)+.32*Math.sin(sweep*1.62)+.08*Math.sin(sweep*3.8)
   const strength=smooth(1640,1600,y)*smooth(1460,1520,y)
-  rgb=rgb.map(c=>c+strength*strand*4)
+  rgb=rgb.map(c=>c+strength*strand*6)
   for(const [root,slope,bend] of [[-9,-19,14],[4,4,14],[12,36,5],[-12,-48,12],[18,60,-14]]){
     const width=Math.max(.25,1.25-.6*v)
     const dist=Math.abs(x-root-v*slope-v*v*bend)
@@ -43,10 +43,10 @@ export function strandColor(x,y){
     for(const [cx,cy,w,h,lean] of lights){
       const v=(y-cy)/h
       if(Math.abs(v)>1.4)continue
-      const u=(x-cx+lean*(y-cy))/w
-      shine=Math.max(shine,1-smooth(.6,1.18,Math.abs(u)**2.8+Math.abs(v)**1.9))
+      const u=(x-cx+lean*(y-cy))/(w*1.22)
+      shine=Math.max(shine,1-smooth(.78,1.15,Math.abs(u)**3.1+Math.abs(v)**2.4))
     }
-    rgb=mix(rgb,[146,204,237],.47*shine+.10*wave*(1-smooth(0,16,Math.abs(d))))
+    rgb=mix(rgb,[138,188,224],.62*shine+.10*wave*(1-smooth(0,16,Math.abs(d))))
   }
   return rgb.map(Math.round)
 }
@@ -138,7 +138,9 @@ export function wisps(attrs,indices,head){
         attrs.POSITION.push((center[0]+r*x)/1000,(center[1]+r*y)/1000,(center[2]+r*v*.55)/1000)
         attrs.NORMAL.push(x,y,v)
         attrs.COLOR_0.push(110,121,160,255)
-        attrs.TEXCOORD_0.push(0,0)
+        // A temporary marker survives midpoint refinement. hairFinish
+        // assigns final atlas coordinates to every vertex after the split.
+        attrs.TEXCOORD_0.push(-1,-1)
         attrs.JOINTS_0.push(head,0,0,0)
         attrs.WEIGHTS_0.push(1,0,0,0)
         if(!k)continue
@@ -181,6 +183,7 @@ export function hairFinish(doc,appendBytes,rgbPng,append){
       const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2]
       const nx=n[3*i],ny=n[3*i+1],nz=n[3*i+2]
       const frontal=smooth(.24,.33,z)*smooth(1.40,1.51,y)
+      const wisp=uv[2*i]===-1&&uv[2*i+1]===-1
       uv[2*i]=Math.min(.995,Math.max(.005,.5+x/.32))
       const mappedY=Math.min(y,1.49)+frontal*Math.max(0,y-1.49)
       // Fade the short locks to blue at their own tips, independently
@@ -198,10 +201,12 @@ export function hairFinish(doc,appendBytes,rgbPng,append){
       const depth=smooth(-.20,.23,z)
       const sheen=(.56+.29*strand+.15*band)*(.65+.35*depth)
       const curl=smooth(.23,.37,z)*smooth(1.51,1.36,y)
+      const veil=wisp?0:smooth(1.575,1.50,y)*smooth(.052,.016,Math.abs(x))*smooth(.328,.357,z)
       for(let k=0;k<3;k++){
         const ao=.45+.55*rgba[4*i+k]/255
         const f=shade*(1-.52*edge)*ao*(1+sweep*(sheen-1))*(1+.24*curl)
-        rgba[4*i+k]=Math.round(255*Math.min(1,f*(tint[k]*(1-frontal)+frontal)))
+        const factor=f*(tint[k]*(1-frontal)+frontal)
+        rgba[4*i+k]=Math.round(255*Math.min(1,factor*(1-veil)+.98*veil))
       }
     }
   }

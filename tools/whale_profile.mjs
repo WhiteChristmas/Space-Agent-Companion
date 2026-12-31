@@ -100,7 +100,8 @@ export function checkLips(pos,blink,vowels){
 export function checkProfile(doc,arrays,includeSpeech=false){
   const mesh=doc.meshes[doc.nodes.find(n=>n.name==="Head").mesh]
   const names=mesh.extras.targetNames
-  const skin=mesh.primitives.find(p=>doc.materials[p.material].name.startsWith("Material_head"))
+  const skin=mesh.primitives.find(p=>doc.materials[p.material].name==="WhaleFace")
+    ??mesh.primitives.find(p=>doc.materials[p.material].name.startsWith("Material_head"))
   const line=mesh.primitives.find(p=>doc.materials[p.material].name==="WhaleJawLine")
   assert.ok(skin&&line,"Expected a portrait study with both face skin and jaw line")
   assert.equal(names.length,23)
@@ -133,7 +134,8 @@ export function checkProfile(doc,arrays,includeSpeech=false){
   check("rest",[])
   names.forEach((name,i)=>check(name,names.map((_,k)=>Number(i===k))))
   if(includeSpeech){
-    const lips=mesh.primitives.find(p=>doc.materials[p.material].name==="DeepSeek_Mouth_LipSkin")
+    const lips=mesh.primitives.find(p=>p!==skin&&doc.materials[p.material].name==="WhaleFace")
+      ??mesh.primitives.find(p=>doc.materials[p.material].name==="DeepSeek_Mouth_LipSkin")
     assert.ok(lips,"Missing lip skin")
     const delta=name=>{
       const target=lips.targets[names.indexOf(name)]

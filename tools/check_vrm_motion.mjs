@@ -22,6 +22,40 @@ const arrays=j.accessors.map(a=>{
 })
 if(process.argv.includes("--face")){
   console.log("Chin to cheek L/R (mm), rest + 23 morphs checked",checkProfile(j,arrays,true))
+  checkClosedLashes()
+}
+
+// Scan the actual front surface, so a dark lash folded inside the eyelid
+// cannot pass by retaining its original colour or vertex count.
+function checkClosedLashes(){
+  const mesh=j.meshes[j.nodes.find(n=>n.name==="Head").mesh]
+  const skin=mesh.primitives.find(p=>j.materials[p.material].name==="WhaleFace")
+  if(!skin)return // Earlier studies used the original painted lids.
+  const pos=arrays[skin.attributes.POSITION],color=arrays[skin.attributes.COLOR_0]
+  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,0,-1))
+  let samples=0
+  for(const [name,sides] of [["EA_blink",[-1,1]],["EA_blink_L",[1]],["EA_blink_R",[-1]]]){
+    const delta=arrays[skin.targets[mesh.extras.targetNames.indexOf(name)].POSITION]
+    const geometry=new T.BufferGeometry()
+    geometry.setAttribute("position",new T.BufferAttribute(pos.map((x,i)=>x+delta[i]),3))
+    // The BVH is allowed to reorder only this copy of the triangles.
+    geometry.setIndex(new T.BufferAttribute(arrays[skin.indices].slice(),1))
+    const tree=new MeshBVH(geometry)
+    for(const side of sides)for(let mm=24;mm<=64;mm+=5){
+      let streak=0,longest=0
+      for(let y=1496;y<=1510;y+=.5){
+        ray.origin.set(side*mm/1000,y/1000,.45)
+        const hit=tree.raycastFirst(ray,T.DoubleSide,0,.16)
+        // Eyeliner is the only dark vertex colour in this band.
+        streak=hit&&color[4*hit.face.a]<32?streak+1:0
+        longest=Math.max(longest,streak)
+      }
+      assert.ok(longest>=3,`${name}: lash hidden at ${side*mm} mm`)
+      samples++
+    }
+    geometry.dispose()
+  }
+  console.log("Visible closed lash sections",samples)
 }
 const nodes=j.nodes.map(n=>{
   const o=new T.Object3D()
