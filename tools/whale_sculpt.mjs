@@ -1,6 +1,7 @@
 import {createPaint} from "./whale_face_paint.mjs"
 import {jawLine} from "./whale_ink.mjs"
 import {installTrim} from "./whale_trim.mjs"
+import {installArmSkinning} from "./whale_arm_skin.mjs"
 
 // Bind-space sculpt for the local Nike VRM. Coordinates are metres, +Z forward.
 const fade=(a,b,x)=>{
@@ -442,5 +443,7 @@ export function sculpt(doc,snapshot,append,images){
       p.attributes.NORMAL=append(normals,"VEC3")
     }
   }
-  doc.asset.extras.remaster="Whale portrait study 15"
+  const armStats=installArmSkinning(doc,snapshot(),append)
+  if(armStats)console.log(`VRM arm skinning: ${armStats.oldJointCount} -> ${armStats.newJointCount} joints`)
+  doc.asset.extras.remaster="Whale portrait study 16"
 }

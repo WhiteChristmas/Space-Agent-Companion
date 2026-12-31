@@ -5,6 +5,7 @@
 import {batchHair, packVrm} from "./vrm_hair.mjs"
 import {conversationOffsets} from "./whale_cadence.mjs"
 import {stanceTargets, solveStandingStance} from "./whale_stance.mjs"
+import {clavicleOffset} from "./whale_arm_skin.mjs"
 import { conversationFace, groundShadow, faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm, solveHeartArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
@@ -763,7 +764,7 @@ export function prepareVrmWhale({
       chunks.push(Buffer.alloc(padLen))
       offset += padLen
     }
-    const width = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type]
+    const width = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type]
     const acc = {
       bufferView: bvIdx,
       componentType,
@@ -1320,6 +1321,16 @@ export function prepareVrmWhale({
             p.addR(lower,-3,0,-3*side)
             const fingers=side>0?fingerCurlBones.L:fingerCurlBones.R
             fingers.forEach((f,k)=>p.addR(f,0,0,-side*[1,4,1][k%3]*(1+Math.floor(k/3)*.18)))
+          }
+        }
+        if(sculpt&&name!=="sitSeiza"){
+          for(const [side,shNode,uArmNode] of [[1,B.shL,B.uArmL],[-1,B.shR,B.uArmR]]){
+            if(p.armPose?.has(uArmNode))continue
+            const {shoulder,upperArmCounter}=clavicleOffset(side,p.rot.get(uArmNode)||[0,0,0])
+            if(shoulder[1]||shoulder[2]){
+              p.addR(shNode,...shoulder)
+              p.addR(uArmNode,...upperArmCounter)
+            }
           }
         }
       }

@@ -189,7 +189,8 @@ if(simulate){
 }
 const overlays=process.argv.includes("--overlays")
 const checkStance=process.argv.includes("--stance")
-for(const flag of ["--lap","--hem","--digits","--stance"])if(process.argv.includes(flag))
+const checkArms=process.argv.includes("--arms")
+for(const flag of ["--lap","--hem","--digits","--stance","--arms"])if(process.argv.includes(flag))
   assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires base motion run without --overlays")
 
 const footVerts=[]
@@ -243,6 +244,157 @@ function checkHem(){
 }
 if(process.argv.includes("--gaze"))checkGaze(j,arrays,nodes,inv)
 if(process.argv.includes("--turns"))checkTurns()
+if(checkArms)runArmsCheck()
+
+function runArmsCheck(){
+  const bodyMesh=j.meshes[j.nodes.find(n=>n.name==="Body").mesh]
+  const nodeIdxByName=n=>j.nodes.findIndex(x=>x.name===n)
+  for(const side of ["L","R"]){
+    const tName="lower_arm_twist."+side,lName="lower_arm."+side
+    const tNode=nodeIdxByName(tName),lNode=nodeIdxByName(lName)
+    assert.ok(tNode>=0&&names.includes(tName),`Missing skin joint ${tName}`)
+    assert.ok(j.nodes[lNode].children?.includes(tNode),`${tName} must be child of ${lName}`)
+    for(const cn of ["think","sitSeiza"]){
+      const c=j.animations.find(a=>a.name===cn)
+      assert.ok(c?.channels.some(ch=>ch.target.node===tNode&&ch.target.path==="rotation"),`Missing ${tName} track in ${cn}`)
+    }
+  }
+  const skinIdxOf=n=>names.indexOf(n)
+  const shAllowed=new Set(["spine","chest","shoulder.L","shoulder.R","upper_arm.L","upper_arm.R"].map(skinIdxOf))
+  const elbAllowed=new Set(["upper_arm.L","upper_arm.R","lower_arm.L","lower_arm.R"].map(skinIdxOf))
+  const maxJump=(p,allowed,inBand)=>{
+    const pos=arrays[p.attributes.POSITION],jnt=arrays[p.attributes.JOINTS_0],w=arrays[p.attributes.WEIGHTS_0],idx=arrays[p.indices]
+    const okVert=i=>{
+      let any=false,bad=0
+      for(let a=0;a<4;a++)if(w[4*i+a]>0){any=true;if(!allowed.has(jnt[4*i+a]))bad+=w[4*i+a]}
+      return any&&bad<.02
+    }
+    let best=0
+    for(let t=0;t<idx.length;t+=3){
+      const tri=[idx[t],idx[t+1],idx[t+2]]
+      for(let e=0;e<3;e++){
+        const a=tri[e],b=tri[(e+1)%3]
+        if(!inBand(pos[3*a],pos[3*a+1])||!inBand(pos[3*b],pos[3*b+1]))continue
+        if(!okVert(a)||!okVert(b))continue
+        const m=new Map()
+        for(let k=0;k<4;k++){
+          if(w[4*a+k])m.set(jnt[4*a+k],(m.get(jnt[4*a+k])||0)+w[4*a+k])
+          if(w[4*b+k])m.set(jnt[4*b+k],(m.get(jnt[4*b+k])||0)-w[4*b+k])
+        }
+        for(const d of m.values())best=Math.max(best,Math.abs(d))
+      }
+    }
+    return best
+  }
+  const pUp=bodyMesh.primitives.find(p=>j.materials[p.material].name==="Material_upper_body")
+  const pSk=bodyMesh.primitives.find(p=>j.materials[p.material].name==="Material_skin_unified")
+  const shIn=(x,y)=>Math.abs(x)>=.068&&Math.abs(x)<=.215&&y>=1.18&&y<=1.44
+  const elbIn=(x,y)=>Math.abs(x)>=.275&&Math.abs(x)<=.405&&y>=1.20&&y<=1.40
+  const maxShJump=Math.max(maxJump(pUp,shAllowed,shIn),maxJump(pSk,shAllowed,shIn))
+  const maxElbJump=Math.max(maxJump(pUp,elbAllowed,elbIn),maxJump(pSk,elbAllowed,elbIn))
+
+  const saved=nodes.map(o=>[o.position.clone(),o.quaternion.clone(),o.scale.clone()])
+  const ringR=(buf,vs)=>{
+    let cx=0,cy=0,cz=0
+    for(const i of vs){cx+=buf[3*i];cy+=buf[3*i+1];cz+=buf[3*i+2]}
+    cx/=vs.length;cy/=vs.length;cz/=vs.length
+    let r=0;for(const i of vs)r+=Math.hypot(buf[3*i]-cx,buf[3*i+1]-cy,buf[3*i+2]-cz)
+    return r/vs.length
+  }
+  const skinBuf=(p)=>{
+    const pos=arrays[p.attributes.POSITION],jnt=arrays[p.attributes.JOINTS_0],w=arrays[p.attributes.WEIGHTS_0]
+    const out=new Float32Array(pos.length)
+    for(let i=0,k=0;i<pos.length;i+=3,k+=4){
+      const x=pos[i],y=pos[i+1],z=pos[i+2]
+      let X=0,Y=0,Z=0
+      for(let a=k;a<k+4;a++){if(!w[a])continue;const e=mats[jnt[a]].elements;X+=w[a]*(e[0]*x+e[4]*y+e[8]*z+e[12]);Y+=w[a]*(e[1]*x+e[5]*y+e[9]*z+e[13]);Z+=w[a]*(e[2]*x+e[6]*y+e[10]*z+e[14])}
+      out[i]=X;out[i+1]=Y;out[i+2]=Z
+    }
+    return out
+  }
+  const posUp=arrays[pUp.attributes.POSITION],posSk=arrays[pSk.attributes.POSITION]
+  const elbowVs=[],wristL=[],wristR=[]
+  for(let i=0;i<posUp.length/3;i++)if(posUp[3*i]>.315&&posUp[3*i]<.365&&posUp[3*i+1]>1.22)elbowVs.push(i)
+  for(let i=0;i<posSk.length/3;i++){
+    if(posSk[3*i]>.565&&posSk[3*i]<.595&&posSk[3*i+1]>1.22)wristL.push(i)
+    if(posSk[3*i]<-.565&&posSk[3*i]>-.595&&posSk[3*i+1]>1.22)wristR.push(i)
+  }
+  const rElb0=ringR(posUp,elbowVs),rWrL0=ringR(posSk,wristL),rWrR0=ringR(posSk,wristR)
+  let maxShStretch=0,maxElbStretch=0,minElbR=Infinity,minWrR=Infinity
+  const shLiftByClip={}
+  const evalEdge=(p,buf)=>{
+    const pos=arrays[p.attributes.POSITION],idx=arrays[p.indices]
+    for(let t=0;t<idx.length;t+=3){
+      const tri=[idx[t],idx[t+1],idx[t+2]]
+      for(let e=0;e<3;e++){
+        const a=tri[e],b=tri[(e+1)%3]
+        const u=Math.abs((pos[3*a]+pos[3*b])/2),y=(pos[3*a+1]+pos[3*b+1])/2
+        if(y<1.18)continue
+        const r0=Math.hypot(pos[3*a]-pos[3*b],pos[3*a+1]-pos[3*b+1],pos[3*a+2]-pos[3*b+2])
+        if(r0<1e-4)continue
+        const r1=Math.hypot(buf[3*a]-buf[3*b],buf[3*a+1]-buf[3*b+1],buf[3*a+2]-buf[3*b+2])
+        if(u>=.08&&u<=.20)maxShStretch=Math.max(maxShStretch,r1/r0)
+        else if(u>=.29&&u<=.39)maxElbStretch=Math.max(maxElbStretch,r1/r0)
+      }
+    }
+  }
+  const qInv=new T.Quaternion()
+  for(const cn of ["idle","talk","wave","think","clap","explain","cheer","sitSeiza"]){
+    const c=j.animations.find(a=>a.name===cn)
+    const count=arrays[c.samplers[0].input].length
+    let maxSh=0
+    for(let f=0;f<count;f++){
+      nodes.forEach((o,i)=>{o.position.copy(saved[i][0]);o.quaternion.copy(saved[i][1]);o.scale.copy(saved[i][2])})
+      for(const {target:t,sampler:s} of c.channels){
+        const v=arrays[c.samplers[s].output],o=nodes[t.node]
+        if(t.path==="rotation")o.quaternion.fromArray(v,4*f)
+        if(t.path==="translation")o.position.fromArray(v,3*f)
+        if(t.path==="scale")o.scale.fromArray(v,3*f)
+      }
+      roots.forEach(o=>o.updateMatrixWorld(true))
+      skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
+      const up=skinBuf(pUp),sk=skinBuf(pSk)
+      evalEdge(pUp,up);evalEdge(pSk,sk)
+      minElbR=Math.min(minElbR,ringR(up,elbowVs)/rElb0)
+      minWrR=Math.min(minWrR,ringR(sk,wristL)/rWrL0,ringR(sk,wristR)/rWrR0)
+      for(const sName of ["shoulder.L","shoulder.R"]){
+        const si=nodeIdxByName(sName)
+        qInv.copy(saved[si][1]).invert().multiply(nodes[si].quaternion)
+        maxSh=Math.max(maxSh,2*Math.acos(Math.min(1,Math.abs(qInv.w)))/rad)
+      }
+    }
+    shLiftByClip[cn]=+maxSh.toFixed(1)
+  }
+  // Synthetic ±90° wrist pronation/supination stress test with 55% twist bone.
+  const hLi=nodeIdxByName("hand.L"),tLi=nodeIdxByName("lower_arm_twist.L")
+  const handAxis=new T.Vector3().fromArray(j.nodes[hLi].translation).normalize()
+  let stressWrR=Infinity
+  for(const deg of [-90,90]){
+    nodes.forEach((o,i)=>{o.position.copy(saved[i][0]);o.quaternion.copy(saved[i][1]);o.scale.copy(saved[i][2])})
+    nodes[tLi].quaternion.copy(saved[tLi][1]).multiply(new T.Quaternion().setFromAxisAngle(handAxis,deg*.55*rad))
+    nodes[hLi].quaternion.copy(new T.Quaternion().setFromAxisAngle(handAxis,deg*rad)).multiply(saved[hLi][1])
+    roots.forEach(o=>o.updateMatrixWorld(true))
+    skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
+    stressWrR=Math.min(stressWrR,ringR(skinBuf(pSk),wristL)/rWrL0)
+  }
+  nodes.forEach((o,i)=>{o.position.copy(saved[i][0]);o.quaternion.copy(saved[i][1]);o.scale.copy(saved[i][2])})
+  update()
+  console.log("Arms check:",{
+    joints:skin.joints.length,
+    maxShJump:+maxShJump.toFixed(3),maxElbJump:+maxElbJump.toFixed(3),
+    maxShStretch:+maxShStretch.toFixed(2),maxElbStretch:+maxElbStretch.toFixed(2),
+    minElbR:+minElbR.toFixed(3),minWrR:+minWrR.toFixed(3),stressWrR:+stressWrR.toFixed(3),
+    shLift:shLiftByClip,
+  })
+  assert.ok(maxShJump<.45,`Shoulder seam jump ${maxShJump.toFixed(3)} >= 0.45`)
+  assert.ok(maxElbJump<.45,`Elbow seam jump ${maxElbJump.toFixed(3)} >= 0.45`)
+  assert.ok(maxShStretch<6.5,`Shoulder edge stretch ${maxShStretch.toFixed(2)}x >= 6.5x`)
+  assert.ok(maxElbStretch<2.2,`Elbow edge stretch ${maxElbStretch.toFixed(2)}x >= 2.2x`)
+  assert.ok(minElbR>=.85,`Elbow radius ratio ${minElbR.toFixed(3)} < 0.85`)
+  assert.ok(minWrR>=.87,`Wrist radius ratio ${minWrR.toFixed(3)} < 0.87`)
+  assert.ok(stressWrR>=.92,`±90° wrist stress radius ${stressWrR.toFixed(3)} < 0.92`)
+  assert.ok(shLiftByClip.wave>=6&&shLiftByClip.cheer>=6,`Clavicle lift too low: ${JSON.stringify(shLiftByClip)}`)
+}
 
 // A frilled cuff can be close to the apron even when the hand floats.
 // Check independently skinned parts in the settled pose, in millimetres.
