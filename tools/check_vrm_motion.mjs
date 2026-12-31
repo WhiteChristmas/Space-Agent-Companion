@@ -188,8 +188,45 @@ if(simulate){
   assert.equal(dynamics.segments.length,10)
 }
 const overlays=process.argv.includes("--overlays")
-for(const flag of ["--lap","--hem","--digits"])if(process.argv.includes(flag))
-  assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires sitSeiza without --overlays")
+const checkStance=process.argv.includes("--stance")
+for(const flag of ["--lap","--hem","--digits","--stance"])if(process.argv.includes(flag))
+  assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires base motion run without --overlays")
+
+const footVerts=[]
+const soleVerts=[]
+const stanceBones=checkStance?{
+  hips:nodes[j.nodes.findIndex(n=>n.name==="hips")],
+  spine:nodes[j.nodes.findIndex(n=>n.name==="spine")],
+  chest:nodes[j.nodes.findIndex(n=>n.name==="chest")],
+  uLegL:nodes[j.nodes.findIndex(n=>n.name==="upper_leg.L")],
+  lLegL:nodes[j.nodes.findIndex(n=>n.name==="lower_leg.L")],
+  footL:nodes[j.nodes.findIndex(n=>n.name==="foot.L")],
+  uLegR:nodes[j.nodes.findIndex(n=>n.name==="upper_leg.R")],
+  lLegR:nodes[j.nodes.findIndex(n=>n.name==="lower_leg.R")],
+  footR:nodes[j.nodes.findIndex(n=>n.name==="foot.R")],
+}:null
+const stanceRestQ=checkStance?Object.fromEntries(
+  Object.entries(stanceBones).map(([k,n])=>[k,n.getWorldQuaternion(new T.Quaternion())])
+):null
+if(checkStance){
+  for(const {pos,joint,w,offset} of meshes){
+    for(let i=0;i<pos.length/3;i++){
+      let k=i*4
+      for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
+      if(/^(foot|toes)\.[LR]$/.test(names[joint[k]])){
+        footVerts.push(offset+i)
+        if(pos[i*3+1]<=.055)soleVerts.push(offset+i)
+      }
+    }
+  }
+  assert.ok(footVerts.length>100&&soleVerts.length>50,"Expected foot/sole vertices for --stance")
+}
+function worldRollDeg(key){
+  const q=stanceBones[key].getWorldQuaternion(new T.Quaternion())
+  q.multiply(stanceRestQ[key].clone().invert())
+  const up=new T.Vector3(0,1,0).applyQuaternion(q)
+  return Math.atan2(-up.x,up.y)/rad
+}
 
 // Measure four regions independently so one low fold can't hide a floating back.
 function checkHem(){
@@ -297,6 +334,15 @@ function checkTurns(){
 for(const clip of clips){
   const count=arrays[clip.samplers[0].input].length
   const issues={}
+  const trackStance=checkStance&&!overlays&&["idle","listen","talk"].includes(clip.name)
+  const stanceStat=trackStance?{
+    ref:null,maxSoleSlideMm:0,maxCollarSlideMm:0,minSoleY:Infinity,
+    hipMinX:Infinity,hipMaxX:-Infinity,
+    kneeMinDeg:Infinity,kneeMaxDeg:-Infinity,
+    kneeFlipCount:0,counterSamples:0,counterBad:0,
+  }:null
+  const soleSet=trackStance?new Set(soleVerts):null
+  const _pH=new T.Vector3(),_pK=new T.Vector3(),_pA=new T.Vector3(),_v1=new T.Vector3(),_v2=new T.Vector3()
   for(const {target:t,sampler:s} of clip.channels){
     if(t.path!=="scale")continue
     const values=arrays[clip.samplers[s].output]
@@ -354,6 +400,43 @@ for(const clip of clips){
     if(clip.name==="sitSeiza"){
       for(let k=1;k<coords.length;k+=3)floor=Math.min(floor,coords[k])
     }
+    if(stanceStat&&f>=0){
+      if(!stanceStat.ref){
+        stanceStat.ref=new Float32Array(footVerts.length*3)
+        for(let j0=0;j0<footVerts.length;j0++){
+          const vi=footVerts[j0]*3
+          stanceStat.ref[j0*3]=coords[vi];stanceStat.ref[j0*3+1]=coords[vi+1];stanceStat.ref[j0*3+2]=coords[vi+2]
+        }
+      }
+      for(let j0=0;j0<footVerts.length;j0++){
+        const vi=footVerts[j0]*3
+        const x=coords[vi],y=coords[vi+1],z=coords[vi+2]
+        const dx=x-stanceStat.ref[j0*3],dy=y-stanceStat.ref[j0*3+1],dz=z-stanceStat.ref[j0*3+2]
+        const dMm=Math.hypot(dx,dy,dz)*1000
+        if(soleSet.has(footVerts[j0]))stanceStat.maxSoleSlideMm=Math.max(stanceStat.maxSoleSlideMm,dMm)
+        else stanceStat.maxCollarSlideMm=Math.max(stanceStat.maxCollarSlideMm,dMm)
+        stanceStat.minSoleY=Math.min(stanceStat.minSoleY,y)
+      }
+      const hx=stanceBones.hips.getWorldPosition(_pH).x
+      stanceStat.hipMinX=Math.min(stanceStat.hipMinX,hx)
+      stanceStat.hipMaxX=Math.max(stanceStat.hipMaxX,hx)
+      for(const [uK,lK,fK] of [["uLegL","lLegL","footL"],["uLegR","lLegR","footR"]]){
+        stanceBones[uK].getWorldPosition(_pH)
+        stanceBones[lK].getWorldPosition(_pK)
+        stanceBones[fK].getWorldPosition(_pA)
+        _v1.subVectors(_pK,_pH).normalize()
+        _v2.subVectors(_pA,_pK).normalize()
+        const deg=Math.acos(Math.max(-1,Math.min(1,_v1.dot(_v2))))/rad
+        stanceStat.kneeMinDeg=Math.min(stanceStat.kneeMinDeg,deg)
+        stanceStat.kneeMaxDeg=Math.max(stanceStat.kneeMaxDeg,deg)
+        if(_pK.z<Math.min(_pH.z,_pA.z)-.005||deg<1||deg>30)stanceStat.kneeFlipCount++
+      }
+      const hRoll=worldRollDeg("hips"),sRoll=worldRollDeg("chest")-hRoll
+      if(Math.abs(hRoll)>.5){
+        stanceStat.counterSamples++
+        if(hRoll*sRoll>=0)stanceStat.counterBad++
+      }
+    }
     let fail=false
     for(const [a,b] of pairs){
       if(trees[a].bvhcast(trees[b],identity,{intersectsTriangles:(u,v)=>u.intersectsTriangle(v)})){
@@ -362,6 +445,16 @@ for(const clip of clips){
       }
     }
     if(fail)bad++
+  }
+  if(stanceStat){
+    const shiftMm=(stanceStat.hipMaxX-stanceStat.hipMinX)*1000
+    console.log(`Stance ${clip.name}: shift=${shiftMm.toFixed(1)} mm, maxSoleSlide=${stanceStat.maxSoleSlideMm.toFixed(3)} mm, maxCollarSlide=${stanceStat.maxCollarSlideMm.toFixed(2)} mm, minSoleY=${(stanceStat.minSoleY*1000).toFixed(2)} mm, kneeAngle=${stanceStat.kneeMinDeg.toFixed(1)}..${stanceStat.kneeMaxDeg.toFixed(1)} deg, kneeFlips=${stanceStat.kneeFlipCount}, counter=${stanceStat.counterSamples-stanceStat.counterBad}/${stanceStat.counterSamples}`)
+    assert.ok(stanceStat.maxSoleSlideMm<.5,`${clip.name}: sole slide ${stanceStat.maxSoleSlideMm.toFixed(3)} mm >= 0.5 mm`)
+    assert.ok(stanceStat.maxCollarSlideMm<2.5,`${clip.name}: collar slide ${stanceStat.maxCollarSlideMm.toFixed(2)} mm >= 2.5 mm`)
+    assert.ok(stanceStat.minSoleY>=-.001,`${clip.name}: sole floor dip ${(stanceStat.minSoleY*1000).toFixed(2)} mm`)
+    assert.ok(shiftMm>=15,`${clip.name}: lateral hip shift ${shiftMm.toFixed(1)} mm < 15.0 mm`)
+    assert.equal(stanceStat.kneeFlipCount,0,`${clip.name}: knee flip/hyperextension detected`)
+    assert.ok(stanceStat.counterSamples>0&&stanceStat.counterBad===0,`${clip.name}: missing or inverted torso counter-balance`)
   }
   if(Object.keys(issues).length)console.log(clip.name,Object.entries(issues).map(([k,v])=>k+"="+v.length+"["+v[0]+".."+v.at(-1)+"]").join(" "))
 }

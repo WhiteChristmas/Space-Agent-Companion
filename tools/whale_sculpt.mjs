@@ -227,6 +227,58 @@ export function silhouette([x,y,z]){
 
 const bodice=p=>silhouette(neckline(p))
 
+// Transfer bleeding lower_leg skin weight on rigid shoe soles (y <= 0.055 m)
+// to the corresponding foot bone, with a smooth C1 ramp up to y = 0.105 m so
+// the ankle bend remains supple.
+export function cleanShoeSoleWeights(pos, joints, weights, legPairs) {
+  const count = pos.length / 3
+  let touched = 0
+  for (let i = 0; i < count; i++) {
+    const y = pos[3 * i + 1]
+    if (y >= 0.105) continue
+    const keep = fade(0.055, 0.105, y)
+    const base = 4 * i
+    let changed = false
+    for (const [legJ, footJ] of legPairs) {
+      if (legJ < 0 || footJ < 0) continue
+      let sLeg = -1
+      for (let s = 0; s < 4; s++) {
+        if (joints[base + s] === legJ && weights[base + s] > 0) { sLeg = s; break }
+      }
+      if (sLeg < 0) continue
+      const transfer = weights[base + sLeg] * (1 - keep)
+      if (transfer <= 0) continue
+      weights[base + sLeg] -= transfer
+      if (weights[base + sLeg] < 1e-6) weights[base + sLeg] = 0
+      let sFoot = -1
+      for (let s = 0; s < 4; s++) {
+        if (joints[base + s] === footJ) { sFoot = s; break }
+      }
+      if (sFoot < 0) {
+        for (let s = 0; s < 4; s++) {
+          if (weights[base + s] === 0) { sFoot = s; break }
+        }
+      }
+      if (sFoot < 0) {
+        let minW = Infinity
+        for (let s = 0; s < 4; s++) {
+          if (s !== sLeg && weights[base + s] < minW) { minW = weights[base + s]; sFoot = s }
+        }
+      }
+      joints[base + sFoot] = footJ
+      weights[base + sFoot] += transfer
+      changed = true
+    }
+    if (changed) {
+      let sum = 0
+      for (let s = 0; s < 4; s++) sum += weights[base + s]
+      if (sum > 0) for (let s = 0; s < 4; s++) weights[base + s] /= sum
+      touched++
+    }
+  }
+  return touched
+}
+
 export function sculpt(doc,snapshot,append,images){
   let bin=snapshot()
   const paint=createPaint(doc,images,append)
@@ -360,6 +412,20 @@ export function sculpt(doc,snapshot,append,images){
       p.attributes.COLOR_0=append(color,"VEC4",5121)
       doc.accessors[p.attributes.COLOR_0].normalized=true
     }
+    if(doc.materials[p.material].name==="Material_lower_body"){
+      const skinIdx=name=>doc.skins[0].joints.findIndex(ni=>doc.nodes[ni].name===name)
+      const legPairs=[[skinIdx("lower_leg.L"),skinIdx("foot.L")],[skinIdx("lower_leg.R"),skinIdx("foot.R")]]
+      const pos=read(p.attributes.POSITION)
+      const jAcc=doc.accessors[p.attributes.JOINTS_0],jView=doc.bufferViews[jAcc.bufferView]
+      const JType=jAcc.componentType===5121?Uint8Array:Uint16Array
+      const joints=new JType(bin.buffer,bin.byteOffset+(jView.byteOffset||0)+(jAcc.byteOffset||0),jAcc.count*4).slice()
+      const wAcc=doc.accessors[p.attributes.WEIGHTS_0],wView=doc.bufferViews[wAcc.bufferView]
+      const weights=new Float32Array(bin.buffer,bin.byteOffset+(wView.byteOffset||0)+(wAcc.byteOffset||0),wAcc.count*4).slice()
+      if(cleanShoeSoleWeights(pos,joints,weights,legPairs)>0){
+        p.attributes.JOINTS_0=append(joints,"VEC4",jAcc.componentType)
+        p.attributes.WEIGHTS_0=append(weights,"VEC4",5126)
+      }
+    }
   }
   for(const node of doc.nodes){
     if(node.mesh==null||!/^Spring_(59|6[1-4])_|^Body$/.test(node.name))continue
@@ -376,5 +442,5 @@ export function sculpt(doc,snapshot,append,images){
       p.attributes.NORMAL=append(normals,"VEC3")
     }
   }
-  doc.asset.extras.remaster="Whale portrait study 14"
+  doc.asset.extras.remaster="Whale portrait study 15"
 }

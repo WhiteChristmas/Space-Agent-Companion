@@ -4,6 +4,7 @@
 // Batch matching hair meshes while retaining all skin joints and Head morphs.
 import {batchHair, packVrm} from "./vrm_hair.mjs"
 import {conversationOffsets} from "./whale_cadence.mjs"
+import {stanceTargets, solveStandingStance} from "./whale_stance.mjs"
 import { conversationFace, groundShadow, faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm, solveHeartArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
@@ -630,6 +631,10 @@ export function prepareVrmWhale({
   const arms = [
     [1, B.uArmL, B.lArmL, B.handL], [-1, B.uArmR, B.lArmR, B.handR],
   ]
+  const legLinks = {
+    hipL: bindLink(B.uLegL), thighL: bindLink(B.lLegL), shinL: bindLink(B.footL),
+    hipR: bindLink(B.uLegR), thighR: bindLink(B.lLegR), shinR: bindLink(B.footR),
+  }
   const lap = new Map()
   for (const [side, upper, lower, hand] of arms) {
     const chain = solveLapArm(side, bindLink(lower), bindLink(hand), Boolean(sculpt))
@@ -1352,15 +1357,29 @@ export function prepareVrmWhale({
 
     for (const node of allRotNodes) {
       const buf = new Float32Array(frames * 4)
+      let prevQ = null
       for (let i = 0; i < frames; i++) {
-        const e = sampled[i].rot.get(node) || [0, 0, 0]
-        const q = worldRot(node, e[0], e[1], e[2])
-        const target = name === "sitSeiza" ? lap.get(node) : sampled[i].armPose?.get(node)
-        if (target) {
-          const t = sampled[i].armWeight
-          const sign = q.reduce((sum, x, k) => sum + x * target[k], 0) < 0 ? -1 : 1
-          buf.set(qNorm(q.map((x,k) => x * (1-t) + target[k] * sign * t)), i * 4)
-        } else buf.set(q, i * 4)
+        const legQ = sampled[i].legPose?.get(node)
+        let qOut
+        if (legQ) {
+          qOut = legQ
+        } else {
+          const e = sampled[i].rot.get(node) || [0, 0, 0]
+          const q = worldRot(node, e[0], e[1], e[2])
+          const target = name === "sitSeiza" ? lap.get(node) : sampled[i].armPose?.get(node)
+          if (target) {
+            const t = sampled[i].armWeight
+            const sign = q.reduce((sum, x, k) => sum + x * target[k], 0) < 0 ? -1 : 1
+            qOut = qNorm(q.map((x,k) => x * (1-t) + target[k] * sign * t))
+          } else {
+            qOut = q
+          }
+        }
+        if (prevQ && (prevQ[0] * qOut[0] + prevQ[1] * qOut[1] + prevQ[2] * qOut[2] + prevQ[3] * qOut[3]) < 0) {
+          qOut = [-qOut[0], -qOut[1], -qOut[2], -qOut[3]]
+        }
+        prevQ = qOut
+        buf.set(qOut, i * 4)
       }
       const outAcc = appendAccessor(buf, "VEC4", 5126, false)
       const sIdx = samplers.push({ input: timeAcc, interpolation: "LINEAR", output: outAcc }) - 1
@@ -1422,6 +1441,27 @@ export function prepareVrmWhale({
   function addConversation(p,name,u,duration){
     for(const [bone,angles] of Object.entries(conversationOffsets(name,u,duration)))p.addR(B[bone],...angles)
   }
+  function addStance(p,name,u,duration){
+    const targets=stanceTargets(name,u,duration)
+    if(!targets)return
+    const stance=solveStandingStance(legLinks,targets)
+    p.setP(B.hips,...stance.hipPos)
+    p.addR(B.hips,...stance.hips)
+    p.addR(B.spine,...stance.spine)
+    p.addR(B.chest,...stance.chest)
+    if(stance.uArmRoll){
+      p.addR(B.uArmL,0,0,stance.uArmRoll)
+      p.addR(B.uArmR,0,0,stance.uArmRoll)
+    }
+    p.legPose=new Map([
+      [B.uLegL,bindRotation(B.uLegL,stance.L.relUpper)],
+      [B.lLegL,bindRotation(B.lLegL,stance.L.relLower)],
+      [B.footL,bindRotation(B.footL,stance.L.relFoot)],
+      [B.uLegR,bindRotation(B.uLegR,stance.R.relUpper)],
+      [B.lLegR,bindRotation(B.lLegR,stance.R.relLower)],
+      [B.footR,bindRotation(B.footR,stance.R.relFoot)],
+    ])
+  }
   addClip("idle", 3.6, sculpt?73:37, (p, u) => {
     const s = Math.sin(u * TAU)
     // Breathe at the shoulders and chest without floating the soles.
@@ -1431,7 +1471,10 @@ export function prepareVrmWhale({
     p.addR(B.chest, -1.4 * breath, 0, 0)
     p.setM("EA_brow_relaxed", .14 * breath)
     p.setM("EA_happy_mouth", .22 + .13 * breath)
-    if(sculpt)addConversation(p,"idle",u,3.6)
+    if(sculpt){
+      addStance(p,"idle",u,3.6)
+      addConversation(p,"idle",u,3.6)
+    }
     else p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 4.5 * breath + 1.8 * s)
     // Counter the clavicle lift so the relaxed hands do not sweep
     // through the sides of the skirt on the inward half of a breath.
@@ -1442,6 +1485,7 @@ export function prepareVrmWhale({
   })
   addClip("listen", 2.6, sculpt?53:27, (p, u) => {
     if(sculpt){
+      addStance(p,"listen",u,2.6)
       addConversation(p,"listen",u,2.6)
       return addSecondaryMotion(p,u,.9)
     }
@@ -1456,6 +1500,7 @@ export function prepareVrmWhale({
   })
   addClip("talk", 1.6, sculpt?33:25, (p, u) => {
     if(sculpt){
+      addStance(p,"talk",u,1.6)
       addConversation(p,"talk",u,1.6)
       return addSecondaryMotion(p,u,1)
     }
