@@ -75,7 +75,8 @@ test("study lowers both wrists toward the lap without changing the stable reach"
       assert.ok(Math.abs(wrist[2]-.362)<1e-6)
       assert.ok(side*elbow[0]>.10)
       const tip=rotate(a,rotate(b,rotate(c,[side,0,0])))
-      assert.ok(tip[2]>.88&&tip[1]<-.3&&tip[1]>-.42)
+      assert.ok(tip[2]>.8)
+      assert.ok(Math.abs(tip[1]/tip[2]-(study?-.70:-.34))<1e-6)
     }
   }
 })

@@ -360,5 +360,5 @@ export function sculpt(doc,snapshot,append,images){
     p.attributes.POSITION=append(out,"VEC3",5126,true)
     p.attributes.NORMAL=append(normals,"VEC3")
   }
-  doc.asset.extras.remaster="Whale portrait study 11"
+  doc.asset.extras.remaster="Whale portrait study 12"
 }

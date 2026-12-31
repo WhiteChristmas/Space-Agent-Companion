@@ -1923,6 +1923,12 @@ export function prepareVrmWhale({
     // Guide both hands around the apron before lowering them side by side.
     p.armWeight = smooth(.72, 1, kneel)
     for (const f of [...fingerCurlBones.L, ...fingerCurlBones.R]) p.rot.get(f)[2] *= 1 - .8 * p.armWeight
+    // Follow the apron slope with the palm, then fan the knuckles over its folds.
+    if(sculpt)for(const [side,label] of [[1,"L"],[-1,"R"]]){
+      for(const [digit,lift] of [["thumb",14],["index",14],["middle",18],["ring",26],["little",22]]){
+        p.addR(byName(digit+"_proximal."+label),0,0,side*lift*p.armWeight)
+      }
+    }
     const clearApron = 12 * Math.sin(Math.PI * kneel)
     p.addR(B.uArmL, -34 * kneel - clearApron, 0, -6 * kneel)
     p.addR(B.uArmR, -34 * kneel - clearApron, 0, 6 * kneel)

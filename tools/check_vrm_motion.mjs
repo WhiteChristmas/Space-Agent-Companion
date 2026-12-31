@@ -188,7 +188,7 @@ if(simulate){
   assert.equal(dynamics.segments.length,10)
 }
 const overlays=process.argv.includes("--overlays")
-for(const flag of ["--lap","--hem"])if(process.argv.includes(flag))
+for(const flag of ["--lap","--hem","--digits"])if(process.argv.includes(flag))
   assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires sitSeiza without --overlays")
 
 // Measure four regions independently so one low fold can't hide a floating back.
@@ -210,6 +210,7 @@ if(process.argv.includes("--turns"))checkTurns()
 // A frilled cuff can be close to the apron even when the hand floats.
 // Check independently skinned parts in the settled pose, in millimetres.
 function checkLap(){
+  const digits=process.argv.includes("--digits")
   const clearances=new Map(),point=new T.Vector3()
   for(const {primitive,joint,w,offset} of meshes){
     const mat=j.materials[primitive.material].name
@@ -219,7 +220,8 @@ function checkLap(){
       for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
       const bone=names[joint[k]],side=bone.split(".").at(-1)
       if(!["L","R"].includes(side))continue
-      const part=mat==="WhalePearlTrim"?"cuff":bone.startsWith("hand.")?"palm":
+      const digit=bone.match(/^(thumb|index|middle|ring|little)_/)?.[1]
+      const part=mat==="WhalePearlTrim"?"cuff":bone.startsWith("hand.")?"palm":digits?digit:
         /^(index|middle|ring|little)_/.test(bone)?"fingers":null
       if(!part)continue
       const key=side+" "+part
@@ -228,7 +230,9 @@ function checkLap(){
       clearances.set(key,Math.min(clearances.get(key)??Infinity,distance))
     }
   }
-  for(const side of ["L","R"])for(const [part,max] of [["cuff",15],["palm",30],["fingers",10]]){
+  const limits=digits?[["cuff",15],["palm",18],["thumb",10],["index",10],["middle",10],["ring",10],["little",10]]:
+    [["cuff",15],["palm",30],["fingers",10]]
+  for(const side of ["L","R"])for(const [part,max] of limits){
     const key=side+" "+part,d=clearances.get(key)
     assert.ok(d>2&&d<max,`${key} clearance outside 2–${max} mm: ${d}`)
     console.log(key,"clearance (mm)",d.toFixed(1))
@@ -331,7 +335,7 @@ for(const clip of clips){
     update()
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
-      if(process.argv.includes("--lap"))checkLap()
+      if(process.argv.includes("--lap")||process.argv.includes("--digits"))checkLap()
       if(process.argv.includes("--hem"))checkHem()
       const hem=new T.Box3(),vertex=new T.Vector3()
       for(const i of groups.skirt)hem.expandByPoint(vertex.fromBufferAttribute(attr,i))
