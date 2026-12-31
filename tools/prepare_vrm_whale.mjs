@@ -3,6 +3,7 @@
 // and 4 facial control layers (jawLevel, blinkLevel, gazeLevel, gazePitch).
 // Batch matching hair meshes while retaining all skin joints and Head morphs.
 import {batchHair, packVrm} from "./vrm_hair.mjs"
+import {conversationOffsets} from "./whale_cadence.mjs"
 import { conversationFace, groundShadow, faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm, solveHeartArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
@@ -1418,7 +1419,10 @@ export function prepareVrmWhale({
   }
 
   // 44 expressive body clips calibrated to DeepSeek-chan.vrm world axes.
-  addClip("idle", 3.6, 37, (p, u) => {
+  function addConversation(p,name,u,duration){
+    for(const [bone,angles] of Object.entries(conversationOffsets(name,u,duration)))p.addR(B[bone],...angles)
+  }
+  addClip("idle", 3.6, sculpt?73:37, (p, u) => {
     const s = Math.sin(u * TAU)
     // Breathe at the shoulders and chest without floating the soles.
     const breath = (1 - Math.cos(u * TAU)) / 2
@@ -1427,7 +1431,8 @@ export function prepareVrmWhale({
     p.addR(B.chest, -1.4 * breath, 0, 0)
     p.setM("EA_brow_relaxed", .14 * breath)
     p.setM("EA_happy_mouth", .22 + .13 * breath)
-    p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 4.5 * breath + 1.8 * s)
+    if(sculpt)addConversation(p,"idle",u,3.6)
+    else p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 4.5 * breath + 1.8 * s)
     // Counter the clavicle lift so the relaxed hands do not sweep
     // through the sides of the skirt on the inward half of a breath.
     const swing=sculpt ? .8*s+1.9*breath : 2.5*s
@@ -1435,7 +1440,11 @@ export function prepareVrmWhale({
     p.addR(B.uArmR, 0, 0, swing)
     addSecondaryMotion(p, u, 0.85)
   })
-  addClip("listen", 2.6, 27, (p, u) => {
+  addClip("listen", 2.6, sculpt?53:27, (p, u) => {
+    if(sculpt){
+      addConversation(p,"listen",u,2.6)
+      return addSecondaryMotion(p,u,.9)
+    }
     const s = Math.sin(u * TAU)
     p.addR(B.spine, 4 + 1.5 * s, 0, 0)
     p.addR(B.head, 3 + 2.5 * s, 0, 6)
@@ -1445,7 +1454,11 @@ export function prepareVrmWhale({
     p.addR(B.lArmR, -12, 0, 0)
     addSecondaryMotion(p, u, 0.9)
   })
-  addClip("talk", 1.6, 25, (p, u) => {
+  addClip("talk", 1.6, sculpt?33:25, (p, u) => {
+    if(sculpt){
+      addConversation(p,"talk",u,1.6)
+      return addSecondaryMotion(p,u,1)
+    }
     const s = Math.sin(u * TAU), s2 = Math.sin(u * TAU * 2)
     p.addR(B.spine, 2 * s, 3 * s, 0)
     p.addR(B.head, 3 * s2, 4 * s, 2.5 * s)
