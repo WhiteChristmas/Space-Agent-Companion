@@ -1,3 +1,5 @@
+import {installTrim} from "./whale_trim.mjs"
+
 // Bind-space sculpt for the local Nike VRM. Coordinates are metres, +Z forward.
 const fade=(a,b,x)=>{
   const t=Math.max(0,Math.min(1,(x-a)/(b-a)))
@@ -42,6 +44,22 @@ export function back([x,y,z]){
   return [x+t*(.29*x-.092),y-t*(.052-.07*x),z-.068*t]
 }
 
+// The flukes lie diagonally across XZ. Spread the tips along that axis
+// and level the inner tip without changing the tail's attachment.
+export function fluke([x,y,z]){
+  const across=(x-.51+z+.37)*.707
+  const fan=fade(.62,.88,y)*fade(.22,.43,x)*fade(-.10,-.21,z)
+  return [x+fan*(.17*across+.006),y+fan*(.057+.37*across),z+fan*.12*across]
+}
+
+export function hand([x,y,z]){
+  const u=Math.abs(x),t=fade(.666,.75,u)
+  const thumb=fade(.258,.279,z)*fade(.605,.68,u)
+  return [x-Math.sign(x)*.004*thumb,
+    y+t*(.004*bell(z-.26,.012)-.006*bell(z-.22,.013))-.005*thumb,
+    z+.23*t*(z-.233)+.005*thumb]
+}
+
 // Transform the original custom normals by the inverse transpose of the
 // local deformation. Keep split normals on the lashes and stylised cheeks.
 function normalAt(fn,p,q,n){
@@ -62,7 +80,8 @@ function normalAt(fn,p,q,n){
   return result.map(v=>v/length)
 }
 
-export function sculpt(doc,bin,append){
+export function sculpt(doc,snapshot,append){
+  const bin=snapshot()
   function read(id){
     const a=doc.accessors[id],v=doc.bufferViews[a.bufferView]
     if(a.type!=="VEC3"||a.componentType!==5126||v.byteStride||a.sparse)throw Error("Expected dense float triples")
@@ -93,6 +112,8 @@ export function sculpt(doc,bin,append){
     for(const p of doc.meshes[node.mesh].primitives){
       const mat=doc.materials[p.material].name
       const fn=/^(Material_head|DeepSeek_Mouth_|WhaleIris)/.test(mat)?face:
+        node.name==="Spring_60_whale_tail"?fluke:
+        mat==="Material_skin_unified"?hand:
         /^Spring_(01|02|08|09|13|14|30|32|40|56|57|58)_hair_/.test(node.name)?back:
         /^Spring_(31|51)_hair_/.test(node.name)?curl:
         node.name==="Hair"||/^Spring_(15|18|29|53|54)_hair_/.test(node.name)?fringe:null
@@ -136,5 +157,6 @@ export function sculpt(doc,bin,append){
   hair.pbrMetallicRoughness.baseColorFactor=[.64,.64,.66,1]
   hair.emissiveTexture={...hair.pbrMetallicRoughness.baseColorTexture}
   hair.emissiveFactor=[.44,.45,.49]
-  doc.asset.extras.remaster="Whale portrait study 01"
+  installTrim(doc,snapshot(),append)
+  doc.asset.extras.remaster="Whale portrait study 02"
 }
