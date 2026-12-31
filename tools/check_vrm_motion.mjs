@@ -21,7 +21,7 @@ const arrays=j.accessors.map(a=>{
     a.count*({SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type]))
 })
 if(process.argv.includes("--face")){
-  console.log("Chin to cheek L/R (mm), rest + 23 morphs checked",checkProfile(j,arrays))
+  console.log("Chin to cheek L/R (mm), rest + 23 morphs checked",checkProfile(j,arrays,true))
 }
 const nodes=j.nodes.map(n=>{
   const o=new T.Object3D()

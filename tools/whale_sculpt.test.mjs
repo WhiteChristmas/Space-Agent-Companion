@@ -3,7 +3,36 @@ import assert from "node:assert/strict"
 import {face,fringe,curl,back,hand,fluke,irisPalette,noseUV} from "./whale_sculpt.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
-import {profileAt,checkProfile} from "./whale_profile.mjs"
+import {profileAt,checkProfile,checkLips,speechProfiles} from "./whale_profile.mjs"
+
+test("talk samples retain authored expressions while vowels overlap an automatic blink",()=>{
+  const names=["EA_happy_mouth","EA_oh","EA_aa","EA_ee","EA_ih","EA_ou","EA_blink"]
+  const clip={name:"talk",channels:[{target:{path:"weights",node:0},sampler:0}],
+    samplers:[{input:0,output:1}]}
+  const doc={animations:[clip],nodes:[{name:"Head"}]}
+  const times=[0,.09,.15],data=times.flatMap(()=>[.25,0,0,0,0,0,0])
+  const samples=[...speechProfiles(doc,[times,data],names)]
+  assert.equal(samples.length,9)
+  assert.deepEqual(samples.slice(6).map(s=>s.weights[6]),[0,.5,1])
+  for(const {weights} of samples.slice(6)){
+    assert.equal(weights[0],.25)
+    assert.ok(weights[2]>0&&weights[4]>0)
+  }
+  assert.equal(data[6],0)
+  assert.throws(()=>[...speechProfiles(doc,[[0,.09,.09],data],names)],/timeline/)
+  data[8]=NaN
+  assert.throws(()=>[...speechProfiles(doc,[times,data],names)],/Invalid talk weights/)
+})
+
+test("lip centre rejects blink displacement and missing vowel movement",()=>{
+  const pos=[0,1.45,.35, 0,1.448,.35, .025,1.465,.34]
+  const blink=[0,0,0, 0,0,0, 0,.001,0]
+  const vowels=[["EA_ih",[0,.003,0, 0,-.002,0, 0,0,0]]]
+  checkLips(pos,blink,vowels)
+  assert.throws(()=>checkLips(pos,blink,[["EA_ih",blink]]),/EA_ih/)
+  blink[2]=.0002
+  assert.throws(()=>checkLips(pos,blink,vowels),/Blink moves lip/)
+})
 
 test("face sections interpolate both edges and exclude the back of the head",()=>{
   const pos=[-.04,1,.30, .06,1,.30, 0,2,.30, -.095,1,.18, .095,1,.18, 0,2,.18]

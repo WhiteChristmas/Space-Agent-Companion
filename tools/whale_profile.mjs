@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import {PreviewSpeech,previewVowels} from "../desktop/whaleBehavior.mjs"
 
 // Review landmarks in mm on the exported 04 bind mesh, from chin to cheek.
 // These are regression limits, not measurements of a drawing or a headset.
@@ -24,7 +25,57 @@ export function profileAt(pos,indices,height){
   return [left,right]
 }
 
-export function checkProfile(doc,arrays){
+// Overlay the desktop phrase on each exported talk key. Force the eyelids
+// through three stages at each time to cover collisions with short vowels
+// independently of the random blink timer.
+export function* speechProfiles(doc,arrays,names){
+  const clip=doc.animations.find(c=>c.name==="talk")
+  const track=clip?.channels.find(c=>c.target.path==="weights"&&doc.nodes[c.target.node].name==="Head")
+  assert.ok(track,"Missing talk weights for Head")
+  const sampler=clip.samplers[track.sampler]
+  assert.equal(sampler.interpolation??"LINEAR","LINEAR")
+  const times=arrays[sampler.input],data=arrays[sampler.output]
+  assert.equal(data.length,times.length*names.length)
+  assert.ok(times.length>1&&times[0]===0&&times.every((t,i)=>Number.isFinite(t)&&(!i||t>times[i-1])),
+    "Invalid talk timeline")
+  assert.ok(data.every(Number.isFinite),"Invalid talk weights")
+  const speech=new PreviewSpeech()
+  const index=name=>{
+    const i=names.indexOf(name)
+    assert.ok(i>=0,`Missing expression ${name}`)
+    return i
+  }
+  const blink=index("EA_blink"),channels=previewVowels.map(index)
+  for(let i=0;i<times.length;i++){
+    const base=data.slice(i*names.length,(i+1)*names.length)
+    const vowels=speech.step(times[i]-(times[i-1]??0),true)
+    channels.forEach((k,j)=>{base[k]=Math.max(base[k],vowels[j])})
+    for(const amount of [0,.5,1]){
+      const weights=base.slice()
+      weights[blink]=Math.max(weights[blink],amount)
+      yield {label:`talk key ${i}, blink ${amount}`,weights}
+    }
+  }
+}
+
+// At the centre of the lips the blink key should not modify articulation.
+// A morph adds the same delta at every speech weight, so check it directly.
+export function checkLips(pos,blink,vowels){
+  const centres=[]
+  for(let i=0;i<pos.length;i+=3){
+    if(Math.abs(pos[i])>.001)continue
+    centres.push(i)
+    const shift=1000*Math.hypot(blink[i],blink[i+1],blink[i+2])
+    assert.ok(shift<.1,`Blink moves lip centre by ${shift} mm`)
+  }
+  assert.ok(centres.length,"Missing lip centre")
+  for(const [name,delta] of vowels){
+    const dy=centres.map(i=>1000*delta[i+1])
+    assert.ok(Math.min(...dy)<-1&&Math.max(...dy)>1,`Missing lip movement for ${name}`)
+  }
+}
+
+export function checkProfile(doc,arrays,includeSpeech=false){
   const mesh=doc.meshes[doc.nodes.find(n=>n.name==="Head").mesh]
   const names=mesh.extras.targetNames
   const skin=mesh.primitives.find(p=>doc.materials[p.material].name.startsWith("Material_head"))
@@ -33,25 +84,47 @@ export function checkProfile(doc,arrays){
   assert.equal(names.length,23)
   for(const p of [skin,line])assert.equal(p.targets.length,names.length)
   const rows=[]
-  for(const i of [-1,...names.keys()]){
+  function check(label,weights){
     const [face,ink]=[skin,line].map(p=>{
       const base=arrays[p.attributes.POSITION]
-      if(i===-1)return base
-      const delta=arrays[p.targets[i].POSITION]
-      assert.equal(delta.length,base.length)
-      return base.map((x,k)=>x+delta[k])
+      const positions=base.slice()
+      weights.forEach((w,i)=>{
+        if(w===0)return
+        const delta=arrays[p.targets[i].POSITION]
+        assert.equal(delta.length,base.length)
+        for(let k=0;k<positions.length;k++)positions[k]+=w*delta[k]
+      })
+      return positions
     })
     for(const [height,width] of sections){
       const cheeks=profileAt(face,arrays[skin.indices],height)
       const outline=profileAt(ink,arrays[line.indices],height)
       for(const [side,x] of cheeks.entries()){
-        const where=`${names[i]??"rest"} at ${height} mm (${side?"right":"left"})`
+        const where=`${label} at ${height} mm (${side?"right":"left"})`
         assert.ok(Math.abs(x-width)<1,`${where}: half width ${x} mm`)
         const gap=outline[side]-x
         assert.ok(gap>.15&&gap<2.5,`${where}: outline offset ${gap} mm`)
       }
-      if(i===-1)rows.push(cheeks.map(v=>v.toFixed(1)).join("/"))
+      if(label==="rest")rows.push(cheeks.map(v=>v.toFixed(1)).join("/"))
     }
+  }
+  check("rest",[])
+  names.forEach((name,i)=>check(name,names.map((_,k)=>Number(i===k))))
+  if(includeSpeech){
+    const lips=mesh.primitives.find(p=>doc.materials[p.material].name==="DeepSeek_Mouth_LipSkin")
+    assert.ok(lips,"Missing lip skin")
+    const delta=name=>{
+      const target=lips.targets[names.indexOf(name)]
+      assert.ok(target,`Missing lip expression ${name}`)
+      return arrays[target.POSITION]
+    }
+    checkLips(arrays[lips.attributes.POSITION],delta("EA_blink"),previewVowels.map(name=>[name,delta(name)]))
+    let count=0
+    for(const {label,weights} of speechProfiles(doc,arrays,names)){
+      check(label,weights)
+      count++
+    }
+    console.log("Combined talk and blink samples",count)
   }
   return rows
 }
