@@ -366,7 +366,7 @@ export function sculpt(doc,snapshot,append,images){
         }
         target.POSITION=append(delta,"VEC3",5126,true)
       }
-      if(primary)accessory=paint(p,pos,labels,indices)
+      if(primary)accessory=paint(p,pos,labels,indices,snapshot)
     }
   }
   doc.meshes[doc.nodes.find(n=>n.name==="Head").mesh].primitives.push(accessory)

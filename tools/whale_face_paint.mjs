@@ -46,7 +46,7 @@ export function createPaint(doc,{appendBytes,rgbPng},append){
   const colors={liner:[57,34,48],crease:[225,167,156],brow:[81,71,103],
     white:[255,250,249]}
   const accents={ribbon:[172,110,131,255],ear:[181,162,153,255]}
-  return function paint(p,pos,labels,indices){
+  return function paint(p,pos,labels,indices,getBin){
     const uv=new Float32Array(pos.length/3*2),rgba=new Uint8Array(pos.length/3*4).fill(255)
     for(let k=0;k<pos.length/3;k++){
       const x=pos[3*k],y=pos[3*k+1],part=labels?labels[k]:"skin"
@@ -86,6 +86,50 @@ export function createPaint(doc,{appendBytes,rgbPng},append){
     p.attributes.TEXCOORD_0=append(uv,"VEC2")
     p.attributes.COLOR_0=append(rgba,"VEC4",5121)
     doc.accessors[p.attributes.COLOR_0].normalized=true
+    // Compact split primitives so Assimp's glTF2Importer never reads past a remapped COLOR_0 buffer.
+    if(labels&&getBin){
+      const bin=getBin()
+      const widths={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}
+      const ctors={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array}
+      const compact=(prim,rawIdx)=>{
+        const used=new Int32Array(pos.length/3).fill(-1)
+        const order=[]
+        const remapped=new Uint16Array(rawIdx.length)
+        for(let i=0;i<rawIdx.length;i++){
+          const old=rawIdx[i]
+          let nv=used[old]
+          if(nv<0){nv=order.length;used[old]=nv;order.push(old)}
+          remapped[i]=nv
+        }
+        const remapAcc=(accId,isPos=false)=>{
+          const a=doc.accessors[accId],v=doc.bufferViews[a.bufferView]
+          const w=widths[a.type],C=ctors[a.componentType]
+          const src=new C(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count*w)
+          const dst=new C(order.length*w)
+          for(let i=0;i<order.length;i++){
+            const sb=order[i]*w,db=i*w
+            for(let k=0;k<w;k++)dst[db+k]=src[sb+k]
+          }
+          const out=append(dst,a.type,a.componentType,isPos)
+          if(a.normalized)doc.accessors[out].normalized=true
+          return out
+        }
+        prim.indices=append(remapped,"SCALAR",5123,true)
+        for(const attr of Object.keys(prim.attributes))prim.attributes[attr]=remapAcc(prim.attributes[attr],attr==="POSITION")
+        prim.targets=prim.targets.map(t=>{
+          const nt={}
+          for(const attr of Object.keys(t))nt[attr]=remapAcc(t[attr],attr==="POSITION")
+          return nt
+        })
+      }
+      const readIdx=id=>{
+        const a=doc.accessors[id],v=doc.bufferViews[a.bufferView]
+        const C=ctors[a.componentType]
+        return new C(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count)
+      }
+      compact(accessory,Array.from(readIdx(accessory.indices)))
+      compact(p,Array.from(readIdx(p.indices)))
+    }
     return accessory
   }
 }
