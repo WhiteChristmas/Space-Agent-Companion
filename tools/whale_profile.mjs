@@ -80,7 +80,7 @@ export function checkProfile(doc,arrays,includeSpeech=false){
   const names=mesh.extras.targetNames
   const skin=mesh.primitives.find(p=>doc.materials[p.material].name.startsWith("Material_head"))
   const line=mesh.primitives.find(p=>doc.materials[p.material].name==="WhaleJawLine")
-  assert.ok(skin&&line,"Expected study 04 face and jaw line")
+  assert.ok(skin&&line,"Expected a portrait study with both face skin and jaw line")
   assert.equal(names.length,23)
   for(const p of [skin,line])assert.equal(p.targets.length,names.length)
   const rows=[]

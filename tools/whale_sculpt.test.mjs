@@ -106,6 +106,24 @@ test("crown glints, warm fringe ends and blue lower locks remain distinct",()=>{
   }
 })
 
+test("temple wisps stay outside the near iris as the face turns",()=>{
+  const attrs={POSITION:[],NORMAL:[],TEXCOORD_0:[],COLOR_0:[],JOINTS_0:[],WEIGHTS_0:[]}
+  wisps(attrs,[],19)
+  const sides=new Set()
+  for(let i=0;i<attrs.POSITION.length;i+=3){
+    const [x,y,z]=attrs.POSITION.slice(i,i+3)
+    if(Math.abs(x)<.055||y>1.518)continue
+    sides.add(Math.sign(x))
+    // Orthographic projection relative to the near eye in the rest mesh.
+    for(const angle of [0,22,45,72]){
+      const yaw=angle*Math.PI/180
+      const gap=(Math.abs(x)-.041)*Math.cos(yaw)+(.33-z)*Math.sin(yaw)
+      assert.ok(gap>.020,`Temple strand at ${x},${y},${z} approaches iris at ${angle} degrees`)
+    }
+  }
+  assert.equal(sides.size,2)
+})
+
 test("trim has continuous pleats and no mixed forearm or head influences",()=>{
   const {pos,indices,joints,weights,normals,colors}=makeTrim(31,44,9)
   const count=pos.length/3
@@ -224,6 +242,15 @@ test("hair roots remain fixed and locks clear the bib",()=>{
   assert.ok(curl([.061,1.25,.41])[1]>1.32)
   assert.ok(fringe([.01,1.5,.37])[1]>1.51)
   assert.ok(back([-.21,1.09,.1])[0]<-.34)
+})
+
+test("the inner ringlet bends below the chin and the fringe clears the upper lashes",()=>{
+  for(const side of [-1,1]){
+    const [x,y,z]=curl([side*.030,1.411,.38])
+    assert.ok(side*x>.050&&y<1.410&&z<.350)
+  }
+  assert.ok(fringe([-.055,1.515,.332])[1]>1.521)
+  assert.ok(fringe([.023,1.502,.351])[1]>1.520)
 })
 
 test("sculpt preserves local orientation in the facial and hair volumes",()=>{

@@ -119,10 +119,10 @@ export function jawLine(doc,bin,append){
 export function wisps(attrs,indices,head){
   const locks=[
     [[-18,1577,362],[-19,1532,397],[-6,1502,371],[11,1506,354],1.32],
-    [[-5,1581,358],[4,1541,393],[14,1519,375],[28,1517,345],.82],
-    [[-34,1582,351],[-31,1551,373],[-31,1516,359],[-12,1506,349],.98],
-    [[-62,1570,323],[-73,1536,353],[-82,1507,346],[-68,1489,333],.82],
-    [[67,1572,314],[79,1531,351],[77,1503,340],[68,1494,329],.7],
+    [[-5,1581,358],[4,1541,393],[14,1524,375],[25,1522,345],.82],
+    [[-34,1582,351],[-31,1551,373],[-24,1521,359],[-9,1512,349],.98],
+    [[-62,1570,323],[-78,1536,326],[-86,1507,315],[-73,1482,313],.82],
+    [[67,1572,314],[84,1531,324],[86,1503,315],[73,1483,314],.7],
   ]
   for(const [a,b,c,d,width] of locks){
     const base=attrs.POSITION.length/3,steps=18,rings=6
@@ -170,7 +170,7 @@ export function hairFinish(doc,appendBytes,rgbPng,append){
   function before(attrs,indices){
     const node=doc.nodes.find(n=>n.name==="Hair")
     const mesh=doc.meshes[node.mesh]
-    const hull=inkHull(attrs,indices,(x,y,z)=>.00095*smooth(.312,.336,z)*smooth(1.441,1.462,y)*smooth(1.654,1.6,y))
+    const hull=inkHull(attrs,indices,(x,y,z)=>.00095*smooth(.294,.324,z)*smooth(1.425,1.462,y)*smooth(1.654,1.6,y))
     addHull(doc,mesh,append,hull,"WhaleFringeLine",[.017,.023,.081])
     const head=doc.skins[node.skin].joints.findIndex(i=>doc.nodes[i].name==="head")
     if(head<0)throw Error("Missing head joint")
@@ -183,7 +183,10 @@ export function hairFinish(doc,appendBytes,rgbPng,append){
       const frontal=smooth(.24,.33,z)*smooth(1.40,1.51,y)
       uv[2*i]=Math.min(.995,Math.max(.005,.5+x/.32))
       const mappedY=Math.min(y,1.49)+frontal*Math.max(0,y-1.49)
-      uv[2*i+1]=Math.min(.998,(1.76-mappedY)/.80)
+      // Fade the short locks to blue at their own tips, independently
+      // of the waist-length hair behind the shoulders.
+      const ringlet=smooth(.26,.355,z)*smooth(1.436,1.332,y)*smooth(.16,.105,Math.abs(x))
+      uv[2*i+1]=Math.min(.998,(1.76-mappedY+.184*ringlet)/.80)
       const edge=smooth(.49,.02,Math.abs(nz))
       const light=.49*ny-.29*nx+.73*Math.abs(nz)
       const shade=.40+.32*smooth(-.34,.14,light)+.28*smooth(.38,.68,light)

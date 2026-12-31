@@ -56,15 +56,25 @@ export function fringe([x,y,z],lock=""){
   // overlays only diverge over their last 15 mm, away from the UV splits.
   const thread=fade(1.519,1.503,y)
   const trace=lock==="sweep" ? -.007 : lock==="tuft" ? .003 : 0
+  // Shorten the low temple point on the viewer's left and the smaller
+  // centre lock above the other eye. Keep the cheek curls below the lid.
+  const lift=fade(1.484,1.507,y)*fade(1.559,1.52,y)*fade(.272,.319,z)
+    *(.008*bell(x+.055,.018)+.005*bell(x-.023,.012))
   return [x+tip*(.001-.24*x)+thread*trace+Math.sign(x)*.011*temple,
-    y+tip*(.015+.004*Math.sin(135*x))+thread*trace*.45-.002*temple,z-.007*tip-.013*temple]
+    y+tip*(.015+.004*Math.sin(135*x))+thread*trace*.45-.002*temple+lift,z-.007*tip-.013*temple]
 }
 
 export function curl([x,y,z]){
   // Keep the roots behind the ears. Lift the curled ends clear of the bodice.
   const t=fade(1.492,1.292,y)*fade(.18,.113,Math.abs(x))
   const frame=fade(1.535,1.485,y)*fade(1.36,1.439,y)*fade(.26,.315,z)*fade(.121,.064,Math.abs(x))
-  return [x+Math.sign(x)*(.012*t+.013*frame),y+t*(.065+.12*(1.32-y))-.003*frame,z-.036*t-.017*frame]
+  const height=y+t*(.065+.12*(1.32-y))-.003*frame
+  // The nearest locks sweep across the jaw when seen in three-quarter
+  // view. Route the bend underneath the chin before it curls away.
+  const bend=fade(1.48,1.421,height)*fade(1.316,1.416,height)
+    *fade(.15,.058,Math.abs(x))*fade(.26,.34,z)
+  return [x+Math.sign(x)*(.012*t+.013*frame+.012*bend),
+    height-.023*bend,z-.036*t-.017*frame-.014*bend]
 }
 
 // Sweep the back layers toward the viewer's left. Let the ends fall
@@ -297,5 +307,5 @@ export function sculpt(doc,snapshot,append){
   const shaped=snapshot()
   installTrim(doc,shaped,append)
   jawLine(doc,shaped,append)
-  doc.asset.extras.remaster="Whale portrait study 04"
+  doc.asset.extras.remaster="Whale portrait study 05"
 }
