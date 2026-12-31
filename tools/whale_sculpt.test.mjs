@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {face,fringe,curl,back,hand,fluke} from "./whale_sculpt.mjs"
+import {face,fringe,curl,back,hand,fluke,irisPalette,noseUV} from "./whale_sculpt.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 
 test("trim has continuous pleats and no mixed forearm or head influences",()=>{
@@ -64,16 +64,38 @@ test("finger splay and wider flukes preserve wrist and tail attachments",()=>{
   assert.ok(outer[0]-inner[0]>.39 && outer[1]>inner[1])
 })
 
-test("cheeks remain symmetric, chin lifts, orbit opens and ears stay fixed",()=>{
+test("cheeks remain symmetric and lower face keeps the portrait proportions",()=>{
   const mirror=([x,y,z])=>[-x,y,z]
   for(const p of [[.041,1.5,.327],[.038,1.455,.32],[.01,1.42,.33]]){
     assert.deepEqual(face(mirror(p)),mirror(face(p)))
   }
   assert.ok(face([.038,1.455,.32])[0]>.042)
-  const lift=face([0,1.42,.33])[1]-1.42
-  assert.ok(lift>.0025 && lift<.0055)
+  // Use eye spacing as the scale, independent of the camera and preview size.
+  const [x,y]=face([.041,1.501,.327])
+  const chin=(y-face([0,1.42,.33])[1])/(2*x)
+  const lips=(y-face([0,1.452,.348])[1])/(2*x)
+  assert.ok(chin>1.04&&chin<1.16)
+  assert.ok(lips>.62&&lips<.73)
+  assert.ok(face([.078,1.499,.314])[0]<.074)
   assert.ok(face([.041,1.517,.327])[1]>1.518)
   assert.deepEqual(face([.13,1.5,.32]),[.13,1.5,.32])
+})
+
+test("iris keeps a dark pupil and soft blue lower rim",()=>{
+  const upper=irisPalette(0,-.72),lower=irisPalette(0,.72)
+  assert.ok(lower[2]>upper[2]+100)
+  assert.ok(irisPalette(0,0)[1]<60)
+  assert.ok(irisPalette(0,.98)[2]>175)
+  for(const value of [...upper,...lower])assert.ok(Number.isInteger(value)&&value>=0&&value<=255)
+})
+
+test("nose UV correction stays inside both cheeks and off the lips",()=>{
+  const a=noseUV([.001,1.479,.365],[.002,.86])
+  const b=noseUV([-.001,1.479,.365],[.31,.70])
+  assert.ok(a[0]>.002&&a[1]<.86&&b[0]>.31&&b[1]>.70)
+  for(const p of [[0,1.452,.35],[.041,1.501,.33],[.03,1.478,.36]]){
+    assert.deepEqual(noseUV(p,[.5,.5]),[.5,.5])
+  }
 })
 
 test("hair roots remain fixed and locks clear the bib",()=>{

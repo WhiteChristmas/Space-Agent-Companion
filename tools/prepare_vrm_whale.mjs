@@ -533,6 +533,7 @@ function stripExt(obj) {
 export function prepareVrmWhale({
   inputPath = "build/portraits/DeepSeek-chan.vrm",
   sculpt = null,
+  irisPalette = irisColor,
   desktop = false,
   outPath = desktop ? "build/portraits/whale-desktop.glb" : "app/src/main/assets/whale-portrait.glb",
   mobilePath = "app/src/main/assets/whale-portrait.glb",
@@ -1167,7 +1168,7 @@ export function prepareVrmWhale({
     headPrim.indices=appendAccessor(new idxA.data.constructor(kept),"SCALAR",idxA.componentType,true)
     const eyeSize=256,stride=eyeSize*3+1,pixels=Buffer.alloc(eyeSize*stride)
     for(let y=0;y<eyeSize;y++)for(let x=0;x<eyeSize;x++){
-      pixels.set(irisColor((x+.5-eyeSize/2)/116,(y+.5-eyeSize/2)/116),y*stride+1+x*3)
+      pixels.set(irisPalette((x+.5-eyeSize/2)/116,(y+.5-eyeSize/2)/116),y*stride+1+x*3)
     }
     const source=appendBytes(rgbPng(eyeSize,eyeSize,pixels),"image/png","WhaleIris")
     const tex={index:doc.textures.push({sampler:0,source})-1}

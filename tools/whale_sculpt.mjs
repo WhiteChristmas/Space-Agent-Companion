@@ -7,28 +7,52 @@ const fade=(a,b,x)=>{
 }
 const bell=(x,width)=>Math.exp(-((x/width)**2))
 
+// The art has a darker upper iris and a pale lower crescent, with only
+// a fine rim at the bottom. The moving glints are separate skinned islands.
+export function irisPalette(x,y){
+  const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
+  const r=Math.hypot(x,y),lower=fade(-.48,.65,y)
+  let rgb=mix([44,38,87],[111,183,250],lower)
+  const arc=bell(r-.69,.19)*fade(.02,.62,y)
+  rgb=mix(rgb,[175,224,255],.66*arc)
+  rgb=mix(rgb,[43,37,88],fade(.86,1,r)*(1-.73*lower))
+  const pupil=Math.hypot(x/.245,(y+.075)/.40)
+  rgb=mix([37,36,84],rgb,fade(.81,1.1,pupil))
+  rgb=mix(rgb,[168,172,252],.32*bell(y+.39+x*x*.29,.065))
+  rgb=mix(rgb,[253,254,255],1-fade(.078,.111,Math.hypot(x+.38,y+.23)))
+  rgb=mix(rgb,[251,253,255],1-fade(.024,.048,Math.hypot(x-.32,y-.44)))
+  return rgb.map(Math.round)
+}
+
 export function face([x,y,z]){
   const u=Math.abs(x), side=Math.sign(x)
-  const mask=fade(.24,.304,z)*fade(.102,.075,u)
-  const cheek=bell(y-1.454,.028)*bell(u-.044,.036)
-  const chin=fade(1.465,1.419,y)*bell(x,.045)
-  const orbit=fade(.006,.023,u)*fade(.084,.059,u)*bell(y-1.501,.035)
-  const lips=fade(.042,.016,u)*bell(y-1.454,.027)
-  const nose=bell(x,.012)*bell(y-1.48,.014)
+  const mask=fade(.237,.298,z)*fade(.099,.076,u)
+  const cheek=bell(y-1.454,.029)*bell(u-.041,.031)
+  const chin=fade(1.463,1.417,y)*bell(x,.051)
+  const orbit=fade(.003,.019,u)*fade(.094,.074,u)*bell(y-1.502,.032)
+  const brow=bell(y-1.544,.014)*fade(.005,.024,u)
+  const lips=fade(.046,.019,u)*bell(y-1.454,.027)
+  const nose=bell(x,.014)*bell(y-1.48,.019)
+  // Bring the lash ends inward without scaling the eye spacing.
+  const wing=fade(.055,.080,u)
   return [
-    x+mask*(side*(.006*cheek*fade(0,.028,u)+.07*(u-.04)*orbit)+.035*x*lips),
-    y+mask*(.005*chin+.003*cheek+.19*(y-1.501)*orbit
-      +lips*(.002+.36*(y-1.454)+.0006*fade(.004,.016,u))),
-    z+mask*(.002*cheek-.003*nose-.002*chin),
+    x+mask*(side*(.004*cheek*fade(0,.028,u)-.008*wing*orbit)+.025*x*lips),
+    y+mask*(-.004*chin+.001*cheek+(.004+.006*wing+.035*(y-1.501))*orbit
+      +.003*brow+lips*(-.004+.32*(y-1.454)+.0006*fade(.004,.016,u))),
+    z+mask*(.001*cheek-.005*nose-.002*chin),
   ]
 }
 
-export function fringe([x,y,z]){
+export function fringe([x,y,z],lock=""){
   const u=Math.abs(x), front=fade(.30,.35,z)
   const tip=front*fade(1.604,1.5,y)*fade(.064,.022,u)
   const temple=fade(.05,.085,u)*fade(.14,.104,u)*fade(1.59,1.46,y)*fade(.24,.31,z)
-  return [x+tip*(.006-.18*x)+Math.sign(x)*.006*temple,
-    y+tip*(.009+.004*Math.sin(140*x))+.006*temple,z-.006*tip]
+  // Keep the base of every flyaway inside the main fringe. The narrow
+  // overlays only diverge over their last 15 mm, away from the UV splits.
+  const thread=fade(1.519,1.503,y)
+  const trace=lock==="sweep" ? -.006 : lock==="tuft" ? .002 : 0
+  return [x+tip*(.001-.17*x)+thread*trace+Math.sign(x)*.003*temple,
+    y+tip*(.012+.004*Math.sin(135*x))+thread*trace*.45+.004*temple,z-.007*tip]
 }
 
 export function curl([x,y,z]){
@@ -80,6 +104,57 @@ function normalAt(fn,p,q,n){
   return result.map(v=>v/length)
 }
 
+// Split by connected triangles instead of vertex numbers. Bounds refer to
+// the supplied Nike bind mesh before the portrait changes are applied.
+function islandLabels(pos,indices){
+  const parent=Array.from({length:pos.length/3},(_,i)=>i)
+  const root=i=>{
+    while(i!==parent[i]){
+      parent[i]=parent[parent[i]]
+      i=parent[i]
+    }
+    return i
+  }
+  for(let i=0;i<indices.length;i+=3){
+    const r=root(indices[i])
+    parent[root(indices[i+1])]=r
+    parent[root(indices[i+2])]=r
+  }
+  const labels=[]
+  for(const group of Map.groupBy(parent.keys(),root).values()){
+    if(group.length<3)continue
+    const extent=k=>group.map(i=>pos[3*i+k]*1000)
+    const x=extent(0).map(Math.abs),y=extent(1),z=extent(2)
+    const bottom=Math.min(...y),top=Math.max(...y),front=Math.max(...z)
+    let label=""
+    if(bottom>1468&&top<1476&&front>358&&Math.max(...x)<8)label="glint"
+    if(bottom>1490&&top<1527&&front<344&&front>312&&Math.min(...x)>17)label="liner"
+    if(bottom>1538&&top<1552&&front>330&&Math.max(...x)<70)label="brow"
+
+    if(bottom>1500&&top<1527&&front>379)label="sweep"
+    if(bottom>1500&&top<1537&&front>384&&Math.min(...x)>8)label="tuft"
+    if(label)for(const i of group)labels[i]=label
+  }
+  return labels
+}
+
+function detail(p,part){
+  const [x,y,z]=p
+  if(part==="glint"){
+    return face([.004+.48*(x-.004),1.472+.46*(y-1.472),z])
+  }
+  return face(p)
+}
+
+// Both cheeks have separate UV islands. Slide the small patch of painted
+// glare towards nearby skin on the same island, fading before the lips.
+export function noseUV([x,y,z],[u,v]){
+  const region=fade(.34,.358,z)*fade(.018,.003,Math.abs(x))
+    *fade(1.471,1.477,y)*fade(1.494,1.481,y)
+  const offset=.015*region
+  return [u+offset,v+(u<.2?-.32:.32)*offset]
+}
+
 export function sculpt(doc,snapshot,append){
   const bin=snapshot()
   function read(id){
@@ -119,11 +194,36 @@ export function sculpt(doc,snapshot,append){
         node.name==="Hair"||/^Spring_(15|18|29|53|54)_hair_/.test(node.name)?fringe:null
       if(!fn)continue
       const pos=read(p.attributes.POSITION),norm=read(p.attributes.NORMAL)
+      let labels=[]
+      const primary=mat.startsWith("Material_head")
+      if(primary||fn===fringe){
+        const a=doc.accessors[p.indices],v=doc.bufferViews[a.bufferView]
+        const Type={5123:Uint16Array,5125:Uint32Array}[a.componentType]
+        labels=islandLabels(pos,new Type(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count))
+      }
+      if(primary){
+        const uvAttr=doc.accessors[p.attributes.TEXCOORD_0],view=doc.bufferViews[uvAttr.bufferView]
+        const uv=new Float32Array(bin.buffer,bin.byteOffset+(view.byteOffset||0)+(uvAttr.byteOffset||0),uvAttr.count*2).slice()
+        const a=doc.accessors[p.attributes.COLOR_0],v=doc.bufferViews[a.bufferView]
+        const tint=new Uint8Array(bin.buffer,bin.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count*4).slice()
+        for(let i=0;i<a.count;i++){
+          if(labels[i]==="liner")tint.set([83,90,132,255],4*i)
+          if(labels[i]==="brow")tint.set([135,103,143,255],4*i)
+          const [x,y,z]=pos.subarray(3*i,3*i+3)
+          if(z>.34&&Math.abs(x)<.018&&labels[i]!=="glint"){
+            uv.set(noseUV([x,y,z],uv.subarray(i*2,i*2+2)),i*2)
+          }
+        }
+        p.attributes.TEXCOORD_0=append(uv,"VEC2")
+        p.attributes.COLOR_0=append(tint,"VEC4",5121)
+        doc.accessors[p.attributes.COLOR_0].normalized=true
+      }
+      const warp=i=>primary?q=>detail(q,labels[i]):fn===fringe?q=>fringe(q,labels[i]):fn
       const out=pos.slice(),normals=norm.slice()
       for(let i=0;i<pos.length;i+=3){
-        const point=Array.from(pos.subarray(i,i+3)),q=fn(point)
+        const point=Array.from(pos.subarray(i,i+3)),deform=warp(i/3),q=deform(point)
         out.set(q,i)
-        normals.set(normalAt(fn,point,q,norm.subarray(i,i+3)),i)
+        normals.set(normalAt(deform,point,q,norm.subarray(i,i+3)),i)
       }
       p.attributes.POSITION=append(out,"VEC3",5126,true)
       p.attributes.NORMAL=append(normals,"VEC3")
@@ -133,7 +233,7 @@ export function sculpt(doc,snapshot,append){
         const delta=read(target.POSITION).slice()
         for(let i=0;i<pos.length;i+=3){
           if(!delta[i]&&!delta[i+1]&&!delta[i+2])continue
-          const q=fn([pos[i]+delta[i],pos[i+1]+delta[i+1]*(opened?1.22:1),pos[i+2]+delta[i+2]])
+          const q=warp(i/3)([pos[i]+delta[i],pos[i+1]+delta[i+1]*(opened?1.22:1),pos[i+2]+delta[i+2]])
           for(let k=0;k<3;k++)delta[i+k]=q[k]-out[i+k]
         }
         target.POSITION=append(delta,"VEC3",5126,true)
@@ -147,16 +247,19 @@ export function sculpt(doc,snapshot,append){
       mat.emissiveTexture={...pbr.baseColorTexture}
       mat.emissiveFactor=[.27,.29,.34]
     }
-    if(mat.name==="DeepSeek_Mouth_Teeth")mat.emissiveFactor=[.5,.43,.4]
+    if(mat.name==="DeepSeek_Mouth_Tongue")mat.pbrMetallicRoughness.baseColorFactor=[.96,.40,.41,1]
+    if(mat.name==="DeepSeek_Mouth_Teeth")mat.emissiveFactor=[.32,.22,.20]
   }
+  const eyes=doc.materials.find(m=>m.name==="WhaleIris")
+  eyes.pbrMetallicRoughness.roughnessFactor=.78
   const mouth=doc.materials.find(m=>m.name==="DeepSeek_Mouth_Inner")
-  mouth.pbrMetallicRoughness.baseColorFactor=[.94,.32,.36,1]
+  mouth.pbrMetallicRoughness.baseColorFactor=[.78,.20,.25,1]
   const hair=doc.materials.find(m=>m.name==="Material_hair")
   hair.extensions.KHR_materials_anisotropy.anisotropyStrength=.24
   hair.pbrMetallicRoughness.roughnessFactor=.77
-  hair.pbrMetallicRoughness.baseColorFactor=[.64,.64,.66,1]
+  hair.pbrMetallicRoughness.baseColorFactor=[.42,.41,.45,1]
   hair.emissiveTexture={...hair.pbrMetallicRoughness.baseColorTexture}
-  hair.emissiveFactor=[.44,.45,.49]
+  hair.emissiveFactor=[.58,.57,.61]
   installTrim(doc,snapshot(),append)
-  doc.asset.extras.remaster="Whale portrait study 02"
+  doc.asset.extras.remaster="Whale portrait study 03"
 }
