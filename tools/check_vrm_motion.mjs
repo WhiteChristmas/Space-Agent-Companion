@@ -1,5 +1,6 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
+import {checkProfile} from "./whale_profile.mjs"
 import assert from "node:assert/strict"
 import {inflateSync} from "node:zlib"
 import {canPullHem,vrmHemJoints} from "../desktop/hem.mjs"
@@ -19,6 +20,9 @@ const arrays=j.accessors.map(a=>{
   if(C)return new C(data.buffer,data.byteOffset+end+8+(v.byteOffset||0)+(a.byteOffset||0),
     a.count*({SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type]))
 })
+if(process.argv.includes("--face")){
+  console.log("Chin to cheek L/R (mm), rest + 23 morphs checked",checkProfile(j,arrays))
+}
 const nodes=j.nodes.map(n=>{
   const o=new T.Object3D()
   if(n.translation)o.position.fromArray(n.translation)

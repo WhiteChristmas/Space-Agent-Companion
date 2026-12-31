@@ -98,9 +98,11 @@ VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、�
 
 ```powershell
 node tools/prepare_whale_study.mjs
-node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics
+node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --face
 node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --overlays
 & 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe' -b --factory-startup --python-exit-code 1 -P tools/whale_study.py
 ```
 
 结果为 `build/portraits/whale-study.glb` 和 `build/portraits/whale-study.blend`。先在桌面核对正面、侧面、斜侧面、闭眼和张嘴，再决定是否接入默认导出。
+
+`--face` 适用于研究版 04。它在导出的头部网格上，从下巴到脸颊依次取 1424、1436、1448、1460、1472 mm 五个水平截面，检查静止姿态和逐一启用的 23 个表情。输出的五对数字是静止时左右半脸宽度，单位为毫米。检查以 04 版为基准，允许半宽偏差小于 1 mm，要求描线在截面上比皮肤向外多 0.15 至 2.5 mm。主动调整脸型时，先复核同机位渲染，再决定是否更新 `tools/whale_profile.mjs` 的基准。此检查无法评判立绘相似度、表情混合和转头时的遮挡。

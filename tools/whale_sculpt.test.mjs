@@ -3,6 +3,35 @@ import assert from "node:assert/strict"
 import {face,fringe,curl,back,hand,fluke,irisPalette,noseUV} from "./whale_sculpt.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
+import {profileAt,checkProfile} from "./whale_profile.mjs"
+
+test("face sections interpolate both edges and exclude the back of the head",()=>{
+  const pos=[-.04,1,.30, .06,1,.30, 0,2,.30, -.095,1,.18, .095,1,.18, 0,2,.18]
+  assert.deepEqual(profileAt(pos,[0,1,2,3,4,5],1500),[20,30])
+  assert.deepEqual(profileAt(pos,[2,1,0],1000),[40,60])
+  assert.throws(()=>profileAt(pos,[3,4,5],1500),/Missing face section/)
+})
+
+test("export checks catch one drifting jaw key even when the rest pose passes",()=>{
+  const names=Array.from({length:23},(_,i)=>"key"+i)
+  const vertices=[],indices=[]
+  for(const [h,w] of [[1424,25],[1436,42],[1448,54],[1460,63],[1472,67]]){
+    const i=vertices.length/3
+    vertices.push(-w/1000,h/1000,.30,w/1000,h/1000,.30,0,(h+1)/1000,.30)
+    indices.push(i,i+1,i+2)
+  }
+  const outline=vertices.map((x,i)=>i%3?x:x+Math.sign(x)*.001)
+  const zero=vertices.map(()=>0)
+  const arrays=[vertices,outline,indices,zero,zero.slice()]
+  const primitives=[0,1].map(material=>({material,attributes:{POSITION:material},
+    indices:2,targets:names.map(()=>({POSITION:3}))}))
+  const doc={nodes:[{name:"Head",mesh:0}],meshes:[{extras:{targetNames:names},primitives}],
+    materials:[{name:"Material_head.001"},{name:"WhaleJawLine"}]}
+  assert.equal(checkProfile(doc,arrays).length,5)
+  primitives[1].targets[22].POSITION=4
+  arrays[4][3]=-.002
+  assert.throws(()=>checkProfile(doc,arrays),/key22 at 1424 mm \(right\): outline offset/)
+})
 
 test("outline reverses winding, skips unpainted faces and preserves skin weights",()=>{
   const p={
