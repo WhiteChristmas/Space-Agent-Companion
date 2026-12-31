@@ -45,6 +45,7 @@ export function makeTrim(left,right,chest){
   // The setting follows the sloping plane of the ribbon. The original
   // diamond had mixed eye/neck influences which distorted the stone.
   const setting=[
+    [.012,-.026,[24,28,54]],[.014,-.012,[30,35,60]],
     [.019,-.006,[30,35,60]],[.020,0,[96,105,140]],[.018,.003,[212,221,246]],
     [.016,.004,[138,145,179]],[.014,.003,[22,48,86]],[.013,.005,[38,104,151]],
     [.010,.008,[53,150,193]],[.005,.010,[104,190,218]],
@@ -52,10 +53,10 @@ export function makeTrim(left,right,chest){
   const count=32
   surface(count,setting.length,(row,a)=>{
     const [r,h,rgb]=setting[row],v=.89*r*Math.sin(a)
-    vertex([.83*r*Math.cos(a),1.39+.80*v+.60*h,.332-.60*v+.80*h],rgb.map(c=>Math.round(c*.71)),chest)
+    vertex([.83*r*Math.cos(a),1.39+.80*v+.60*h,.329-.60*v+.80*h],rgb.map(c=>Math.round(c*.71)),chest)
   })
   const center=pos.length/3
-  vertex([0,1.3966,.3408],[170,215,247],chest)
+  vertex([0,1.3966,.3378],[170,215,247],chest)
   for(let i=0;i<count;i++)indices.push(center-count+i,center-count+(i+1)%count,center)
   const normals=new Float32Array(pos.length)
   for(let i=0;i<indices.length;i+=3){

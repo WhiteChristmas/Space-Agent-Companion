@@ -2,6 +2,51 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {face,fringe,curl,back,hand,fluke,irisPalette,noseUV} from "./whale_sculpt.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
+import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
+
+test("outline reverses winding, skips unpainted faces and preserves skin weights",()=>{
+  const p={
+    POSITION:[0,0,0, 1,0,0, 0,1,0, 1,1,0],
+    NORMAL:Array(4).fill([0,0,1]).flat(),
+    JOINTS_0:[1,2,3,4].flatMap(i=>[i,7,0,0]),
+    WEIGHTS_0:Array(4).fill([.75,.25,0,0]).flat(),
+  }
+  const {ids,points,triangles,joints,weights}=inkHull(p,[0,1,2,2,1,3],(x,y)=>x||y?0:.01)
+  assert.equal(ids.size,3)
+  assert.deepEqual(triangles,[ids.get(0),ids.get(2),ids.get(1)])
+  assert.deepEqual(points,[0,0,.01,0,1,0,1,0,0])
+  for(const [src,dst] of ids){
+    assert.deepEqual(joints.slice(4*dst,4*dst+4),[src+1,7,0,0])
+    assert.deepEqual(weights.slice(4*dst,4*dst+4),[.75,.25,0,0])
+  }
+})
+
+test("fine hair tapers to closed rings and follows only the head joint",()=>{
+  const p={POSITION:[],NORMAL:[],TEXCOORD_0:[],COLOR_0:[],JOINTS_0:[],WEIGHTS_0:[]}
+  const indices=[]
+  wisps(p,indices,19)
+  const count=p.POSITION.length/3
+  assert.equal(count,570)
+  assert.equal(indices.length,1080*3)
+  assert.ok(indices.every(i=>i>=0&&i<count))
+  assert.ok(p.POSITION.every(Number.isFinite))
+  const diameter=i=>Math.hypot(...[0,1,2].map(k=>p.POSITION[3*i+k]-p.POSITION[3*i+9+k]))
+  for(let i=0;i<count;i++){
+    if(i%114===0)assert.ok(diameter(i+108)<.06*diameter(i))
+    assert.ok(Math.abs(Math.hypot(...p.NORMAL.slice(3*i,3*i+3))-1)<1e-6)
+    assert.deepEqual(p.JOINTS_0.slice(4*i,4*i+4),[19,0,0,0])
+    assert.deepEqual(p.WEIGHTS_0.slice(4*i,4*i+4),[1,0,0,0])
+  }
+})
+
+test("crown glints, warm fringe ends and blue lower locks remain distinct",()=>{
+  assert.ok(strandColor(-4,1586)[1]>strandColor(-4,1545)[1]+50)
+  assert.ok(strandColor(0,1504)[0]>strandColor(60,1504)[0]+40)
+  assert.ok(strandColor(0,1100)[2]>strandColor(0,1300)[2])
+  for(let y=960;y<=1760;y+=7)for(let x=-160;x<=160;x+=7){
+    assert.ok(strandColor(x,y).every(c=>Number.isInteger(c)&&c>=0&&c<=255))
+  }
+})
 
 test("trim has continuous pleats and no mixed forearm or head influences",()=>{
   const {pos,indices,joints,weights,normals,colors}=makeTrim(31,44,9)
@@ -79,6 +124,21 @@ test("cheeks remain symmetric and lower face keeps the portrait proportions",()=
   assert.ok(face([.078,1.499,.314])[0]<.074)
   assert.ok(face([.041,1.517,.327])[1]>1.518)
   assert.deepEqual(face([.13,1.5,.32]),[.13,1.5,.32])
+})
+
+test("cheek volume holds below the eyes and tapers through the jaw",()=>{
+  // Sample the rest mesh from cheekbone to chin, in millimetres.
+  const profile=[[61,1472,301],[52,1454,315],[33,1433,315],[12,1420,325]]
+  const width=profile.map(p=>face(p.map(v=>v/1000))[0]*1000)
+  assert.ok(width[0]>66&&width[0]<69)
+  assert.ok(width[1]>58&&width[1]<61)
+  assert.ok(width[2]>36&&width[2]<39)
+  assert.ok(width[3]>11&&width[3]<13)
+  // Keep the front points of the two curled locks clear of the lower lid.
+  for(const lock of [fringe,curl]){
+    const [x,y,z]=lock([.052,1.478,.341])
+    assert.ok(x>.061&&y<1.478&&z<.332)
+  }
 })
 
 test("iris keeps a dark pupil and soft blue lower rim",()=>{

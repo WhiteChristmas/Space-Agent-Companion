@@ -71,7 +71,7 @@ export function refineLocks(attrs,indices,budget){
 
 // Only batch root siblings with identical transforms and the same skin.
 // Preserve all skeleton node indices, animation targets and material UVs.
-export function batchHair(doc,bin,append,desktop){
+export function batchHair(doc,bin,append,desktop,finish=null){
   const roots=doc.scenes[doc.scene??0].nodes
   const nodes=roots.map(i=>doc.nodes[i]).filter(n=>n.name==="Hair"||/^Spring_\d+_hair_/.test(n.name))
   if(nodes.length<2)return
@@ -102,7 +102,9 @@ export function batchHair(doc,bin,append,desktop){
     }
     if(node!==main){skip.add(node.mesh);delete node.mesh;delete node.skin}
   }
-  const refined=refineLocks(attrs,indices,desktop?18000:10000)
+  finish?.before(attrs,indices)
+  const refined=refineLocks(attrs,indices,finish?.budget??(desktop?18000:10000))
+  finish?.after(attrs,refined)
   for(const [key,values] of Object.entries(attrs)){
     const old=primitive.attributes[key],ref=doc.accessors[old],Type=read(old).constructor
     const id=append(new Type(values),ref.type,ref.componentType,key==="POSITION")

@@ -21,6 +21,7 @@ for area in bpy.context.screen.areas:
         space = area.spaces.active
         space.overlay.show_overlays = False
         space.shading.color_type = "TEXTURE"
+        space.shading.show_backface_culling = True
         view = space.region_3d
         view.view_location = (0, -.27, 1.49)
         view.view_rotation = (.70710678, .70710678, 0, 0)
