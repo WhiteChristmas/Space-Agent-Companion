@@ -1,4 +1,5 @@
 import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels} from "./whaleBehavior.mjs"
+import {GazeExpressionController} from "./gazeController.mjs"
 import {WhaleDynamics} from "./dynamics.mjs"
 import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
 import React,{useEffect,useRef,useState} from "react"
@@ -154,7 +155,9 @@ export function Avatar({pet,modelFile,onPortrait}) {
     }
     const handlers={pointerdown:grab,pointermove:pull,pointerup:release,pointercancel:release,lostpointercapture:release,click}
     for(const [type,fn] of Object.entries(handlers))el.addEventListener(type,fn,true)
-    const headBase=new THREE.Quaternion(),turn=new THREE.Quaternion(),angles=new THREE.Euler()
+    const headBase=new THREE.Quaternion(),chestBase=new THREE.Quaternion(),turn=new THREE.Quaternion(),angles=new THREE.Euler()
+    const gazeCtl=new GazeExpressionController()
+    let chest=null
     function fit(){
       const width=el.clientWidth,height=el.clientHeight
       if(!width||!height)return
@@ -181,33 +184,17 @@ export function Avatar({pet,modelFile,onPortrait}) {
       overrides.length=0
       dynamics?.restore()
       if(head)head.quaternion.copy(headBase)
-      const focus=["sleep","bow","peek","shake","shy"].includes(active?.getClip().name)?{x:0,y:0}:gaze.current
-      const fast=1-Math.exp(-dt/.065)
-      const shift=isVrm&&active?.getClip().name==="idle"&&!focus.pointing?glance(t/1000):0
-      eyeX+=(focus.x+shift-eyeX)*fast
-      eyeY+=(focus.y-Math.abs(shift)*.48-eyeY)*fast
+      if(chest)chest.quaternion.copy(chestBase)
+      const clipName=active?.getClip().name
+      const focus=gaze.current
+      const gs=gazeCtl.step(dt,{x:focus.x||0,y:focus.y||0,pointing:Boolean(focus.pointing),clip:clipName||"idle",talking:clipName==="talk"})
+      const shift=isVrm&&clipName==="idle"&&!focus.pointing?glance(t/1000):0
+      eyeX=Math.max(-1,Math.min(1,gs.eyeX+shift))
+      eyeY=Math.max(-1,Math.min(1,gs.eyeY-Math.abs(shift)*.48))
       if(horizontal)horizontal.time=(1+eyeX)*.5
       if(vertical)vertical.time=(1+eyeY)*.5
-      const clipName=active?.getClip().name
-      let blinkVal=0
-      if(blinker||headMeshes.length){
-        if(["sleep","wink","slowBlink","yawn"].includes(clipName)){
-          blinkStart=-1
-        }else{
-          if(blinkStart<0&&t>=nextBlink){
-            blinkStart=t
-            nextBlink=t+2600+Math.random()*2600
-          }
-          if(blinkStart>=0){
-            const elapsed=t-blinkStart
-            if(elapsed<50)blinkVal=elapsed/50
-            else if(elapsed<90)blinkVal=1
-            else if(elapsed<180)blinkVal=1-(elapsed-90)/90
-            else{blinkVal=0;blinkStart=-1}
-          }
-        }
-        if(blinker)blinker.time=blinkVal
-      }
+      const blinkVal=(blinker||headMeshes.length)?gs.blink:0
+      if(blinker)blinker.time=blinkVal
       if(seatExit){
         const exit=seatExit
         active.time=exit.reverse?Math.max(0,active.time-8*dt):Math.min(10,active.time+8*dt)
@@ -222,6 +209,9 @@ export function Avatar({pet,modelFile,onPortrait}) {
       for(const hm of headMeshes){
         const morph=hm.morphTargetDictionary,weights=hm.morphTargetInfluences
         if(blinkVal>0)overlayFace(hm,morph.EA_blink,Math.max(blinkVal,weights[morph.EA_blink]))
+        if(gs.browLift>0&&morph.EA_brow_surprised!=null)overlayFace(hm,morph.EA_brow_surprised,Math.min(1,weights[morph.EA_brow_surprised]+gs.browLift))
+        if(gs.browRelax>0&&morph.EA_brow_relaxed!=null)overlayFace(hm,morph.EA_brow_relaxed,Math.min(1,weights[morph.EA_brow_relaxed]+gs.browRelax))
+        if(gs.microSmile>0&&morph.EA_happy_mouth!=null)overlayFace(hm,morph.EA_happy_mouth,Math.min(1,weights[morph.EA_happy_mouth]+gs.microSmile))
         for(let i=0;i<vowels.length;i++){
           const index=morph[previewVowels[i]]
           if(index!=null&&vowels[i]>weights[index])overlayFace(hm,index,vowels[i])
@@ -242,13 +232,15 @@ export function Avatar({pet,modelFile,onPortrait}) {
           bone.quaternion.multiply(turn)
         }
       }
-      const alpha=1-Math.exp(-dt/0.16)
-      curX+=(focus.x-curX)*alpha
-      curY+=(focus.y-curY)*alpha
+      if(chest){
+        chestBase.copy(chest.quaternion)
+        const pitchSign=isVrm?1:-1
+        chest.quaternion.multiply(turn.setFromEuler(angles.set(pitchSign*gs.bodyPitch,gs.bodyYaw,0)))
+      }
       if(head){
         headBase.copy(head.quaternion)
         const pitchSign=isVrm?1:-1
-        head.quaternion.multiply(turn.setFromEuler(angles.set(pitchSign*curY*.08,curX*.16,0)))
+        head.quaternion.multiply(turn.setFromEuler(angles.set(pitchSign*gs.headPitch,gs.headYaw,gs.headRoll)))
       }
       dynamics?.step(dt,active?.getClip().name)
       renderer.render(scene,camera)
@@ -305,8 +297,12 @@ export function Avatar({pet,modelFile,onPortrait}) {
       fit()
       if(stationary)return
       mixer=new THREE.AnimationMixer(model)
-      model.traverse(o=>{if(o.isBone&&o.name.toLowerCase()==="head")head=o})
+      model.traverse(o=>{
+        if(o.isBone&&o.name.toLowerCase()==="head")head=o
+        if(o.isBone&&o.name.toLowerCase()==="chest")chest=o
+      })
       if(head)headBase.copy(head.quaternion)
+      if(chest)chestBase.copy(chest.quaternion)
       if(portrait&&modelFile==="whale.glb"){
         model.updateMatrixWorld(true)
         // GLTFLoader sanitizes punctuation such as the dot in upper_arm.L.

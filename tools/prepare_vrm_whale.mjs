@@ -7,6 +7,7 @@ import {conversationOffsets} from "./whale_cadence.mjs"
 import {stanceTargets, solveStandingStance} from "./whale_stance.mjs"
 import {clavicleOffset} from "./whale_arm_skin.mjs"
 import {fingerOffsets} from "./whale_fingers.mjs"
+import {expressionOffsets} from "./whale_expression.mjs"
 import { conversationFace, groundShadow, faceTint, irisMask, footprint, knitRoughness, hairOcclusion, irisColor } from "./vrm_surface.mjs"
 import { portraitShading } from "./portrait_shading.mjs"
 import { solveLapArm, solveHeartArm, solveThinkingArm, solveGreetingArm } from "./whale_arms.mjs"
@@ -1320,6 +1321,16 @@ export function prepareVrmWhale({
       fn(p, u, duration * u)
       const face = conversationFace(name, u)
       if (face) for (const [key, value] of Object.entries(face)) p.setM(key, value)
+      if (sculpt) {
+        const expr = expressionOffsets(name, u)
+        if (expr) {
+          for (const [bone, angles] of Object.entries(expr.bones)) p.addR(B[bone], ...angles)
+          for (const [key, delta] of Object.entries(expr.morphs)) {
+            const k = targetIdx[key]
+            if (k !== undefined) p.setM(key, Math.min(1, p.morph[k] + delta))
+          }
+        }
+      }
       // Bias the resting elbow forward and out of the loose hair. Extra
       // clearance on wide head turns keeps the authored wrist arcs intact.
       if (loop) {

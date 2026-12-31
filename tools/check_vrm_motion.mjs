@@ -2,6 +2,7 @@
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
 import {checkProfile,irisProbes} from "./whale_profile.mjs"
 import {checkGaze} from "./whale_gaze.mjs"
+import {GazeExpressionController} from "../desktop/gazeController.mjs"
 import assert from "node:assert/strict"
 import {inflateSync} from "node:zlib"
 import {canPullHem,vrmHemJoints} from "../desktop/hem.mjs"
@@ -191,7 +192,8 @@ const overlays=process.argv.includes("--overlays")
 const checkStance=process.argv.includes("--stance")
 const checkArms=process.argv.includes("--arms")
 const checkFingers=process.argv.includes("--fingers")
-for(const flag of ["--lap","--hem","--digits","--stance","--arms","--fingers"])if(process.argv.includes(flag))
+const checkExpr=process.argv.includes("--expression")
+for(const flag of ["--lap","--hem","--digits","--stance","--arms","--fingers","--expression"])if(process.argv.includes(flag))
   assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),flag+" requires base motion run without --overlays")
 
 const footVerts=[]
@@ -247,6 +249,39 @@ if(process.argv.includes("--gaze"))checkGaze(j,arrays,nodes,inv)
 if(process.argv.includes("--turns"))checkTurns()
 if(checkArms)runArmsCheck()
 if(checkFingers)runFingersCheck()
+if(checkExpr)runExpressionCheck()
+
+function runExpressionCheck(){
+  const headMesh=j.meshes[j.nodes.find(n=>n.name==="Head").mesh]
+  const tNames=headMesh.extras.targetNames
+  const idxOf=n=>tNames.indexOf(n)
+  for(const cn of ["idle","listen","talk"]){
+    const c=j.animations.find(a=>a.name===cn)
+    const wCh=c.channels.find(ch=>ch.target.path==="weights"&&j.nodes[ch.target.node].name==="Head")
+    assert.ok(wCh,`Missing Head weights in ${cn}`)
+    const vals=arrays[c.samplers[wCh.sampler].output]
+    const nF=vals.length/tNames.length
+    let maxBrow=0,maxBlink=0
+    for(let f=0;f<nF;f++){
+      const o=f*tNames.length
+      maxBrow=Math.max(maxBrow,vals[o+idxOf("EA_brow_relaxed")],vals[o+idxOf("EA_brow_happy")],vals[o+idxOf("EA_brow_surprised")])
+      maxBlink=Math.max(maxBlink,vals[o+idxOf("EA_blink")])
+      if(f===0||f===nF-1){
+        // Loop endpoint check
+        if(f===nF-1)assert.ok(Math.abs(vals[o+idxOf("EA_happy_mouth")]-vals[idxOf("EA_happy_mouth")])<1e-5,`${cn} mouth loop mismatch`)
+      }
+    }
+    assert.ok(maxBrow>=.12,`${cn}: brow micro-expression too weak (${maxBrow.toFixed(3)})`)
+    if(cn==="talk")assert.equal(maxBlink,0,"talk clip must never bake EA_blink")
+  }
+  const ctl=new GazeExpressionController()
+  for(let i=0;i<48;i++)ctl.step(1/60,{x:0,y:0,pointing:true,clip:"idle"})
+  let s
+  for(let i=0;i<4;i++)s=ctl.step(.015,{x:.9,y:.7,pointing:true,clip:"idle"})
+  const ef=s.eyeX/.9,hf=s.headYaw/(.9*.16),bf=s.bodyYaw/(.9*.16*.34)
+  assert.ok(ef>hf&&hf>bf&&bf>0,`Invalid Eyes->Head->Body lag order: ${ef}, ${hf}, ${bf}`)
+  console.log("Expression check:",{eyeFrac:+ef.toFixed(3),headFrac:+hf.toFixed(3),bodyFrac:+bf.toFixed(3),browLift:+s.browLift.toFixed(3)})
+}
 
 function runFingersCheck(){
   const fingers=["thumb","index","middle","ring","little"],segs=["proximal","intermediate","distal"]

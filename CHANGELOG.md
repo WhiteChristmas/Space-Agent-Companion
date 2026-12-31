@@ -2,6 +2,12 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 大肥鱼立绘重制研究版 18
+
+- 新增桌面端 [gazeController.mjs](desktop/gazeController.mjs) 与单测，并同步扩展头显端 [EyeGazeMotion.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/EyeGazeMotion.kt)，实现眼（`τ=55–65 ms`）→ 头（`τ=160–175 ms`）→ 上身（`τ=380 ms`）三段生物滞后、非对称反射/双眨眼调度（闭 `48 ms`/停 `36 ms`/睁 `110 ms`、冷却 `650 ms`）以及眉梢微扬/放松与目光接触微微笑（说话与抑制动作下自动归零）。
+- 新增 [whale_expression.mjs](tools/whale_expression.mjs) 与单测，为研究版 `idle`/`listen`/`talk`/`curiousLean`/`bashfulTurn`/`shiftWeight` 加入颈部先行与眉眼微表情闭环曲线（`talk` 严格零烘焙 `EA_blink`）。
+- 新增 `--expression` 门禁：`eyeFrac 0.664 > headFrac 0.141 > bodyFrac 0.012`、`browLift 0.097`；84 项 Node 测试、Android `testDebugUnitTest`、基础动作 `3,704` 采样（`bad: 0`、`floor: -0.00080 m`）及叠加动作 `4,670` 采样（`bad: 0`）全部通过。仅更新本地研究版，未替换稳定模型或实机验证。
+
 ## 未发布 · 大肥鱼立绘重制研究版 17
 
 - 新增 `tools/whale_fingers.mjs` 与单测，为双手全部 30 根指骨加入按动作区分的独立弯曲级联、近端张角与拇指对掌（`idle`/`listen`/`talk`/`wave`/`wink`/`shy`/`offerHands`/`think`/`tailGreeting` 等，保留 `sitSeiza` 跪坐标定不变）；强化 `wink`/`pat` 触碰回应的微歪头与笑眼微表情。

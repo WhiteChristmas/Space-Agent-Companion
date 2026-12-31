@@ -17,6 +17,10 @@ internal data class EyeGazeSample(
     val gazeY: Float = 0f,
     val headYaw: Float = 0f,
     val headPitch: Float = 0f,
+    val bodyYaw: Float = 0f,
+    val bodyPitch: Float = 0f,
+    val browLift: Float = 0f,
+    val microSmile: Float = 0f,
 )
 
 private val SUPPRESS_BLINK_ACTIONS = setOf("yawn", "slowBlink", "sleep", "wink", "laugh", "stretch", "bow", "sneeze", "shiver")
@@ -44,6 +48,9 @@ internal class EyeGazeMotion {
     private var gazeY = 0f
     private var headYaw = 0f
     private var headPitch = 0f
+    private var bodyYaw = 0f
+    private var bodyPitch = 0f
+    private var contactSec = 0f
 
     fun sample(
         nowNs: Long,
@@ -68,6 +75,9 @@ internal class EyeGazeMotion {
             gazeY = 0f
             headYaw = 0f
             headPitch = 0f
+            bodyYaw = 0f
+            bodyPitch = 0f
+            contactSec = 0f
             33f
         } else {
             (rawElapsedNs / 1_000_000.0).toFloat().coerceIn(0f, 150f)
@@ -93,10 +103,21 @@ internal class EyeGazeMotion {
 
         val gazeAlpha = 1f - exp(-dtMs / 65f)
         val headAlpha = 1f - exp(-dtMs / 160f)
+        val bodyAlpha = 1f - exp(-dtMs / 380f)
         gazeX += (gazeGoal - gazeX) * gazeAlpha
         gazeY += ((if (noGaze) 0f else (ty - kotlin.math.abs(shift) * .48f).coerceIn(-1f,1f)) - gazeY) * gazeAlpha
         headYaw += (yawGoal - headYaw) * headAlpha
         headPitch += (pitchGoal - headPitch) * headAlpha
+        val bodyYawGoal = if (noGaze) 0f else (headYaw * 0.42f).coerceIn(-3f, 3f)
+        val bodyPitchGoal = if (noGaze) 0f else (headPitch * 0.35f).coerceIn(-1.5f, 1.5f)
+        bodyYaw += (bodyYawGoal - bodyYaw) * bodyAlpha
+        bodyPitch += (bodyPitchGoal - bodyPitch) * bodyAlpha
+
+        val eyeContact = !noGaze && abs(gazeX) < 0.25f && abs(gazeY) < 0.25f
+        val dtSec = dtMs / 1000f
+        contactSec = if (eyeContact) (contactSec + dtSec).coerceAtMost(2f) else (contactSec - dtSec * 2.5f).coerceAtLeast(0f)
+        val browLift = if (noGaze) 0f else ((gazeY - 0.12f) * 0.28f + if (act == Act.LISTEN) 0.04f else 0f).coerceIn(0f, 0.16f)
+        val microSmile = if (noGaze || act == Act.TALK) 0f else (contactSec * 0.04f).coerceIn(0f, 0.08f)
 
         lastTargetX = tx
         lastAct = act
@@ -107,6 +128,10 @@ internal class EyeGazeMotion {
             gazeY = gazeY.coerceIn(-1f, 1f),
             headYaw = headYaw.coerceIn(-7f, 7f),
             headPitch = headPitch.coerceIn(-4f, 4f),
+            bodyYaw = bodyYaw.coerceIn(-3f, 3f),
+            bodyPitch = bodyPitch.coerceIn(-1.5f, 1.5f),
+            browLift = browLift,
+            microSmile = microSmile,
         )
     }
 

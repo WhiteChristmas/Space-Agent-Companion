@@ -119,4 +119,34 @@ class EyeGazeMotionTest {
         assertEquals(0f, afterSleep.blink, 0f)
         assertEquals(0f, afterSleep.gazeX, 0f)
     }
+
+    @Test fun threeStageLagAndMicroExpressionsStayBounded() {
+        val motion = EyeGazeMotion()
+        var now = 0L
+        val stepNs = 33_000_000L
+        repeat(20) {
+            motion.sample(now, Act.IDLE, null, IdleStyle.PLAYFUL, "正面", GazeTarget(0f, 0f, active = true))
+            now += stepNs
+        }
+        lateinit var s: com.example.picospatialdemo.pa7f3c912.ui.voice.components.EyeGazeSample
+        repeat(3) {
+            s = motion.sample(now, Act.IDLE, null, IdleStyle.PLAYFUL, "正面", GazeTarget(0.9f, 0.8f, active = true))!!
+            now += stepNs
+        }
+        val eyeFrac = s.gazeX / 0.9f
+        val headFrac = s.headYaw / (0.9f * 6.5f)
+        val bodyFrac = s.bodyYaw / (0.9f * 6.5f * 0.42f)
+        assertTrue("Eyes should lead head and body ($eyeFrac > $headFrac > $bodyFrac)", eyeFrac > headFrac && headFrac > bodyFrac && bodyFrac > 0f)
+        repeat(40) {
+            s = motion.sample(now, Act.IDLE, null, IdleStyle.PLAYFUL, "正面", GazeTarget(0.9f, 0.8f, active = true))!!
+            now += stepNs
+        }
+        assertTrue(s.browLift in 0.08f..0.16f)
+        assertTrue(s.bodyYaw in 1.8f..3f)
+        repeat(45) {
+            s = motion.sample(now, Act.LISTEN, null, IdleStyle.PLAYFUL, "正面", GazeTarget(0f, 0f, active = true))!!
+            now += stepNs
+        }
+        assertTrue("Sustained eye contact should warm microSmile (${s.microSmile})", s.microSmile in 0.02f..0.08f)
+    }
 }
