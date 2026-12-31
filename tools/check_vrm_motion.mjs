@@ -188,8 +188,37 @@ if(simulate){
   assert.equal(dynamics.segments.length,10)
 }
 const overlays=process.argv.includes("--overlays")
+if(process.argv.includes("--lap"))assert.ok(!overlays&&clips.some(c=>c.name==="sitSeiza"),"--lap requires sitSeiza without --overlays")
 if(process.argv.includes("--gaze"))checkGaze(j,arrays,nodes,inv)
 if(process.argv.includes("--turns"))checkTurns()
+
+// A frilled cuff can be close to the apron even when the hand floats.
+// Check independently skinned parts in the settled pose, in millimetres.
+function checkLap(){
+  const clearances=new Map(),point=new T.Vector3()
+  for(const {primitive,joint,w,offset} of meshes){
+    const mat=j.materials[primitive.material].name
+    if(!["Material_skin_unified","WhalePearlTrim"].includes(mat))continue
+    for(const i of new Set(arrays[primitive.indices])){
+      let k=4*i
+      for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
+      const bone=names[joint[k]],side=bone.split(".").at(-1)
+      if(!["L","R"].includes(side))continue
+      const part=mat==="WhalePearlTrim"?"cuff":bone.startsWith("hand.")?"palm":
+        /^(index|middle|ring|little)_/.test(bone)?"fingers":null
+      if(!part)continue
+      const key=side+" "+part
+      point.fromBufferAttribute(attr,offset+i)
+      const distance=trees.skirt.closestPointToPoint(point).distance*1000
+      clearances.set(key,Math.min(clearances.get(key)??Infinity,distance))
+    }
+  }
+  for(const side of ["L","R"])for(const [part,max] of [["cuff",15],["palm",30],["fingers",10]]){
+    const key=side+" "+part,d=clearances.get(key)
+    assert.ok(d>2&&d<max,`${key} clearance outside 2–${max} mm: ${d}`)
+    console.log(key,"clearance (mm)",d.toFixed(1))
+  }
+}
 
 function checkTurns(){
   const iris=meshes.find(m=>j.materials[m.primitive.material].name==="WhaleIris")
@@ -287,6 +316,7 @@ for(const clip of clips){
     update()
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
+      if(process.argv.includes("--lap"))checkLap()
       const hem=new T.Box3(),vertex=new T.Vector3()
       for(const i of groups.skirt)hem.expandByPoint(vertex.fromBufferAttribute(attr,i))
       console.log("Seated hem (m)",hem.min.toArray(),hem.max.toArray())

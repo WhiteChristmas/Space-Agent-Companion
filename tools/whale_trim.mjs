@@ -34,9 +34,9 @@ export function makeTrim(left,right,chest){
   for(const side of [1,-1])surface(100,cuff.length,(row,a)=>{
     const [x,r,depth]=cuff[row],t=row/(cuff.length-1)
     const wave=Math.cos(10*a+.4*t+.24*Math.sin(3*a))
-    // The longer underside drapes toward the apron when the wrists turn in.
+    // Gather the underside away from the apron when the wrists turn in.
     const drape=(1-Math.cos(a-.56))*.5
-    const radius=r+depth*wave+.017*drape*drape*Math.max(0,(t-.36)/.64)
+    const radius=r+depth*wave-.018*drape*Math.max(0,(t-.36)/.64)
     const light=.88+.10*wave-.38*(1-t)
     vertex([side*(x+.002*t*wave-.006*drape*t*t),1.284+radius*Math.cos(a),.239+radius*Math.sin(a)],
       [233,223,255].map(v=>Math.round(v*light)),side>0?left:right)

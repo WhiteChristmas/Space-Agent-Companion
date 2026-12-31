@@ -34,11 +34,13 @@ export function solveArm(s, target, pole, direction, normal) {
   return solveChain(upper, lower, sub(target, shoulder), pole, direction, normal, [s * .6,-.8,0], [0,0,1])
 }
 
-export function solveLapArm(s, upper, lower) {
+export function solveLapArm(s, upper, lower, study=false) {
   // Relative to the shoulder in the VRM bind frame. Keep the wrists apart,
   // elbows outside the apron and fingertips pointing down its slope.
-  return solveChain(upper, lower, [-.005*s,-.222,.362], [s,-.1,-.15],
-    [-.22*s,-.34,1], [0,-1,-.34], [s,0,0], [0,-1,0])
+  const y=study?(s>0?-.2565:-.2515):-.222
+  const slope=study?-.435:-.34
+  return solveChain(upper, lower, [-.005*s,y,.362], [s,-.1,-.15],
+    [-.22*s,slope,1], [0,-1,slope], [s,0,0], [0,-1,0])
 }
 
 // Right wrist just in front of the collar, index tilted toward the chin.

@@ -63,6 +63,23 @@ test("VRM lap pose directs palms down and keeps elbows outside the wrists", () =
   }
 })
 
+test("study lowers both wrists toward the lap without changing the stable reach",()=>{
+  for(const side of [-1,1]){
+    const upper=[side*.245,-.053,.007],lower=[side*.248,-.014,.004]
+    for(const study of [false,true]){
+      const [a,b,c]=solveLapArm(side,upper,lower,study)
+      const elbow=rotate(a,upper)
+      const wrist=rotate(a,rotate(b,lower)).map((v,k)=>v+elbow[k])
+      const target=study?(side>0?-.2565:-.2515):-.222
+      assert.ok(Math.abs(wrist[1]-target)<1e-6)
+      assert.ok(Math.abs(wrist[2]-.362)<1e-6)
+      assert.ok(side*elbow[0]>.10)
+      const tip=rotate(a,rotate(b,rotate(c,[side,0,0])))
+      assert.ok(tip[2]>.88&&tip[1]<-.3&&tip[1]>-.42)
+    }
+  }
+})
+
 test("greeting keeps the palm open above the elbow throughout the wrist beat",()=>{
   const upper=[.245,-.053,.007],lower=[.248,-.014,.004]
   for(let step=-10;step<=10;step++){

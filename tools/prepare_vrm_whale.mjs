@@ -631,7 +631,7 @@ export function prepareVrmWhale({
   ]
   const lap = new Map()
   for (const [side, upper, lower, hand] of arms) {
-    const chain = solveLapArm(side, bindLink(lower), bindLink(hand))
+    const chain = solveLapArm(side, bindLink(lower), bindLink(hand), Boolean(sculpt))
     for (const [i, node] of [upper, lower, hand].entries()) lap.set(node, bindRotation(node, chain[i]))
   }
   const skirtFoldFront = [
@@ -1308,6 +1308,14 @@ export function prepareVrmWhale({
         const reach = name === "peek" || name === "shake" ? -31 : -22
         p.addR(B.uArmL, reach, 0, 8)
         p.addR(B.uArmR, reach, 0, -8)
+        if(sculpt&&name==="idle"){
+          for(const [side,upper,lower] of arms){
+            p.addR(upper,6,0,-4.6*side)
+            p.addR(lower,-3,0,-3*side)
+            const fingers=side>0?fingerCurlBones.L:fingerCurlBones.R
+            fingers.forEach((f,k)=>p.addR(f,0,0,-side*[1,4,1][k%3]*(1+Math.floor(k/3)*.18)))
+          }
+        }
       }
       // Enforce exact loop closure on looping body clips.
       if (loop && i === frames - 1 && sampled.length) {
@@ -1414,8 +1422,11 @@ export function prepareVrmWhale({
     p.setM("EA_brow_relaxed", .14 * breath)
     p.setM("EA_happy_mouth", .22 + .13 * breath)
     p.addR(B.head, 1.5 * s, 2.5 * Math.sin(u * TAU * 0.5), 4.5 * breath + 1.8 * s)
-    p.addR(B.uArmL, 0, 0, -2.5 * s)
-    p.addR(B.uArmR, 0, 0, 2.5 * s)
+    // Counter the clavicle lift so the relaxed hands do not sweep
+    // through the sides of the skirt on the inward half of a breath.
+    const swing=sculpt ? .8*s+1.9*breath : 2.5*s
+    p.addR(B.uArmL, 0, 0, -swing)
+    p.addR(B.uArmR, 0, 0, swing)
     addSecondaryMotion(p, u, 0.85)
   })
   addClip("listen", 2.6, 27, (p, u) => {
