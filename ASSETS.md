@@ -91,3 +91,16 @@ VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、�
 [手臂求解器](tools/whale_arms.mjs)在生成 GLB 时按手腕目标、肘部弯曲方向和手掌朝向计算关节旋转。动作沿用原片段名，头显与桌面无需额外求解。棉袖和手掌使用分开的碰撞分组，手指检查只比较不同指头上不含共用指根的完整三角形。
 
 可用 `node --test tools/whale_arms.test.mjs` 验证两臂末端位置、朝向、连续性和回到待机的姿势，无需本地模型。改动后还需用两档本地模型运行 `node tools/check_portraits.mjs` 与 `node tools/check_whale_seat.mjs`。
+
+## 大肥鱼立绘重制研究版
+
+对照[鲸鱼女仆立绘](https://xn--pssy23gqgbz2d718b.com/works/deepseek202610170005.html)，使用上面的本地 Nike VRM。在仓库根目录运行以下命令。产物仅供本地审阅，保留原署名和许可，不覆盖默认模型。再次生成前把手工编辑的工程另存为其他名称。
+
+```powershell
+node tools/prepare_whale_study.mjs
+node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics
+node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --overlays
+& 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe' -b --factory-startup --python-exit-code 1 -P tools/whale_study.py
+```
+
+结果为 `build/portraits/whale-study.glb` 和 `build/portraits/whale-study.blend`。先在桌面核对正面、侧面、斜侧面、闭眼和张嘴，再决定是否接入默认导出。

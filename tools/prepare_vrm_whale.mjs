@@ -532,6 +532,7 @@ function stripExt(obj) {
 
 export function prepareVrmWhale({
   inputPath = "build/portraits/DeepSeek-chan.vrm",
+  sculpt = null,
   desktop = false,
   outPath = desktop ? "build/portraits/whale-desktop.glb" : "app/src/main/assets/whale-portrait.glb",
   mobilePath = "app/src/main/assets/whale-portrait.glb",
@@ -2010,6 +2011,7 @@ export function prepareVrmWhale({
   doc.nodes[shadowNode].mesh = shadowMesh
   doc.scenes[doc.scene ?? 0].nodes.push(shadowNode)
   doc.animations = animations
+  if (sculpt) sculpt(doc, Buffer.concat(chunks), appendAccessor)
   batchHair(doc,Buffer.concat(chunks),appendAccessor,desktop)
   const packed = packVrm(doc,Buffer.concat(chunks))
   offset = packed.length
