@@ -82,6 +82,24 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 
 动作报告应包含 48 对原有接缝点和 310 对新连接点。低机位先单看里布，再看完整裙装，最后观察站立、起身、跪坐及抓取时褶边与腿、地面和腰口的关系。接缝不分离不代表各层无穿插。头显需核对两个材质是否都随骨骼变形，并实测帧时。
 
+### V24.1 躯干基础网格
+
+从 V24 母版及配套 GLB 建档。打开 `art-local/whale/v24.1/whale-v24.1.blend`，在大纲视图中显示 `V24.1 Body foundation` 并用小键盘斜杠单独查看。它复制原下身作为编辑起点，默认隐藏，避免与着装模型重叠。由骨盆处的 20 点开口向上延伸 20 圈四边面，颈部和肩臂尚待接合。蓝色为审形材质。
+
+```powershell
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+# 仅首次执行
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_foundation.py -- create
+# 保存编辑后执行
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_foundation.py -- candidate
+if ($LASTEXITCODE) { throw '检查 V24 输入、骨盆接缝和顶点顺序' }
+$model = 'build/portraits/v24.1/whale-v24.1.glb'
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
+保留基础网格的局部坐标系和顶点顺序。候选从骨盆到 1.145 米导出 7 段腰部网格，使用深蓝内搭材质，上沿藏入衣服，底圈沿用 V24 骨盆的位置与权重。其余躯干只在母版中编辑。检查报告的 `waist` 应为 20。顶点重合检查不涵盖衣服与身体穿插、肩部拓扑或人体比例。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
@@ -89,6 +107,7 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 | V22 | 建立可编辑母版、三视图和比例初稿 | 比较肩、腰、上下身和裙幅，核对形态键可逆及骨架完整 |
 | V23 | 从腰口到下摆重建连续外裙 | 检查侧缝、边界环、法线、UV 和抓取后的开裂 |
 | V24 | 内衬、衬裙、蕾丝与包边 | 单独查看裙装内部，站立与跪坐时没有可见空洞和穿插 |
+| V24.1–V24.5 | 补齐躯干、校准比例、重建手脚、服装分离与碰撞适配 | 依次完成[身体重建任务](TASKS.md#大肥鱼--blender-制作)，记录未连接部位和运行时裁剪范围 |
 | V25 | 肩颈、肘腕与指骨绑定 | 抬手、翻掌和握拳时保留体积，检查袖口 |
 | V26 | 站姿与全身 IK | 复测重心、鞋底滑动、膝盖方向及手掌接触 |
 | V27 | 动作精修与授权动捕重定向 | 对比预备、发力、缓冲、循环和被打断时的姿态 |
