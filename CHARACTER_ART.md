@@ -21,6 +21,28 @@
 4. 服装从腰口到下摆保持连续。围裙、里布和衬裙可分层建模，共用腰口锚点和裙骨，允许下摆相对滑动。检查内外法线、翻边、花边与缝合处，保留腿部活动空间。禁止用封底圆片遮挡结构问题。
 5. 保存并重新打开工程，核对贴图打包、骨骼、表情、动作和相机。记录已知问题与未测项目，再交给下一位协作者。
 
+### V22 本地操作
+
+在仓库根目录使用 PowerShell。仅首次建档执行 `create`，它会在工程旁保留一份 `source-v19.glb`，遇到已有母版则停止。已有母版直接从第二个命令块开始。
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' -b --factory-startup --python-exit-code 1 -P tools/whale_blender.py -- create
+```
+
+在 Blender 的「物体数据属性 → 形态键」调整 `Body` 的 `V22 Bodice and sleeves` 和 `Spring_59_skirt` 的 `V22 Skirt silhouette`。0 为原版，1 为初稿。保存后重新读取磁盘工程，检查来源摘要和资源完整性，生成 `review.json` 与 `whale-v22.glb`。
+
+```powershell
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_blender.py -- review
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_blender.py -- candidate
+if ($LASTEXITCODE) { throw '候选生成失败，请勿使用目录里的旧文件' }
+$model = 'build/portraits/v22/whale-v22.glb'
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
+V22 的候选工具仅把这两个形态键的位移和对应法线变化写入原模型副本。逐个核对被三角形引用的基准顶点，容差 0.002 毫米。其余网格、权重、材质和动画沿用原文件。V23 改拓扑前必须建立支持新网格的导出和回读检查，避免遗漏编辑内容。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
