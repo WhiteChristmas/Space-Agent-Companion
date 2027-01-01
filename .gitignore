@@ -74,6 +74,9 @@ app/src/main/assets/nailong-laugh.mp3
 # <<< pico-cli managed <<<
 
 # Locally prepared noncommercial static portraits
+/art-local/
+*.blend
+*.blend[0-9]*
 /app/src/main/assets/*-portrait.glb
 .vibelab/
 /vibelab-assets/

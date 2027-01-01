@@ -2,6 +2,10 @@
 
 [开发任务书](TASKS.md) · [路线图](ROADMAP.md) · [协作方式](CONTRIBUTING.md) · [资源说明](ASSETS.md) · [安全边界](SECURITY.md)
 
+## 角色美术
+
+使用 Blender 编辑角色母版。首次迁移、分版建档、三视图和候选导出见[角色制作手册](CHARACTER_ART.md)。不要把唯一的手工修改保存在可清理的构建目录中。
+
 ## 版本同步与试用
 
 以 `app/build.gradle.kts` 的 `versionName` 为准，升级时递增 `versionCode`。同步桌面 package 与锁文件、服务端 pyproject 与 uv.lock、vibelab.yaml、AGENTS.md 和版本记录。运行 `node --test tools/project.test.mjs` 检查一致性。提交配置的版本与后台在审版本分别记录在[路线图](ROADMAP.md)。
