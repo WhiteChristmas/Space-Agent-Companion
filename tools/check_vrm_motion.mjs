@@ -131,6 +131,54 @@ for(const m of j.meshes)for(const p of m.primitives){
 }
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
+const seams=j.asset.extras.remaster==="Whale portrait study 23" ? prepareSeams() : null
+function prepareSeams(){
+  const node=j.nodes.find(n=>n.name==="Spring_59_skirt")
+  const [primitive]=j.meshes[node.mesh].primitives
+  const {pos,offset}=meshes.find(m=>m.primitive===primitive)
+  const index=arrays[primitive.indices]
+  const original=8541, cut=13388*3
+  assert.equal(index.length,cut+44*3)
+  assert.equal(pos.length,(original+48)*3)
+  const key=i=>pos.slice(3*i,3*i+3).join(",")
+  const byPos=new Map()
+  for(let i=0;i<original;i++){
+    const k=key(i)
+    byPos.set(k,byPos.has(k)?null:i)
+  }
+  const sources=new Map()
+  for(const i of index.subarray(cut)){
+    const source=byPos.get(key(i))
+    assert.ok(i>=original&&source!=null,`Ambiguous or missing skirt seam vertex ${i}`)
+    sources.set(i,source)
+  }
+  assert.equal(sources.size,48)
+  const edges=new Map()
+  for(let i=0;i<index.length;i+=3)for(let k=0;k<3;k++){
+    const a=index[i+k], b=index[i+(k+1)%3]
+    const u=sources.get(a)??a, v=sources.get(b)??b
+    const id=Math.min(u,v)*original+Math.max(u,v)
+    const edge=edges.get(id)??{old:0,added:0,winding:0}
+    edge[i<cut?"old":"added"]++
+    edge.winding+=u<v?1:-1
+    edges.set(id,edge)
+  }
+  const joins=[...edges.values()].filter(e=>e.old&&e.added)
+  assert.equal(joins.length,44)
+  assert.ok(joins.every(e=>e.old===1&&e.added===1&&!e.winding),"Broken skirt seam winding")
+  const pairs=[...sources].map(([a,b])=>[3*(a+offset),3*(b+offset)])
+  let maxGap=0
+  return {
+    sample(clip,frame){
+      for(const [a,b] of pairs){
+        const gap=Math.hypot(coords[a]-coords[b],coords[a+1]-coords[b+1],coords[a+2]-coords[b+2])
+        if(!(gap<=1e-6))assert.fail(`Skirt seam opened at ${clip} frame ${frame}, gap ${gap} m`)
+        maxGap=Math.max(maxGap,gap)
+      }
+    },
+    report(){console.log("Skirt seams",{edges:joins.length,pairs:pairs.length,maxGapMm:maxGap*1000})},
+  }
+}
 const trees={}
 function update(){
   roots.forEach(o=>o.updateMatrixWorld(true))
@@ -682,6 +730,7 @@ for(const clip of clips){
     if(emphasis&&speaking.includes(clip.name))
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
     update()
+    seams?.sample(clip.name,f)
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
       if(process.argv.includes("--lap")||process.argv.includes("--digits"))checkLap()
@@ -768,5 +817,6 @@ if(dynamics){
     assert.ok(contacts>0,"No contact response in sampled poses")
   }
 }
+seams?.report()
 console.log({total,bad,floor})
 if(bad||!Number.isFinite(floor)||floor < -.001)process.exitCode=1
