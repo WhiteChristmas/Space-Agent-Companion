@@ -154,7 +154,7 @@ function waistClearance(){
     }
   }
   const waist=surface("Body","Whale waist foundation")
-  const foot=["24.31","24.32","24.4","24.41","24.42","24.5","24.51"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v)
+  const foot=["24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v)
     ? surface("Body","WhaleStockingsBriefs",-.01,.16):null
   const shoe=foot&&surface("Body","Material_lower_body",-.01,.16)
   const garment=[
@@ -172,7 +172,7 @@ function waistClearance(){
     }
   }
 }
-const checkWaist=["24.2","24.21","24.3","24.31","24.32","24.4","24.41","24.42","24.5","24.51"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
+const checkWaist=["24.2","24.21","24.3","24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
 const foundation=Boolean(checkWaist)||j.asset.extras.remaster==="Whale portrait study 24.1"
 const seams=foundation||["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
   ? prepareSeams() : null

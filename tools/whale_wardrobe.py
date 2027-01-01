@@ -14,13 +14,13 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-CLEARANCE = "--v24.51" in sys.argv
-FIT = CLEARANCE or "--v24.5" in sys.argv
+VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52")
+VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
+DRESSED = VERSION == "v24.52"
+CLEARANCE = VERSION in ("v24.51", "v24.52")
+FIT = CLEARANCE or VERSION == "v24.5"
 SOURCE = "v24.42" if FIT else "v24.32"
-REFINE_FOLD = FIT or "--v24.41" in sys.argv
-VERSION = (
-    "v24.51" if CLEARANCE else "v24.5" if FIT else "v24.41" if REFINE_FOLD else "v24.4"
-)
+REFINE_FOLD = VERSION != "v24.4"
 GARMENTS = {
     0: "Bodice and sleeves",
     1: "Shoes",
@@ -355,17 +355,28 @@ def mapping(src, part, obj):
     return ids, indices
 
 
-def carrying_angle(o, side, angle):
-    from math import radians
-
-    rig = o.find_armature()
+def correction(rig, side, label, bone):
     # Local additive rotation leaves the original animation channels intact.
-    helper = bpy.data.objects.new("Elbow clearance." + side, None)
+    helper = bpy.data.objects.new(label + " clearance." + side, None)
     bpy.context.scene.collection.objects.link(helper)
     helper.empty_display_size = 0.01
     helper.hide_render = True
     helper.hide_select = True
     driver = helper.driver_add("rotation_euler", 0).driver
+    c = rig.pose.bones[bone + "." + side].constraints.new("COPY_ROTATION")
+    c.name = helper.name
+    c.target = helper
+    c.owner_space = "LOCAL"
+    c.target_space = "WORLD"
+    c.mix_mode = "BEFORE"
+    return driver
+
+
+def carrying_angle(o, side, angle):
+    from math import radians
+
+    rig = o.find_armature()
+    driver = correction(rig, side, "Elbow", "lower_arm")
     var = driver.variables.new()
     var.type = "TRANSFORMS"
     var.name = "swing"
@@ -376,12 +387,22 @@ def carrying_angle(o, side, angle):
     target.rotation_mode = "SWING_TWIST_Y"
     target.transform_space = "LOCAL_SPACE"
     driver.expression = f"{radians(angle)}*smoothstep(1.15,1.32,-swing)"
-    c = rig.pose.bones["lower_arm." + side].constraints.new("COPY_ROTATION")
-    c.name = helper.name
-    c.target = helper
-    c.owner_space = "LOCAL"
-    c.target_space = "WORLD"
-    c.mix_mode = "BEFORE"
+    if not DRESSED:
+        return
+    driver.expression = "0.20*smoothstep(0.96,1.215,-swing)"
+    # Read the raw quaternion, not the constrained matrix. The local arm
+    # direction is +Y, so -2*(wx+yz) is its downward component.
+    driver = correction(rig, side, "Shoulder", "upper_arm")
+    assert rig.pose.bones["upper_arm." + side].rotation_mode == "QUATERNION"
+    for idx, name in enumerate("wxyz"):
+        var = driver.variables.new()
+        var.name = name
+        var.type = "SINGLE_PROP"
+        var.targets[0].id = rig
+        var.targets[
+            0
+        ].data_path = f'pose.bones["upper_arm.{side}"].rotation_quaternion[{idx}]'
+    driver.expression = "0.16*smoothstep(0.99,1.38,asin(clamp(-2*(w*x+y*z),-1,1)))"
 
 
 def create():
@@ -479,8 +500,11 @@ def check_clips(o):
     slot = anim.action_slot.identifier
     anim.use_nla = False
     controls = [bpy.data.objects["Elbow clearance." + s] for s in "LR"]
+    if DRESSED:
+        controls.extend(bpy.data.objects["Shoulder clearance." + s] for s in "LR")
     samples = 0
     checked = set()
+    skirt_gaps = []
     for action in bpy.data.actions:
         if slot not in action.slots.keys():
             continue
@@ -489,6 +513,8 @@ def check_clips(o):
         start, end = action.frame_range
         for frame in [*range(int(start), int(end) + 1, 4), end]:
             bpy.context.scene.frame_set(int(frame), subframe=frame - int(frame))
+            if DRESSED and action.name in {"idle", "bow", "wave", "sitSeiza"}:
+                skirt_gaps.append(skirt_clearance())
             assert all(abs(c.rotation_euler.x) < 1e-6 for c in controls), (
                 action.name,
                 frame,
@@ -496,7 +522,46 @@ def check_clips(o):
             samples += 1
         checked.add(action.name)
     print("neutral correction", len(checked), "actions", samples, "samples")
-    assert {"idle", "bow", "sitSeiza"} <= checked
+    assert {"idle", "bow", "wave", "sitSeiza"} <= checked
+    if DRESSED:
+        print("skirt samples", len(skirt_gaps), "min vertex gap mm", min(skirt_gaps))
+
+
+def skirt_clearance():
+    from mathutils.bvhtree import BVHTree
+
+    graph = bpy.context.evaluated_depsgraph_get()
+
+    def surface(name, threshold=None):
+        obj = bpy.data.objects[name]
+        evaluated = obj.evaluated_get(graph)
+        mesh = evaluated.data
+        assert len(mesh.polygons) == len(obj.data.polygons)
+        # Select in the rest pose so bent arms never leave the sample.
+        faces = [
+            f.vertices[:]
+            for f in mesh.polygons
+            if threshold is None or abs(obj.data.polygons[f.index].center.x) > threshold
+        ]
+        assert faces, name
+        verts = [evaluated.matrix_world @ v.co for v in mesh.vertices]
+        return BVHTree.FromPolygons(verts, faces), verts, faces
+
+    skirt = surface("Outer skirt")[0]
+    hand_gap = None
+    for name, x in [
+        ("Visible skin", 0.55),
+        ("Bodice and sleeves", 0.34),
+        ("Cuff trim", 0.34),
+    ]:
+        tree, verts, faces = surface(name, x)
+        contacts = tree.overlap(skirt)
+        assert not contacts, (name, len(contacts))
+        if name == "Visible skin":
+            hand_gap = min(
+                skirt.find_nearest(verts[i])[3] for i in {i for f in faces for i in f}
+            )
+    return hand_gap * 1000
 
 
 def check_drop(o):
@@ -511,10 +576,12 @@ def check_drop(o):
         pb.matrix_basis = Matrix.Identity(4)
     o.hide_set(False)
     bpy.context.view_layer.update()
-    limit = 76 if CLEARANCE else 72 if REFINE_FOLD else 65
+    limit = 77 if DRESSED else 76 if CLEARANCE else 72 if REFINE_FOLD else 65
     poses = [(a, a) for a in [*range(0, 61, 5), *range(61, 78)]]
     if CLEARANCE:
         poses.extend([(75, 0), (0, 75), (75, 45), (45, 75), (0, 0)])
+    if DRESSED:
+        poses.extend([(77, 0), (0, 77), (77, 55), (55, 77), (0, 0)])
     for left, right in poses:
         deg = max(left, right)
         for side, sign in [("L", 1), ("R", -1)]:
@@ -539,7 +606,20 @@ def check_drop(o):
             and set(mm.polygons[i].vertices).isdisjoint(mm.polygons[j].vertices)
         ]
         print("drop", left, right, "intersections", len(hits))
-        if CLEARANCE:
+        if DRESSED:
+            gap = skirt_clearance()
+            print("hand vertex gap mm", round(gap, 2))
+            for side, a in zip("LR", (left, right)):
+                elbow = bpy.data.objects["Elbow clearance." + side].rotation_euler.x
+                shoulder = bpy.data.objects[
+                    "Shoulder clearance." + side
+                ].rotation_euler.x
+                assert 0 <= elbow <= 0.201 and 0 <= shoulder <= 0.161
+                if a <= 54:
+                    assert max(elbow, shoulder) < 1e-6
+                if a == 77:
+                    assert elbow > 0.18 and shoulder > 0.15
+        elif CLEARANCE:
             for side, a in zip("LR", (left, right)):
                 angle = bpy.data.objects["Elbow clearance." + side].rotation_euler.x
                 assert 0 <= angle <= radians(3.61)
