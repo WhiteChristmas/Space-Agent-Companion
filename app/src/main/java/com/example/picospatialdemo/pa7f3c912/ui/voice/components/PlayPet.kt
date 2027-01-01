@@ -76,6 +76,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                      gazeY: () -> Float = { 0f }, fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
     val currentFeeling = rememberUpdatedState(feeling)
+    val currentStyle = rememberUpdatedState(style)
+    val library = remember(modelKey, role) { WhaleMotionLibrary() }
     val report = rememberUpdatedState(onPlaying)
     var bodyClip by remember(modelKey) { mutableStateOf<String?>(null) }
     fun playing(name: String?) {
@@ -127,7 +129,11 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
             val started = System.nanoTime()
             while (true) {
                 val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-                val cycle = sequence ?: role.restRoutine(
+                // A speaking turn may carry an explicit one-shot greeting, already played above.
+                val selected = if (role == CompanionRole.WHALE && "tailGreeting" in clips &&
+                    (action == null || act == Act.TALK))
+                    library.next(act, currentFeeling.value, currentStyle.value, clips.keys) else null
+                val cycle = selected?.let { listOf(it) } ?: sequence ?: role.restRoutine(
                     style, currentFeeling.value, elapsedMs, rounds[0]++, clips.keys,
                     newReaction = lastIdleReaction[0] != reactionId,
                 ).also { lastIdleReaction[0] = reactionId }

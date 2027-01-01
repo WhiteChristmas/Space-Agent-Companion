@@ -1,4 +1,31 @@
 const habits=["tailGreeting","curiousLean","slowBlink","shiftWeight","peek","tiptoe","bashfulTurn","offerHands","sway","doubleWave","airHeart","yawn","stretch"]
+// The desktop gets state updates, not the headset's output clock or emotion.
+const routines=new Map([
+  ["talk",["talk","chat","explain","chat","talk","explain"]],
+  ["listen",["listen","nod","listen","curiousLean","listen","slowBlink"]],
+  ["think",["think","puzzle","think","shiftWeight","think","slowBlink"]],
+  ["work",["work","think","work","peek","report","work","shiftWeight"]]
+])
+export const speakingClip=name=>name==="talk"||name==="chat"||name==="explain"
+export class WhaleMotionLibrary {
+  constructor(clips){
+    this.pools=new Map()
+    for(const [name,list] of routines){
+      const available=list.filter(id=>clips.has(id))
+      if(available.length)this.pools.set(name,{available,index:0})
+    }
+  }
+  next(state){
+    const pool=this.pools.get(state)
+    if(!pool)return null
+    const {available}=pool
+    for(let i=0;i<available.length;i++){
+      const name=available[pool.index]
+      pool.index=(pool.index+1)%available.length
+      if(name!==this.last||i===available.length-1)return this.last=name
+    }
+  }
+}
 export function whaleRest(clips,round){
   if(clips.has("sitSeiza")&&round%4===0)return "sitSeiza"
   const available=habits.filter(name=>clips.has(name))

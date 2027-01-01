@@ -1,4 +1,4 @@
-import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels} from "./whaleBehavior.mjs"
+import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels,WhaleMotionLibrary,speakingClip} from "./whaleBehavior.mjs"
 import {GazeExpressionController} from "./gazeController.mjs"
 import {WhaleDynamics} from "./dynamics.mjs"
 import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
@@ -187,7 +187,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
       if(chest)chest.quaternion.copy(chestBase)
       const clipName=active?.getClip().name
       const focus=gaze.current
-      const gs=gazeCtl.step(dt,{x:focus.x||0,y:focus.y||0,pointing:Boolean(focus.pointing),clip:clipName||"idle",talking:clipName==="talk"})
+      const talking=clipName==="talk"||(isVrm&&speakingClip(clipName))
+      const gs=gazeCtl.step(dt,{x:focus.x||0,y:focus.y||0,pointing:Boolean(focus.pointing),clip:clipName||"idle",talking})
       const shift=isVrm&&clipName==="idle"&&!focus.pointing?glance(t/1000):0
       eyeX=Math.max(-1,Math.min(1,gs.eyeX+shift))
       eyeY=Math.max(-1,Math.min(1,gs.eyeY-Math.abs(shift)*.48))
@@ -205,7 +206,11 @@ export function Avatar({pet,modelFile,onPortrait}) {
       }
       for(const {bone,base} of hemJoints)bone.quaternion.copy(base)
       mixer.update(dt);last=t
-      const vowels=speech.step(dt,clipName==="talk")
+      if(advanceRoutine){
+        advanceRoutine=false
+        if(routine)act.current?.(routine)
+      }
+      const vowels=speech.step(dt,talking)
       for(const hm of headMeshes){
         const morph=hm.morphTargetDictionary,weights=hm.morphTargetInfluences
         if(blinkVal>0)overlayFace(hm,morph.EA_blink,Math.max(blinkVal,weights[morph.EA_blink]))
@@ -245,7 +250,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
       dynamics?.step(dt,active?.getClip().name)
       renderer.render(scene,camera)
     }
-    let seatTimer
+    let seatTimer,routine=null,advanceRoutine=false
     new GLTFLoader().load(modelFile,g=>{
       if(closed)return
       model=g.scene
@@ -352,8 +357,15 @@ export function Avatar({pet,modelFile,onPortrait}) {
       let restRound=0
       const clips=new Set(g.animations.map(a=>a.name))
       const hasHabits=isVrm&&clips.has("tailGreeting")
+      const library=hasHabits?new WhaleMotionLibrary(clips):null
+      // Follow playback rather than wall time, including hidden and low-FPS windows.
+      mixer.addEventListener("loop",({action})=>{
+        if(action===active&&routine)advanceRoutine=true
+      })
       act.current=(name,once=false)=>{
         clearTimeout(seatTimer)
+        routine=null
+        advanceRoutine=false
         // Keep the latest request while the legs follow the original arc to standing.
         if(active?.getClip().name==="sitSeiza"&&active.time>0&&active.time<10&&name!=="sitSeiza"){
           active.paused=true
@@ -361,9 +373,6 @@ export function Avatar({pet,modelFile,onPortrait}) {
           if(!reverse)active.time=Math.max(active.time,7.2)
           seatExit={name,once,reverse}
           return
-        }
-        if(hasHabits&&name==="work"&&!once&&clips.has("report")){
-          seatTimer=setTimeout(()=>act.current?.("report",true),6500)
         }
         if(canSit&&name==="idle"&&!once){
           const schedule=()=>{
@@ -374,8 +383,11 @@ export function Avatar({pet,modelFile,onPortrait}) {
           }
           seatTimer=setTimeout(schedule,restRound===0?2200:hasHabits?5500:35000)
         }
-        const clip=g.animations.find(a=>a.name===name)||g.animations[0]
+        const selected=once?null:library?.next(name)
+        const clip=g.animations.find(a=>a.name===(selected||name))||g.animations[0]
+        if(selected)routine=name
         const next=mixer.clipAction(clip)
+        if(selected&&active===next&&next.loop===THREE.LoopRepeat&&next.isRunning())return
         if(active && active!==next)active.fadeOut(0.18)
         next.reset().fadeIn(0.18).setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,once?1:Infinity).play()
         active=next

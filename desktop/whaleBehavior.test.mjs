@@ -1,6 +1,19 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { whaleRest, whaleTouch, glance, PreviewSpeech } from "./whaleBehavior.mjs"
+import { whaleRest, whaleTouch, glance, PreviewSpeech, WhaleMotionLibrary, speakingClip } from "./whaleBehavior.mjs"
+
+test("whale routines preserve speech, filter missing clips and never schedule control tracks",()=>{
+  const library=new WhaleMotionLibrary(new Set(["talk","chat","explain","idle","sitSeiza","jawLevel","work","report"]))
+  const spoken=Array.from({length:24},()=>library.next("talk"))
+  assert.ok(spoken.every(speakingClip))
+  assert.equal(new Set(spoken).size,3)
+  assert.deepEqual(Array.from({length:6},()=>library.next("work")),["work","report","work","report","work","report"])
+  assert.equal(library.next("listen"),null)
+  assert.equal(library.next("idle"),null)
+  const legacy=new WhaleMotionLibrary(new Set(["nod"]))
+  assert.equal(legacy.next("listen"),"nod")
+  assert.equal(legacy.next("listen"),"nod")
+})
 
 test("rest skips missing clips and preserves the sequence across sitting",()=>{
   const clips=new Set(["sitSeiza","yawn","doubleWave","slowBlink","airHeart"])

@@ -1,0 +1,47 @@
+package com.example.picospatialdemo.pa7f3c912.ui.voice.components
+
+import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
+import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
+import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
+
+/** One selector per model. Authored rest, touch and seated exit keep their own clocks. */
+internal class WhaleMotionLibrary {
+    private val durations = PetMove.entries.associate { it.name to it.ms } + mapOf(
+        "curiousLean" to 3200L, "slowBlink" to 2400L, "report" to 2400L,
+        "shiftWeight" to 4200L, "idle" to 3600L
+    )
+    private val rounds = mutableMapOf<Act, Int>()
+    private var previous: String? = null
+
+    fun next(act: Act, feeling: Feeling, style: IdleStyle, clips: Set<String>): Pair<String, Long>? {
+        val pool = when (act) {
+            Act.TALK -> when (feeling) {
+                Feeling.CARING, Feeling.BASHFUL -> listOf("chat","talk","chat","explain")
+                Feeling.PUZZLED, Feeling.RELIEVED -> listOf("explain","talk","chat","talk")
+                Feeling.DELIGHTED -> listOf("chat","explain","talk","explain")
+                Feeling.CALM -> listOf("talk","chat","explain","chat","talk","explain")
+            }
+            Act.LISTEN -> listOf("listen","nod","listen","curiousLean","listen","slowBlink")
+            Act.THINK -> listOf("think","puzzle","think","shiftWeight","think","slowBlink")
+            Act.WORK -> listOf("work","think","work","peek","report","work","shiftWeight")
+            else -> return null
+        }
+        val available = pool.filter { it in clips }
+        if (available.isEmpty()) return "idle" to durations.getValue("idle")
+        if (style == IdleStyle.QUIET) {
+            val base = act.name.lowercase().takeIf { it in available } ?: available.first()
+            previous = base
+            return base to durations.getValue(base)
+        }
+        var index = (rounds[act] ?: 0) % available.size
+        // The clip set can shrink with a legacy export, and feelings may change mid-sentence.
+        for (attempt in available.indices) {
+            if (available[index] != previous) break
+            index = (index + 1) % available.size
+        }
+        val name = available[index]
+        rounds[act] = (index + 1) % available.size
+        previous = name
+        return name to durations.getValue(name)
+    }
+}
