@@ -14,10 +14,13 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-FIT = "--v24.5" in sys.argv
+CLEARANCE = "--v24.51" in sys.argv
+FIT = CLEARANCE or "--v24.5" in sys.argv
 SOURCE = "v24.42" if FIT else "v24.32"
 REFINE_FOLD = FIT or "--v24.41" in sys.argv
-VERSION = "v24.5" if FIT else "v24.41" if REFINE_FOLD else "v24.4"
+VERSION = (
+    "v24.51" if CLEARANCE else "v24.5" if FIT else "v24.41" if REFINE_FOLD else "v24.4"
+)
 GARMENTS = {
     0: "Bodice and sleeves",
     1: "Shoes",
@@ -285,7 +288,11 @@ def mannequin(data, faces, rig, collection):
     # Keep the armpit fold close to the rib cage when the arm drops.
     # Spread the transition along the upper arm, keeping the elbow untouched.
     end, top, depth, strength = (
-        (0.240, 1.355, 0.068, 0.90) if REFINE_FOLD else (0.205, 1.34, 0.043, 0.85)
+        (0.245, 1.365, 0.080, 0.90)
+        if CLEARANCE
+        else (0.240, 1.355, 0.068, 0.90)
+        if REFINE_FOLD
+        else (0.205, 1.34, 0.043, 0.85)
     )
     for v in mesh.vertices:
         x, _, z = v.co
@@ -348,6 +355,35 @@ def mapping(src, part, obj):
     return ids, indices
 
 
+def carrying_angle(o, side, angle):
+    from math import radians
+
+    rig = o.find_armature()
+    # Local additive rotation leaves the original animation channels intact.
+    helper = bpy.data.objects.new("Elbow clearance." + side, None)
+    bpy.context.scene.collection.objects.link(helper)
+    helper.empty_display_size = 0.01
+    helper.hide_render = True
+    helper.hide_select = True
+    driver = helper.driver_add("rotation_euler", 0).driver
+    var = driver.variables.new()
+    var.type = "TRANSFORMS"
+    var.name = "swing"
+    target = var.targets[0]
+    target.id = rig
+    target.bone_target = "upper_arm." + side
+    target.transform_type = "ROT_X"
+    target.rotation_mode = "SWING_TWIST_Y"
+    target.transform_space = "LOCAL_SPACE"
+    driver.expression = f"{radians(angle)}*smoothstep(1.15,1.32,-swing)"
+    c = rig.pose.bones["lower_arm." + side].constraints.new("COPY_ROTATION")
+    c.name = helper.name
+    c.target = helper
+    c.owner_space = "LOCAL"
+    c.target_space = "WORLD"
+    c.mix_mode = "BEFORE"
+
+
 def create():
     path = master(VERSION)
     if path.exists():
@@ -370,6 +406,9 @@ def create():
     rig = bpy.data.objects["Body"].find_armature()
     base = mannequin(data, faces, rig, group("01 Fitting body"))
     print(inspect(base))
+    if CLEARANCE:
+        for side in "LR":
+            carrying_angle(base, side, 3.6)
     base.hide_render = True
     base.hide_set(True)
     wardrobe = group("02 Wardrobe")
@@ -433,6 +472,33 @@ def transfer(src):
     return edits
 
 
+def check_clips(o):
+    # Detect accidental activation on the authored actions before clearing animation.
+    rig = o.find_armature()
+    anim = rig.animation_data
+    slot = anim.action_slot.identifier
+    anim.use_nla = False
+    controls = [bpy.data.objects["Elbow clearance." + s] for s in "LR"]
+    samples = 0
+    checked = set()
+    for action in bpy.data.actions:
+        if slot not in action.slots.keys():
+            continue
+        anim.action = action
+        anim.action_slot = action.slots[slot]
+        start, end = action.frame_range
+        for frame in [*range(int(start), int(end) + 1, 4), end]:
+            bpy.context.scene.frame_set(int(frame), subframe=frame - int(frame))
+            assert all(abs(c.rotation_euler.x) < 1e-6 for c in controls), (
+                action.name,
+                frame,
+            )
+            samples += 1
+        checked.add(action.name)
+    print("neutral correction", len(checked), "actions", samples, "samples")
+    assert {"idle", "bow", "sitSeiza"} <= checked
+
+
 def check_drop(o):
     # Isolated stress poses on the in-memory probe only, never saved.
     from mathutils import Matrix
@@ -444,14 +510,19 @@ def check_drop(o):
     for pb in rig.pose.bones:
         pb.matrix_basis = Matrix.Identity(4)
     o.hide_set(False)
-    limit = 72 if REFINE_FOLD else 65
-    for deg in [*range(0, 61, 5), *range(61, 76)]:
+    bpy.context.view_layer.update()
+    limit = 76 if CLEARANCE else 72 if REFINE_FOLD else 65
+    poses = [(a, a) for a in [*range(0, 61, 5), *range(61, 78)]]
+    if CLEARANCE:
+        poses.extend([(75, 0), (0, 75), (75, 45), (45, 75), (0, 0)])
+    for left, right in poses:
+        deg = max(left, right)
         for side, sign in [("L", 1), ("R", -1)]:
             pb = rig.pose.bones["upper_arm." + side]
             h = pb.bone.head_local
             pb.matrix = (
                 Matrix.Translation(h)
-                @ Matrix.Rotation(radians(deg * sign), 4, "Y")
+                @ Matrix.Rotation(radians(left if sign == 1 else -right), 4, "Y")
                 @ Matrix.Translation(-h)
                 @ pb.bone.matrix_local
             )
@@ -467,7 +538,15 @@ def check_drop(o):
             if i < j
             and set(mm.polygons[i].vertices).isdisjoint(mm.polygons[j].vertices)
         ]
-        print("drop", deg, "intersections", len(hits))
+        print("drop", left, right, "intersections", len(hits))
+        if CLEARANCE:
+            for side, a in zip("LR", (left, right)):
+                angle = bpy.data.objects["Elbow clearance." + side].rotation_euler.x
+                assert 0 <= angle <= radians(3.61)
+                if a <= 65:
+                    assert angle < 1e-6
+                if a == 75:
+                    assert angle > radians(3.4)
         if deg <= limit:
             assert not hits, (deg, hits[:3])
 
@@ -481,6 +560,8 @@ def candidate(probe=False):
         bpy.data.objects["Outer skirt"].data.vertices[0].co.x += 0.001
         assert transfer(src) == {"Outer skirt": 1}
         print("isolated edit passed")
+        if CLEARANCE:
+            check_clips(bpy.data.objects[BASE])
         check_drop(bpy.data.objects[BASE])
         return
     edits = transfer(src)
