@@ -43,6 +43,23 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 
 V22 的候选工具仅把这两个形态键的位移和对应法线变化写入原模型副本。逐个核对被三角形引用的基准顶点，容差 0.002 毫米。其余网格、权重、材质和动画沿用原文件。V23 改拓扑前必须建立支持新网格的导出和回读检查，避免遗漏编辑内容。
 
+### V23 外裙侧缝
+
+先保留配套的 V22 母版与候选。首次运行 `create` 会从母版另存 `art-local/whale/v23/whale-v23.blend`，不会覆盖已有 V23。打开这个文件，在裙装上调整 `V23 Front drape` 控制前摆向前展开和上提的幅度。权重归零仍保留缝合面。需要对比旧拓扑时直接打开 V22。
+
+```powershell
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_tailor.py -- create
+# 后续保存母版后只重复以下步骤
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_tailor.py -- candidate
+if ($LASTEXITCODE) { throw '请检查 V22 来源及 V23 拓扑，暂停评审' }
+$model = 'build/portraits/v23/whale-v23.glb'
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
+本次只支持在指定两条侧缝补三角面并编辑前摆形态键。两侧各用 9 条外裙边与 13 条正面裙片边配对。检查原边的相邻面绕序，再从保存的母版读取新增面和 UV，沿用来源的骨骼、动作和顶点色。回读 GLB 后检查接缝拆点位置与权重并记录到同目录的 `review.json`。改变基础顶点顺序、另加里布或修改绑定时须扩展导出器。换版前对照正侧背、跪坐、起身和局部抓取，检查膝前堆褶、接缝拉伸和下摆穿插。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
