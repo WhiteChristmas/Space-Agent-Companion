@@ -100,6 +100,9 @@ VRM 脚本检查过膝袜贴图、跪坐最低点以及前臂和手与对侧、�
 node tools/prepare_whale_study.mjs
 node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
 node tools/check_vrm_motion.mjs build/portraits/whale-study.glb --dynamics --overlays
+# V20 额外检查。让三个说话片段的四个关节同时达到重音最大偏转，检查碰撞。
+node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb --dynamics --emphasis
+node tools/check_vrm_motion.mjs build/portraits/whale-desktop.glb --dynamics --overlays --emphasis
 & 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe' -b --factory-startup --python-exit-code 1 -P tools/whale_study.py
 ```
 

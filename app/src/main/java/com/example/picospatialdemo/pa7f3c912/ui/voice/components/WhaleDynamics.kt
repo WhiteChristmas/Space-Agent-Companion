@@ -4,6 +4,7 @@ import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.SkeletonPoseComponent
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
 
 /** One layered physics simulation for the entire VRM: 16 hair + 7 coupled cloth springs, 12 capsules. */
 internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) {
@@ -112,14 +113,16 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
             b.output = null
         }
     }
-    fun step(dt: Float, clip: String?) {
+    private val emphasis = WhaleSpeechMotion()
+    fun step(dt: Float, clip: String?, level: Float, feeling: Feeling) {
+        emphasis.step(dt, clip, level, feeling)
         val changed = clip != lastClip && lastClip != null
         lastClip = clip
         for (b in bones.values) {
             val local = source.getJointTransform(b.name) ?: return
             val q = local.quaternion
             val raw = MotionRotation(MotionVec(q.x,q.y,q.z),q.w)
-            val rotation = b.inertia?.step(raw,dt,changed) ?: raw
+            val rotation = emphasis.apply(b.name, b.inertia?.step(raw,dt,changed) ?: raw)
             if (rotation !== raw) {
                 val out = Quat(rotation.v.x,rotation.v.y,rotation.v.z,rotation.w)
                 b.input = q

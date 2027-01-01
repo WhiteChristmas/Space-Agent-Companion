@@ -621,6 +621,17 @@ function checkTurns(){
   assert.equal(hits,0,"Hair obscures the iris during a turn")
 }
 
+// Conservative envelope: apply all WhaleSpeechMotion peaks simultaneously,
+// even though the headset staggers them. Sample only the three speaking clips.
+const emphasis=process.argv.includes("--emphasis")
+const speaking=["talk","chat","explain"]
+const accents=emphasis?[["spine",.45],["chest",.7],["neck",1.3],["hand.L",3.2]].map(([name,deg])=>{
+  const bone=nodes[j.nodes.findIndex(n=>n.name===name)]
+  assert.ok(bone,"Missing voice joint "+name)
+  const axis=name==="hand.L"?new T.Vector3(0,0,1):new T.Vector3(1,0,0)
+  return [bone,new T.Quaternion().setFromAxisAngle(axis,deg*rad)]
+}):[]
+if(emphasis)assert.ok(speaking.every(name=>clips.some(c=>c.name===name)),"Missing speaking clip")
 for(const clip of clips){
   const count=arrays[clip.samplers[0].input].length
   const issues={}
@@ -668,6 +679,8 @@ for(const clip of clips){
     }
     if(test)overlay(test)
     dynamics?.step(1/60,clip.name)
+    if(emphasis&&speaking.includes(clip.name))
+      for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
     update()
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){

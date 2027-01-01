@@ -550,6 +550,7 @@ private fun MascotModelViewport(
     val currentPlayingClip = rememberUpdatedState(playingClip)
     val currentVowel = rememberUpdatedState(vowel)
     val currentSpeechLevel = rememberUpdatedState(speechLevel)
+    val currentFeeling = rememberUpdatedState(state.feeling)
 
     MotionEffect(display, avatar) {
         val motion = EyeGazeMotion()
@@ -749,11 +750,12 @@ private fun MascotModelViewport(
                         }
                     }
                 }
-                dynamics?.step(event.deltaTime, currentPlayingClip.value)
+                val voiceVal = currentSpeechLevel.value().coerceIn(0f, 1f)
+                dynamics?.step(event.deltaTime, currentPlayingClip.value,
+                    if (currentAct.value == Act.TALK) voiceVal else 0f, currentFeeling.value)
                 if (activeRig.blendShapes.isNotEmpty()) {
                     val clipName = currentPlayingClip.value
                     val blinkVal = currentEyeGaze.value.blink.coerceIn(0f, 1f)
-                    val voiceVal = currentSpeechLevel.value().coerceIn(0f, 1f)
                     val updateMouth = mouth.step(
                         event.deltaTime, voiceVal, currentVowel.value(), currentAct.value == Act.LISTEN
                     )
