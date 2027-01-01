@@ -131,7 +131,44 @@ for(const m of j.meshes)for(const p of m.primitives){
 }
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
-const foundation=j.asset.extras.remaster==="Whale portrait study 24.1"
+// Use the node as well as the material: the tail root shares skirt fabric.
+function waistClearance(){
+  const surface=(nodeName,material)=>{
+    const node=j.nodes.find(n=>n.name===nodeName)
+    const p=j.meshes[node.mesh].primitives.find(p=>j.materials[p.material].name===material)
+    const {offset,pos}=meshes.find(m=>m.primitive===p)
+    const indices=arrays[p.indices], subset=[]
+    // Broad rest-space band around the 1.00–1.145 m waist insert.
+    for(let i=0;i<indices.length;i+=3){
+      const tri=[indices[i],indices[i+1],indices[i+2]]
+      if(tri.every(v=>pos[v*3+1]<.90)||tri.every(v=>pos[v*3+1]>1.25))continue
+      for(const v of tri)subset.push(v+offset)
+    }
+    assert.ok(subset.length,`No waist triangles for ${material}`)
+    const geometry=new T.BufferGeometry().setAttribute("position",attr).setIndex(subset)
+    let tree
+    return ()=>{
+      if(tree)tree.refit()
+      else tree=new MeshBVH(geometry)
+      return tree
+    }
+  }
+  const waist=surface("Body","Whale waist foundation")
+  const garment=[
+    ["bodice",surface("Body","Material_upper_body")],
+    ["skirt",surface("Spring_59_skirt","Material_lower_body")],
+    ["lining",surface("Spring_59_skirt","Whale satin lining")],
+  ]
+  return (clip,frame)=>{
+    const torso=waist()
+    for(const [name,layer] of garment){
+      const hit=torso.bvhcast(layer(),identity,{intersectsTriangles:(a,b)=>a.intersectsTriangle(b)})
+      if(hit)assert.fail(`Waist intersects ${name} at ${clip} frame ${frame}`)
+    }
+  }
+}
+const checkWaist=j.asset.extras.remaster==="Whale portrait study 24.2" ? waistClearance() : null
+const foundation=["Whale portrait study 24.1","Whale portrait study 24.2"].includes(j.asset.extras.remaster)
 const seams=foundation||["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
   ? prepareSeams() : null
 function prepareSeams(){
@@ -770,6 +807,7 @@ for(const clip of clips){
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
     update()
     seams?.sample(clip.name,f)
+    checkWaist?.(clip.name,f)
     total++
     if(!overlays && clip.name==="sitSeiza" && f===Math.floor(count/2)){
       if(process.argv.includes("--lap")||process.argv.includes("--digits"))checkLap()

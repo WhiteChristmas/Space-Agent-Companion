@@ -100,6 +100,24 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 
 保留基础网格的局部坐标系和顶点顺序。候选从骨盆到 1.145 米导出 7 段腰部网格，使用深蓝内搭材质，上沿藏入衣服，底圈沿用 V24 骨盆的位置与权重。其余躯干只在母版中编辑。检查报告的 `waist` 应为 20。顶点重合检查不涵盖衣服与身体穿插、肩部拓扑或人体比例。
 
+### V24.2 腰背和肩线
+
+首次运行 `fit` 从 V24.1 母版另存 `art-local/whale/v24.2/whale-v24.2.blend`。按上一节方法单独显示基础网格。在形态键中分别调整 `V24.2 Spine alignment` 和 `V24.2 Shoulder slope`。权重 0 可查看旧轮廓，1 为本轮初稿。保持骨盆、腿和颈端原位。
+
+```powershell
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+# 首次建档
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_foundation.py -- fit
+# 保存后只重复以下步骤
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_foundation.py -- candidate-fit
+if ($LASTEXITCODE) { throw 'V24.2 导出或回读失败' }
+$model = 'build/portraits/v24.2/whale-v24.2.glb'
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
+`review.json` 记录母版第 6 圈的前后中心和第 16 圈的横向宽度。导出时只在内存中收窄腰部连接网格上方五圈，给既有裙腰及里布留空间。肩部仍只在母版中可见。V24.2 的回归检查在蒙皮后逐帧比较连接网格与上衣、外裙、内衬的三角面，取静止高度 0.90 至 1.25 米范围内及跨越该范围的衣料面片。鲸尾根部属于连接处，不参与衣料检查。此检查不覆盖所有布料层之间的自相交。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |

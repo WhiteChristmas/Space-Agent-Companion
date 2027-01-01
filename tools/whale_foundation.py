@@ -1,4 +1,4 @@
-"""V24.1 editable lower-body and torso study, with a limited runtime waist export."""
+"""V24.1–24.2 editable torso studies with a limited runtime waist export."""
 from collections import defaultdict
 from hashlib import sha256
 import json
@@ -15,7 +15,7 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "art-local/whale"
 MASTER = ART / "v24.1/whale-v24.1.blend"
-OUT = ROOT / "build/portraits/v24.1"
+FITTED = ART / "v24.2/whale-v24.2.blend"
 SOURCE = ROOT / "build/portraits/v24/whale-v24.glb"
 NAME = "V24.1 Body foundation"
 COUNT = 20
@@ -171,12 +171,83 @@ def verify(mesh, rows):
     bm.free()
 
 
-def export():
+def fit():
+    """Adjust the study around the original spine without changing leg or neck anchors."""
+    if FITTED.exists():
+        raise FileExistsError(FITTED)
     bpy.ops.wm.open_mainfile(filepath=str(MASTER), load_ui=False)
+    obj = bpy.data.objects[NAME]
+    rows = json.loads(obj["rows"])
+    verify(obj.data, rows)
+    assert len(rows) == len(SECTIONS)+1 and not obj.data.shape_keys
+    obj.shape_key_add(name="Basis")
+    waist = obj.shape_key_add(name="V24.2 Spine alignment", from_mix=False)
+    shoulders = obj.shape_key_add(name="V24.2 Shoulder slope", from_mix=False)
+    # Offsets in mm taper to zero at the pelvis and neck. Keep the back
+    # inside the fitted bodice by reducing depth while moving the centre.
+    for r, (dy, depth) in enumerate([
+            (2,0), (5,-1), (8,-2), (10,-3), (11,-4), (11,-4),
+            (10,-3), (8,-2), (6,-1), (4,0), (2,0)], 1):
+        cy = SECTIONS[r-1][3]/1000
+        radius = SECTIONS[r-1][2]
+        for i in rows[r]:
+            p = waist.data[i].co
+            p.y += dy*.001 + (p.y-cy)*depth/radius
+    for r, (width, slope) in enumerate([(107,0),(116,2),(122,6),(106,5),(71,2)], 14):
+        for i in rows[r]:
+            p = shoulders.data[i].co
+            p.x *= width/SECTIONS[r-1][1]
+            p.z -= slope*.001*(1000*p.x/width)**2
+    waist.value = shoulders.value = 1
+    bpy.context.scene["authoring_version"] = "24.2"
+    FITTED.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(FITTED))
+
+
+def bake_fit(obj, rows):
+    # Only the in-memory export copy is baked. Keep both sliders in the master.
+    basis, waist, shoulders = obj.data.shape_keys.key_blocks
+    assert all(key.relative_key == basis for key in (waist, shoulders))
+    points = [v.co.copy() for v in basis.data]
+    for key in (waist, shoulders):
+        if not key.mute:
+            for i, v in enumerate(key.data):
+                points[i] += (v.co-basis.data[i].co)*key.value
+    editable = {i for row in rows[1:-1] for i in row}
+    assert all(p == basis.data[i].co for i,p in enumerate(points) if i not in editable)
+    for lo, hi in zip(rows, rows[1:]):
+        assert all(points[b].z > points[a].z for a,b in zip(lo,hi))
+    def bounds(row, axis):
+        values = [points[i][axis]*1000 for i in rows[row]]
+        return min(values), max(values)
+    left, right = bounds(16, 0)
+    measurements = dict(waistCenterYmm=round(sum(bounds(6, 1))/2, 2),
+                        shoulderWidthMm=round(right-left, 2))
+    # Only the hidden runtime patch must clear the existing narrow lining.
+    # Keep the pelvis weld and the editable body's cross sections unchanged.
+    for r, scale in enumerate((.97, .86, .70, .67, .80), 3):
+        center = sum(bounds(r, 1))/2000
+        for i in rows[r]:
+            p = points[i]
+            p.x *= scale
+            p.y = center + (p.y-center)*scale
+    obj.shape_key_clear()
+    for v,p in zip(obj.data.vertices, points):
+        v.co = p
+    obj.data.update()
+    return measurements
+
+
+def export(version="24.1"):
+    fitted = version == "24.2"
+    out = ROOT / "build/portraits" / f"v{version}"
+    bpy.ops.wm.open_mainfile(filepath=str(FITTED if fitted else MASTER), load_ui=False)
+    assert bpy.context.scene["authoring_version"] == version
     doc, binary, digest, prims, names, (xyz, joints, weights) = source()
     assert bpy.context.scene["v24_digest"] == digest
     obj = bpy.data.objects[NAME]
     rows = json.loads(obj["rows"])
+    measurements = bake_fit(obj, rows) if fitted else {}
     verify(obj.data, rows)
     anchors = list(obj["anchors"])
     coords, normals, ids, blends, indices = [], [], [], [], []
@@ -221,16 +292,16 @@ def export():
                       material=len(doc["materials"])))
     doc["materials"].append(dict(name="Whale waist foundation", doubleSided=True,
         pbrMetallicRoughness=dict(baseColorFactor=[.055,.061,.14,1],metallicFactor=0,roughnessFactor=.85)))
-    doc["asset"]["extras"].update(remaster="Whale portrait study 24.1", waistAnchors=anchors)
+    doc["asset"]["extras"].update(remaster=f"Whale portrait study {version}", waistAnchors=anchors)
     binary.extend(bytes(-len(binary)%4))
     doc["buffers"][0]["byteLength"] = len(binary)
     header = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
     header += b" " * (-len(header)%4)
     result = struct.pack("<4sIII4s",b"glTF",2,28+len(header)+len(binary),len(header),b"JSON")
     result += header + struct.pack("<I4s",len(binary),b"BIN\0") + binary
-    OUT.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=OUT) as tmp:
-        path = Path(tmp)/"whale-v24.1.glb"
+    out.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out) as tmp:
+        path = Path(tmp)/f"whale-v{version}.glb"
         path.write_bytes(result)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=str(path))
@@ -243,13 +314,14 @@ def export():
         for i,p in zip(points, coords):
             x,y,z = p
             assert (check.vertices[i].co-Vector((x,-z,y))).length < .000003
-        path.replace(OUT/path.name)
+        path.replace(out/path.name)
     report = dict(rings=len(rows),anchors=len(anchors),triangles=len(indices)//3,
                   digest=sha256(result).hexdigest())
-    (OUT/"review.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+    report.update(measurements)
+    (out/"review.json").write_text(json.dumps(report,indent=2),encoding="utf8")
     print("Waist readback",report)
 
 
 if __name__ == "__main__":
     mode, = sys.argv[sys.argv.index("--")+1:]
-    {"create":create, "candidate":export}[mode]()
+    {"create":create, "candidate":export, "fit":fit, "candidate-fit":lambda: export("24.2")}[mode]()
