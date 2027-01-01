@@ -131,7 +131,8 @@ for(const m of j.meshes)for(const p of m.primitives){
 }
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
-const seams=j.asset.extras.remaster==="Whale portrait study 23" ? prepareSeams() : null
+const seams=["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
+  ? prepareSeams() : null
 function prepareSeams(){
   const node=j.nodes.find(n=>n.name==="Spring_59_skirt")
   const [primitive]=j.meshes[node.mesh].primitives
@@ -167,16 +168,39 @@ function prepareSeams(){
   assert.equal(joins.length,44)
   assert.ok(joins.every(e=>e.old===1&&e.added===1&&!e.winding),"Broken skirt seam winding")
   const pairs=[...sources].map(([a,b])=>[3*(a+offset),3*(b+offset)])
+  const liningPairs=[]
+  if(j.asset.extras.remaster==="Whale portrait study 24"){
+    const lining=j.meshes[node.mesh].primitives[1]
+    const layer=meshes.find(m=>m.primitive===lining)
+    const anchors=j.asset.extras.liningAnchors
+    assert.equal(anchors.length,2357)
+    assert.equal(layer.pos.length,anchors.length*3)
+    assert.equal(arrays[lining.indices].length,4283*3)
+    const inside=new Map()
+    for(const [i,a] of anchors.entries()){
+      assert.ok(Number.isInteger(a)&&a>=0&&a<original)
+      for(const name of ["JOINTS_0","WEIGHTS_0"]){
+        const out=arrays[primitive.attributes[name]], inner=arrays[lining.attributes[name]]
+        for(let k=0;k<4;k++)assert.equal(inner[4*i+k],out[4*a+k])
+      }
+      if(i<1442)inside.set(a,i)
+      else if(i<1631)liningPairs.push([3*(layer.offset+i),3*(offset+a)])
+      else if(i<1873&&(i-1631)%2===0)liningPairs.push([3*(layer.offset+i),3*(layer.offset+inside.get(a))])
+    }
+    assert.equal(inside.size,1442)
+    assert.equal(liningPairs.length,310)
+  }
+  const allPairs=pairs.concat(liningPairs)
   let maxGap=0
   return {
     sample(clip,frame){
-      for(const [a,b] of pairs){
+      for(const [a,b] of allPairs){
         const gap=Math.hypot(coords[a]-coords[b],coords[a+1]-coords[b+1],coords[a+2]-coords[b+2])
         if(!(gap<=1e-6))assert.fail(`Skirt seam opened at ${clip} frame ${frame}, gap ${gap} m`)
         maxGap=Math.max(maxGap,gap)
       }
     },
-    report(){console.log("Skirt seams",{edges:joins.length,pairs:pairs.length,maxGapMm:maxGap*1000})},
+    report(){console.log("Skirt seams",{edges:joins.length,pairs:pairs.length,lining:liningPairs.length,maxGapMm:maxGap*1000})},
   }
 }
 const trees={}

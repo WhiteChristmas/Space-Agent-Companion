@@ -62,6 +62,26 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 
 上述两条动作检查会自动识别 V23 候选。查看输出中的 `Skirt seams`，确认 44 条接缝边各有方向相反的两个相邻面，48 对拆点在每次蒙皮后距离不超过 0.001 毫米。超限时按动作名与帧号定位。该检查只跟踪接缝开裂，不能替代褶皱、拉伸和布料自碰撞的评审。
 
+### V24 内衬与衬裙
+
+以 V23 母版和对应候选为一组输入。建档后打开 `art-local/whale/v24/whale-v24.blend`，单独显示 `V24 Lining` 观察腰口、翻边和衬裙。深色内层取自外裙主体的 2,695 个三角面，向内收约 3.5 毫米，腰口 68 点和下摆 121 点折回外层。浅色褶边从下摆向内回卷，与原白色花边叠穿，腿部开口保持畅通。
+
+```powershell
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+# 仅首次建档
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_lining.py -- create
+# 保存后重复执行下列步骤
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_lining.py -- candidate
+if ($LASTEXITCODE) { throw 'V24 回读失败，请勿将旧候选作为本次结果' }
+$model = 'build/portraits/v24/whale-v24.glb'
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
+导出仅采纳内衬局部坐标、三角面、法线和 `Cloth` 顶点色。保持顶点顺序与 `outer_vertex` 对应关系。骨骼权重取自 V23 外裙，新增布料作为同一裙装节点的第二组面导出。外裙、绑定和动作沿用 V23。修改这些内容需另行扩展导出器。回读通过后才替换本地候选。
+
+动作报告应包含 48 对原有接缝点和 310 对新连接点。低机位先单看里布，再看完整裙装，最后观察站立、起身、跪坐及抓取时褶边与腿、地面和腰口的关系。接缝不分离不代表各层无穿插。头显需核对两个材质是否都随骨骼变形，并实测帧时。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
