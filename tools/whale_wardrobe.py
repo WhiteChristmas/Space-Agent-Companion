@@ -14,10 +14,11 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52")
+VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53")
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-DRESSED = VERSION == "v24.52"
-CLEARANCE = VERSION in ("v24.51", "v24.52")
+RESHAPE = VERSION == "v24.53"
+DRESSED = RESHAPE or VERSION == "v24.52"
+CLEARANCE = VERSION in ("v24.51", "v24.52", "v24.53")
 FIT = CLEARANCE or VERSION == "v24.5"
 SOURCE = "v24.42" if FIT else "v24.32"
 REFINE_FOLD = VERSION != "v24.4"
@@ -355,6 +356,124 @@ def mapping(src, part, obj):
     return ids, indices
 
 
+def reshape(o):
+    """Refine only the fitting mesh. Keep the shipped armature and garment indices."""
+    from math import exp
+
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+
+    # Preserve fingers, toe patches and the open neck seam.
+    def selected(v):
+        x, y, z = v.co
+        return 0.173 < z < 1.411 and abs(x) < 0.539
+
+    tris = [
+        f for f in bm.faces if len(f.verts) == 3 and all(selected(v) for v in f.verts)
+    ]
+    bmesh.ops.join_triangles(
+        bm, faces=tris, angle_face_threshold=0.48, angle_shape_threshold=0.85
+    )
+    edges = [e for e in bm.edges if all(selected(v) for v in e.verts)]
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True)
+    region = [v for v in bm.verts if selected(v)]
+    for _ in range(5):
+        bm.normal_update()
+        edits = {}
+        for v in region:
+            neighbors = [e.other_vert(v) for e in v.link_edges]
+            mean = sum((u.co for u in neighbors), Vector()) / len(neighbors)
+            shift = mean - v.co
+            edits[v] = v.co + 0.43 * shift - 0.22 * shift.dot(v.normal) * v.normal
+        for v, p in edits.items():
+            v.co = p
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.update()
+    o.modifiers[0].use_deform_preserve_volume = True
+    # Redistribute the old chest/arm share across the shoulder, then restore
+    # the missing deltoid volume with a separate pose-driven key per side.
+    deltas = {"L": {}, "R": {}}
+    for v in o.data.vertices:
+        x, y, z = v.co
+        a = abs(x)
+        side = "L" if x > 0 else "R"
+        if 0.065 < a < 0.27 and z > 1.23:
+            upper = o.vertex_groups["upper_arm." + side]
+            chest = o.vertex_groups["chest"]
+            w = {g.group: g.weight for g in v.groups}
+            t = w.get(chest.index, 0) + w.get(upper.index, 0)
+            if t:
+                u = min(1, max(0, (a - 0.063) / 0.110))
+                k = u * u * (3 - 2 * u)
+                upper.add([v.index], t * k, "REPLACE")
+                deltas[side][v.index] = (
+                    0.036
+                    * exp(-(((a - 0.158) / 0.080) ** 2))
+                    * min(1, max(0, (a - 0.084) / 0.057))
+                    * (0.5 + 0.5 * min(1, max(0, (1.37 - z) / 0.055)))
+                )
+                chest.add([v.index], t * (1 - k), "REPLACE")
+        # Ease knee, ankle and wrist transitions without touching palms or shoes.
+        if 0.154 < z < 0.74:
+            boost = 0.071 * exp(-(((z - 0.554) / 0.052) ** 2)) + 0.10 * exp(
+                -(((z - 0.238) / 0.073) ** 2)
+            ) * min(1, (z - 0.154) / 0.045)
+            v.co.x += (
+                x
+                - (
+                    0.003
+                    + (1 if x > 0 else -1)
+                    * (0.08 + 0.014 * min(1, max(0, (0.565 - z) / 0.38)))
+                )
+            ) * boost
+        if 0.418 < a < 0.558 and z > 1.20:
+            boost = (
+                0.08 * exp(-(((a - 0.505) / 0.045) ** 2)) * min(1, (0.558 - a) / 0.023)
+            )
+            v.co.y += (y + 0.235) * boost
+            v.co.z += (z - 1.291) * boost
+        if 0.75 < z < 1.15 and a < 0.16:
+            v.co.y += (
+                0.011
+                * exp(-(((z - 0.905) / 0.068) ** 2))
+                * min(1, max(0, (y + 0.262) / 0.061))
+            )
+    for f in o.data.polygons:
+        f.use_smooth = True
+    o.shape_key_add(name="Basis")
+    for side, rows in deltas.items():
+        key = o.shape_key_add(name="Deltoid." + side, from_mix=False)
+        for i, dz in rows.items():
+            key.data[i].co.z += dz
+        driver = key.driver_add("value").driver
+        var = driver.variables.new()
+        var.type = "TRANSFORMS"
+        var.name = "swing"
+        target = var.targets[0]
+        target.id = o.find_armature()
+        target.bone_target = "upper_arm." + side
+        target.transform_type = "ROT_X"
+        target.rotation_mode = "SWING_TWIST_Y"
+        target.transform_space = "LOCAL_SPACE"
+        driver.expression = "smoothstep(0,1,-swing)"
+
+
+def arm_width(mesh):
+    # Intersect the posed outer arm silhouette with a horizontal plane.
+    for sign in (1, -1):
+        points = []
+        for e in mesh.edges:
+            a, b = [mesh.vertices[i].co for i in e.vertices]
+            if (a.z < 1.26) == (b.z < 1.26):
+                continue
+            x = sign * (a.x + (b.x - a.x) * (1.26 - a.z) / (b.z - a.z))
+            if x > 0.098:
+                points.append(x)
+        print("width", sign, (max(points) - min(points)) * 1000)
+        assert 0.055 < max(points) - min(points) < 0.079
+
+
 def correction(rig, side, label, bone):
     # Local additive rotation leaves the original animation channels intact.
     helper = bpy.data.objects.new(label + " clearance." + side, None)
@@ -426,6 +545,8 @@ def create():
 
     rig = bpy.data.objects["Body"].find_armature()
     base = mannequin(data, faces, rig, group("01 Fitting body"))
+    if RESHAPE:
+        reshape(base)
     print(inspect(base))
     if CLEARANCE:
         for side in "LR":
@@ -493,12 +614,25 @@ def transfer(src):
     return edits
 
 
+def body_intersections(mesh):
+    from mathutils.bvhtree import BVHTree
+
+    faces = [p.vertices[:] for p in mesh.polygons]
+    tree = BVHTree.FromPolygons([v.co for v in mesh.vertices], faces)
+    return [
+        (i, j)
+        for i, j in tree.overlap(tree)
+        if i < j and set(faces[i]).isdisjoint(faces[j])
+    ]
+
+
 def check_clips(o):
     # Detect accidental activation on the authored actions before clearing animation.
     rig = o.find_armature()
     anim = rig.animation_data
     slot = anim.action_slot.identifier
     anim.use_nla = False
+    o.hide_set(False)
     controls = [bpy.data.objects["Elbow clearance." + s] for s in "LR"]
     if DRESSED:
         controls.extend(bpy.data.objects["Shoulder clearance." + s] for s in "LR")
@@ -520,6 +654,22 @@ def check_clips(o):
                 frame,
             )
             samples += 1
+        if RESHAPE and action.name in {"idle", "bow", "wave", "sitSeiza"}:
+            # Keep existing finger and kneeling contacts visible separately
+            # from the controlled arm sweep and garment intersection checks.
+            middle = (start + end) / 2
+            bpy.context.scene.frame_set(int(middle), subframe=middle - int(middle))
+            mesh = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+            hits = body_intersections(mesh)
+            print("midpoint body contacts", action.name, len(hits))
+            for i, j in hits:
+                for index in (i, j):
+                    p = o.data.polygons[index].center
+                    assert not (p.z > 1.22 and 0.065 < abs(p.x) < 0.31), (
+                        action.name,
+                        i,
+                        j,
+                    )
         checked.add(action.name)
     print("neutral correction", len(checked), "actions", samples, "samples")
     assert {"idle", "bow", "wave", "sitSeiza"} <= checked
@@ -567,7 +717,6 @@ def skirt_clearance():
 def check_drop(o):
     # Isolated stress poses on the in-memory probe only, never saved.
     from mathutils import Matrix
-    from mathutils.bvhtree import BVHTree
     from math import radians
 
     rig = o.find_armature()
@@ -578,6 +727,8 @@ def check_drop(o):
     bpy.context.view_layer.update()
     limit = 77 if DRESSED else 76 if CLEARANCE else 72 if REFINE_FOLD else 65
     poses = [(a, a) for a in [*range(0, 61, 5), *range(61, 78)]]
+    if RESHAPE:
+        poses.append((54, 54))
     if CLEARANCE:
         poses.extend([(75, 0), (0, 75), (75, 45), (45, 75), (0, 0)])
     if DRESSED:
@@ -596,15 +747,16 @@ def check_drop(o):
         bpy.context.view_layer.update()
         ob = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mm = ob.data
-        t = BVHTree.FromPolygons(
-            [v.co for v in mm.vertices], [p.vertices[:] for p in mm.polygons]
-        )
-        hits = [
-            (i, j)
-            for i, j in t.overlap(t)
-            if i < j
-            and set(mm.polygons[i].vertices).isdisjoint(mm.polygons[j].vertices)
-        ]
+        if RESHAPE and left == right == 54:
+            arm_width(mm)
+        if RESHAPE:
+            for side, a in zip("LR", (left, right)):
+                key = o.data.shape_keys.key_blocks["Deltoid." + side]
+                if a == 0:
+                    assert key.value < 1e-5
+                if a >= 54:
+                    assert key.value > 0.95
+        hits = body_intersections(mm)
         print("drop", left, right, "intersections", len(hits))
         if DRESSED:
             gap = skirt_clearance()
