@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Check metadata and tracked files
-        run: node --test tools/project.test.mjs tools/portrait_shading.test.mjs tools/vrm_hair.test.mjs tools/whale_sculpt.test.mjs tools/vrm_surface.test.mjs tools/whale_arms.test.mjs tools/leg_atlas.test.mjs
+        run: node --test (git ls-files 'tools/*.test.mjs')
       - name: Test voice bridge
         working-directory: bridge
         run: uv run --frozen python -m unittest -v
@@ -36,7 +36,7 @@ jobs:
         working-directory: desktop
         run: npm ci --no-audit --no-fund
       - name: Test desktop
-        run: node --test desktop/cli.test.mjs desktop/hem.test.mjs desktop/dynamics.test.mjs desktop/whaleBehavior.test.mjs
+        run: node --test (git ls-files 'desktop/*.test.mjs')
       - name: Build desktop
         shell: powershell
         run: .\desktop\build.ps1

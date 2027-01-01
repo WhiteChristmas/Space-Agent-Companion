@@ -2,6 +2,11 @@
 
 这里记录用户可见变化及验证范围。未来计划见 [ROADMAP.md](ROADMAP.md)。
 
+## 未发布 · 大肥鱼 V19 验收
+
+- 桌面物理测试改用锁文件安装的 Three.js，移除对本地模型检查目录的依赖。Windows CI 根据 Git 跟踪的测试文件运行工具和桌面套件。无本地模型的干净克隆通过工具 69 项、桌面 29 项。
+- 本地桌面模型通过 3704 个基础和 4670 个叠加采样，跪坐过程最低点约为 −0.80 mm，仍在 1 mm 容差内。桥接 235 项、桌面构建、Android 单测和构建通过。未在头显复测 Assimp 加载。
+
 ## 未发布 · 大肥鱼立绘重制研究版 19
 
 - 升级桌面端 [dynamics.mjs](desktop/dynamics.mjs) 与头显端 [SecondaryMotion.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/SecondaryMotion.kt) / [WhaleDynamics.kt](app/src/main/java/com/example/picospatialdemo/pa7f3c912/ui/voice/components/WhaleDynamics.kt)：新增 8 束中段头发弹簧（`k=340, d=25, cap=13 mm`）配 8 束发梢弹簧（`k=205, d=17, cap=25 mm`）形成双层惯性级联；新增 2 个躯干/胸口胶囊（仅引导发丝避让，不影响跪坐裙褶），共 **23 弹簧点 / 12 胶囊**；为 7 处裙褶加入不可伸长摆弧约束、轻微重力垂坠及相邻裙褶环向力耦合（`kNeighbor=48`）。

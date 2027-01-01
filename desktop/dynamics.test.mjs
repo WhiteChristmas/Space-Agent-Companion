@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { Vector3 } from "../build/seatqa/node_modules/three/build/three.module.js"
+import { Vector3 } from "three"
 import { SecondaryPoint } from "./dynamics.mjs"
 
 function makeBone(name, pos = [0, 1, 0]) {
