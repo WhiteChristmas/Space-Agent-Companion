@@ -1,0 +1,489 @@
+"""Build an editable V24.4 fitting body and independent, skinned garment pieces."""
+
+import json
+from math import atan2, cos, sin, tau
+from pathlib import Path
+import sys
+
+import bpy
+import bmesh
+from mathutils import Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from whale_limbs import master, Portrait, OUT
+from whale_joints import FEET, HANDS, weight_map
+
+BASE = "V24.4 Fitting body"
+SOURCE = "v24.32"
+VERSION = "v24.4"
+GARMENTS = {
+    0: "Bodice and sleeves",
+    1: "Shoes",
+    2: "Fasteners",
+    5: "Cuff trim",
+    6: "Waist insert",
+}
+SKIRT = "Spring_59_skirt"
+
+
+def positions(obj):
+    mesh = obj.data
+    points = [v.co.copy() for v in mesh.vertices]
+    if mesh.shape_keys:
+        for key in list(mesh.shape_keys.key_blocks)[1:]:
+            if not key.mute:
+                for i, v in enumerate(key.data):
+                    points[i] += (v.co - key.relative_key.data[i].co) * key.value
+    return points
+
+
+def source_piece(obj, hands=False):
+    # Merge only UV splits before tracing the wrist and hip boundaries.
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    ids = bm.verts.layers.int.new("original")
+    pts = positions(obj)
+    for v in bm.verts:
+        v[ids] = v.index
+        v.co = pts[v.index]
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=0.00001)
+    unseen = set(bm.verts)
+    kept = set()
+    while unseen:
+        island = [unseen.pop()]
+        for v in island:
+            for e in v.link_edges:
+                u = e.other_vert(v)
+                if u in unseen:
+                    unseen.remove(u)
+                    island.append(u)
+        if len(island) > 500 and (not hands or abs(island[0].co.x) > 0.50):
+            kept.update(island)
+    vs = sorted(kept, key=lambda v: v[ids])
+    local = {v: i for i, v in enumerate(vs)}
+    data = [(v.co.copy(), weight_map(obj, mesh.vertices[v[ids]])) for v in vs]
+    faces = [tuple(local[v] for v in f.verts) for f in bm.faces if f.verts[0] in kept]
+    edge = [local[v] for v in vs if v.is_boundary]
+    bm.free()
+    return data, faces, edge
+
+
+def connect(faces, a, b):
+    assert len(a) == len(b)
+    faces.extend((a[i - 1], a[i], b[i], b[i - 1]) for i in range(len(a)))
+
+
+def assemble():
+    core = bpy.data.objects["V24.1 Body foundation"]
+    rows = json.loads(core["rows"])
+    pts = positions(core)
+    data, faces, hem = source_piece(bpy.data.objects[FEET])
+    assert len(hem) == 20
+    rings = [[min(hem, key=lambda v: (data[v][0] - pts[i]).length) for i in rows[0]]]
+    assert len(set(rings[0])) == 20
+    assert all(
+        (data[v][0] - pts[i]).length < 0.00001 for v, i in zip(rings[0], rows[0])
+    )
+    for r, row in enumerate(rows[1:], 1):
+        current = []
+        for k, i in enumerate(row):
+            current.append(len(data))
+            weights = weight_map(core, core.data.vertices[i])
+            if r >= 18:
+                neck = (0.10, 0.27, 0.46)[r - 18]
+                weights = {"chest": 1 - neck, "neck": neck}
+            data.append((pts[i], weights))
+        prev = rings[-1]
+        for k in range(20):
+            # Two 4 x 4 patches become matching 16-edge arm openings.
+            if 14 <= r <= 17 and (3 <= k < 7 or 13 <= k < 17):
+                continue
+            j = (k + 1) % 20
+            faces.append((prev[k], prev[j], current[j], current[k]))
+        rings.append(current)
+    # Extend into the head. The facial mesh stays separate for its morph targets.
+    collar = rings[-1]
+    for height, rx, ry, cy, head in [
+        (1424, 27, 31, -233, 0),
+        (1440, 28, 32, -234, 0.15),
+        (1456, 29, 32, -235, 0.38),
+        (1470, 30, 33, -235, 0.67),
+    ]:
+        ring = []
+        for k in range(20):
+            a = tau * k / 20
+            ring.append(len(data))
+            data.append(
+                (
+                    Vector((rx * sin(a), cy - ry * cos(a), height)) * 0.001,
+                    {"neck": 1 - head, "head": head},
+                )
+            )
+        connect(faces, collar, ring)
+        collar = ring
+    hands, tris, boundary = source_piece(bpy.data.objects[HANDS], True)
+    offset = len(data)
+    data.extend(hands)
+    faces.extend(tuple(offset + i for i in f) for f in tris)
+    for side, sign, k in [("L", 1, 3), ("R", -1, 13)]:
+        wrist = [offset + i for i in boundary if hands[i][0].x * sign > 0.5]
+        assert len(wrist) == 16
+        shoulder = (
+            [rings[13][k + i] for i in range(4)]
+            + [rings[13 + i][k + 4] for i in range(4)]
+            + [rings[17][k + 4 - i] for i in range(4)]
+            + [rings[17 - i][k] for i in range(4)]
+        )
+
+        def around(ids):
+            centre = sum((data[i][0] for i in ids), Vector()) / 16
+            return sorted(
+                ids,
+                key=lambda i: atan2(data[i][0].z - centre.z, data[i][0].y - centre.y),
+            )
+
+        # Preserve topological ordering even where the shoulder folds back.
+        wrist = around(wrist)
+        origin = min(range(16), key=lambda i: data[shoulder[i]][0].y)
+        if (
+            data[shoulder[(origin + 1) % 16]][0].z
+            > data[shoulder[(origin - 1) % 16]][0].z
+        ):
+            shoulder.reverse()
+
+        def match(ids):
+            centre = sum((data[i][0] for i in ids), Vector()) / 16
+
+            def cost(start):
+                return sum(
+                    (
+                        data[ids[(start + j) % 16]][0].y
+                        - centre.y
+                        - 0.04 * cos(tau * j / 16 - tau / 2)
+                    )
+                    ** 2
+                    + (
+                        data[ids[(start + j) % 16]][0].z
+                        - centre.z
+                        - 0.04 * sin(tau * j / 16 - tau / 2)
+                    )
+                    ** 2
+                    for j in range(16)
+                )
+
+            start = min(range(16), key=cost)
+            return ids[start:] + ids[:start]
+
+        prev = match(shoulder)
+        for i in prev:
+            data[i] = (
+                data[i][0],
+                {"chest": 0.62, "shoulder." + side: 0.23, "upper_arm." + side: 0.15},
+            )
+        for x, z, ry, rz, upper, twist in [
+            (128, 1336, 39, 42, 0.75, 0),
+            (145, 1330, 40, 42, 0.95, 0),
+            (173, 1320, 39, 40, 1, 0),
+            (219, 1311, 36, 36, 1, 0),
+            (270, 1305, 33, 34, 0.98, 0),
+            (304, 1301, 31, 31, 0.86, 0),
+            (322, 1299, 30, 29, 0.67, 0),
+            (338, 1298, 29, 28, 0.48, 0),
+            (352, 1297, 30, 29, 0.29, 0),
+            (368, 1296, 31, 31, 0.12, 0),
+            (395, 1295, 33, 32, 0, 0.05),
+            (425, 1294, 31, 29, 0, 0.21),
+            (463, 1293, 27, 25, 0, 0.5),
+            (497, 1291, 24, 21, 0, 0.77),
+            (525, 1289, 22, 18, 0, 0.92),
+            (540, 1289, 21, 17, 0, 0.97),
+            (549, 1289, 21, 16, 0, 1),
+        ]:
+            ring = []
+            for j in range(16):
+                angle = tau * j / 16 - tau / 2
+                p = (
+                    Vector((sign * x, -235 + ry * cos(angle), z + rz * sin(angle)))
+                    * 0.001
+                )
+                w = {
+                    "upper_arm." + side: upper,
+                    "lower_arm." + side: 1 - upper - twist,
+                    "lower_arm_twist." + side: twist,
+                }
+                if x <= 145:
+                    w = {"upper_arm." + side: upper, "shoulder." + side: 1 - upper}
+                ring.append(len(data))
+                data.append((p, w))
+            connect(faces, prev, ring)
+            prev = ring
+        connect(faces, prev, match(wrist))
+    # Omit unused shoulder-patch interiors.
+    used = sorted({i for f in faces for i in f})
+    mapping = {v: i for i, v in enumerate(used)}
+    return [data[i] for i in used], [tuple(mapping[i] for i in f) for f in faces]
+
+
+def inspect(obj):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    rim = [e for e in bm.edges if e.is_boundary]
+    bad = [e for e in bm.edges if not e.is_boundary and not e.is_contiguous]
+    from mathutils.bvhtree import BVHTree
+
+    tree = BVHTree.FromBMesh(bm)
+    bm.faces.ensure_lookup_table()
+    hits = [
+        (i, j)
+        for i, j in tree.overlap(tree)
+        if i < j and set(bm.faces[i].verts).isdisjoint(bm.faces[j].verts)
+    ]
+    assert not hits, hits[:3]
+    assert len(rim) == 20 and all(v.co.z > 1.46 for e in rim for v in e.verts)
+    assert not bad
+    seen = {bm.verts[:][0]}
+    stack = list(seen)
+    for v in stack:
+        for e in v.link_edges:
+            u = e.other_vert(v)
+            if u not in seen:
+                seen.add(u)
+                stack.append(u)
+    assert len(seen) == len(bm.verts)
+    bm.free()
+    assert all(
+        abs(sum(g.weight for g in v.groups) - 1) < 1e-4 for v in obj.data.vertices
+    )
+    return dict(
+        vertices=len(obj.data.vertices),
+        faces=len(obj.data.polygons),
+        neckEdges=len(rim),
+    )
+
+
+def mannequin(data, faces, rig, collection):
+    mesh = bpy.data.meshes.new(BASE)
+    mesh.from_pydata([p for p, w in data], [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+    obj = bpy.data.objects.new(BASE, mesh)
+    collection.objects.link(obj)
+    obj.modifiers.new("Body rig", "ARMATURE").object = rig
+    for i, (_, weights) in enumerate(data):
+        for name, w in weights.items():
+            if w > 0:
+                assert name in rig.data.bones, name
+                g = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
+                g.add([i], w, "REPLACE")
+    # Keep the armpit fold close to the rib cage when the arm drops.
+    for v in mesh.vertices:
+        x, _, z = v.co
+        if 0.065 < abs(x) < 0.205 and 1.24 < z < 1.34:
+            upper = obj.vertex_groups["upper_arm." + ("L" if x > 0 else "R")]
+            w = next((g.weight for g in v.groups if g.group == upper.index), 0)
+            if w:
+                d = (
+                    w
+                    * min(1, (0.205 - abs(x)) / 0.081)
+                    * min(1, (1.34 - z) / 0.043)
+                    * 0.85
+                )
+                upper.add([v.index], w - d, "REPLACE")
+                obj.vertex_groups["chest"].add([v.index], d, "ADD")
+    clay = bpy.data.materials.new("Fitting clay")
+    clay.diffuse_color = (0.17, 0.46, 0.63, 1)
+    mesh.materials.append(clay)
+    for p in mesh.polygons:
+        p.use_smooth = True
+    return obj
+
+
+PIECES = {
+    "Body": {**GARMENTS, 3: "Visible skin", 4: "Legs and stockings"},
+    SKIRT: {0: "Outer skirt", 1: "Lining"},
+}
+
+
+def primitive(src, node, slot):
+    mesh = next(n["mesh"] for n in src.doc["nodes"] if n["name"] == node)
+    return src.doc["meshes"][mesh]["primitives"][slot]
+
+
+def split(original, slot, label, collection):
+    obj = original.copy()
+    obj.data = original.data.copy()
+    obj.name = label
+    collection.objects.link(obj)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.delete(
+        bm, geom=[f for f in bm.faces if f.material_index != slot], context="FACES"
+    )
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    return obj
+
+
+def mapping(src, part, obj):
+    mesh = obj.data
+    indices = src.read(part["indices"], "H")
+    assert len(mesh.polygons) * 3 == len(indices)
+    ids = sorted({i for (i,) in indices})
+    assert len(ids) == len(mesh.vertices)
+    assert all(
+        ids[v] == i[0] for v, i in zip((l.vertex_index for l in mesh.loops), indices)
+    )
+    return ids, indices
+
+
+def create():
+    path = master(VERSION)
+    if path.exists():
+        raise FileExistsError(path)
+    bpy.ops.wm.open_mainfile(filepath=str(master(SOURCE)), load_ui=False)
+    data, faces = assemble()
+    src = Portrait(SOURCE)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(
+        filepath=str(OUT / SOURCE / f"whale-{SOURCE}.glb"), import_pack_images=True
+    )
+    scene = bpy.context.scene
+    scene["parent_digest"] = src.digest
+
+    def group(name):
+        col = bpy.data.collections.new(name)
+        scene.collection.children.link(col)
+        return col
+
+    rig = bpy.data.objects["Body"].find_armature()
+    base = mannequin(data, faces, rig, group("01 Fitting body"))
+    print(inspect(base))
+    base.hide_render = True
+    base.hide_set(True)
+    wardrobe = group("02 Wardrobe")
+    skin = group("03 Visible skin")
+    for node, labels in PIECES.items():
+        original = bpy.data.objects[node]
+        for slot, label in labels.items():
+            obj = split(
+                original,
+                slot,
+                label,
+                skin if node == "Body" and slot in (3, 4) else wardrobe,
+            )
+            part = primitive(src, node, slot)
+            ids, _ = mapping(src, part, obj)
+            points = src.read(part["attributes"]["POSITION"], "3f")
+            rest = obj.data.attributes.new("source_rest", "FLOAT_VECTOR", "POINT")
+            for v, i in zip(obj.data.vertices, ids):
+                rest.data[v.index].vector = v.co
+                x, y, z = points[i]
+                assert (v.co - Vector((x, -z, y))).length < 1e-4, (
+                    label,
+                    v.index,
+                    v.co,
+                    points[i],
+                )
+        bpy.data.objects.remove(original, do_unlink=True)
+    bpy.ops.object.select_all(action="DESELECT")
+    path.parent.mkdir(exist_ok=True, parents=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(path))
+
+
+def transfer(src):
+    from whale_tailor import rotate_normals
+
+    edits = {}
+    for node, labels in PIECES.items():
+        for slot, label in labels.items():
+            obj = bpy.data.objects[label]
+            assert obj.find_armature() == bpy.data.objects[BASE].find_armature()
+            assert obj.matrix_basis.is_identity and not obj.data.shape_keys, label
+            part = primitive(src, node, slot)
+            ids, indices = mapping(src, part, obj)
+            attr = part["attributes"]
+            points = src.read(attr["POSITION"], "3f")
+            updated = points.copy()
+            count = 0
+            for v, i in zip(obj.data.vertices, ids):
+                delta = v.co - obj.data.attributes["source_rest"].data[v.index].vector
+                if delta.length > 1e-7:
+                    updated[i] = tuple(
+                        Vector(points[i]) + Vector((delta.x, delta.z, -delta.y))
+                    )
+                    count += 1
+            if count:
+                normals = src.read(attr["NORMAL"], "3f")
+                rotate_normals(points, updated, indices, normals)
+                src.replace(attr["POSITION"], "3f", updated)
+                src.replace(attr["NORMAL"], "3f", normals)
+                edits[label] = count
+    return edits
+
+
+def check_drop(o):
+    # Isolated stress poses on the in-memory probe only, never saved.
+    from mathutils import Matrix
+    from mathutils.bvhtree import BVHTree
+    from math import radians
+
+    rig = o.find_armature()
+    rig.animation_data_clear()
+    for pb in rig.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+    o.hide_set(False)
+    for deg in [0, 30, 45, 50, 55, 60, 65, 67, 75]:
+        for side, sign in [("L", 1), ("R", -1)]:
+            pb = rig.pose.bones["upper_arm." + side]
+            h = pb.bone.head_local
+            pb.matrix = (
+                Matrix.Translation(h)
+                @ Matrix.Rotation(radians(deg * sign), 4, "Y")
+                @ Matrix.Translation(-h)
+                @ pb.bone.matrix_local
+            )
+        bpy.context.view_layer.update()
+        ob = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mm = ob.data
+        t = BVHTree.FromPolygons(
+            [v.co for v in mm.vertices], [p.vertices[:] for p in mm.polygons]
+        )
+        hits = [
+            (i, j)
+            for i, j in t.overlap(t)
+            if i < j
+            and set(mm.polygons[i].vertices).isdisjoint(mm.polygons[j].vertices)
+        ]
+        print("drop", deg, "intersections", len(hits))
+        if deg <= 65:
+            assert not hits, (deg, hits[:3])
+
+
+def candidate(probe=False):
+    bpy.ops.wm.open_mainfile(filepath=str(master(VERSION)), load_ui=False)
+    src = Portrait(SOURCE)
+    assert bpy.context.scene["parent_digest"] == src.digest
+    body = inspect(bpy.data.objects[BASE])
+    if probe:
+        bpy.data.objects["Outer skirt"].data.vertices[0].co.x += 0.001
+        assert transfer(src) == {"Outer skirt": 1}
+        print("isolated edit passed")
+        check_drop(bpy.data.objects[BASE])
+        return
+    edits = transfer(src)
+    src.extras["wardrobe"] = {
+        name: list(parts.values()) for name, parts in PIECES.items()
+    }
+    src.save(VERSION, dict(fittingBody=body, source=src.digest, edits=edits))
+
+
+if __name__ == "__main__":
+    {"create": create, "candidate": candidate, "probe": lambda: candidate(True)}[
+        sys.argv[-1]
+    ]()

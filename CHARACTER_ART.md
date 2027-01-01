@@ -182,6 +182,22 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 $model = 'build/portraits/v24.32/whale-v24.32.glb'
 ```
 
+### V24.4 试衣体与服装分件
+
+从 V24.32 母版和同版候选建立 `art-local/whale/v24.4/whale-v24.4.blend`。已有工程时跳过 create。
+
+```powershell
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- create
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- probe
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- candidate
+$model = 'build/portraits/v24.4/whale-v24.4.glb'
+```
+
+- 在大纲视图显示 `01 Fitting body` 下的隐藏对象，单独查看 8,164 点、14,842 面的试衣体。静止时只有颈口 20 条开放边。头部保留独立表情网格。试衣体不导出。
+- `02 Wardrobe` 包括上衣与袖子、鞋、扣件、袖饰、腰片、外裙和内衬。`03 Visible skin` 保留可见皮肤与腿袜。候选按原有材质分组导出，保留 231 根骨与 48 个动作。
+- 只在编辑模式移动顶点，保留拓扑和 `source_rest` 属性。导出器以导入时的位置为基准写回位移并旋转法线。权重、材质和骨架沿用原候选。不要直接用 Blender 通用导出覆盖候选。
+- probe 用未改动的母版，在内存中移动外裙一个点并复测双臂从平举向下转动。0°、30°、45°、50°、55°、60°、65° 未检出试衣体自相交。67° 有 11 对，75° 有 284 对，包含手与髋部接触。此项独立于穿衣候选的动作回归。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
