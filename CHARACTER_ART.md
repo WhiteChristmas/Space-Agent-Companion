@@ -118,6 +118,18 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 
 `review.json` 记录母版第 6 圈的前后中心和第 16 圈的横向宽度。导出时只在内存中收窄腰部连接网格上方五圈，给既有裙腰及里布留空间。肩部仍只在母版中可见。V24.2 的回归检查在蒙皮后逐帧比较连接网格与上衣、外裙、内衬的三角面，取静止高度 0.90 至 1.25 米范围内及跨越该范围的衣料面片。鲸尾根部属于连接处，不参与衣料检查。此检查不覆盖所有布料层之间的自相交。
 
+### V24.2b 骨盆与腿部轮廓
+
+在上节的 PowerShell 环境执行以下命令。仅首次执行 `legs`。母版在 `art-local/whale/v24.2b/`，可分别查看着装模型和基础网格的 `V24.2b Pelvis and leg contour` 形态键。导出以 Body 的形态键为准。GLB 内部研究编号使用数值 24.21，兼容现有脸型检查。
+
+```powershell
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_limbs.py -- legs
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_limbs.py -- export-legs
+$model = 'build/portraits/v24.2b/whale-v24.2b.glb'
+```
+
+对该候选重复上节两条动作检查。`review.json` 的 hip 取骨盆高度 901 ± 28 毫米带内的横向跨度，calf 取正 X 侧小腿高度 404 ± 28 毫米带内的跨度。骨架、腿长与鞋口固定。没有从侧身原画推断精确腿长。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |

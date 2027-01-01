@@ -167,8 +167,8 @@ function waistClearance(){
     }
   }
 }
-const checkWaist=j.asset.extras.remaster==="Whale portrait study 24.2" ? waistClearance() : null
-const foundation=["Whale portrait study 24.1","Whale portrait study 24.2"].includes(j.asset.extras.remaster)
+const checkWaist=["24.2","24.21"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
+const foundation=Boolean(checkWaist)||j.asset.extras.remaster==="Whale portrait study 24.1"
 const seams=foundation||["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
   ? prepareSeams() : null
 function prepareSeams(){
