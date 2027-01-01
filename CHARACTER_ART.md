@@ -130,6 +130,30 @@ $model = 'build/portraits/v24.2b/whale-v24.2b.glb'
 
 对该候选重复上节两条动作检查。`review.json` 的 hip 取骨盆高度 901 ± 28 毫米带内的横向跨度，calf 取正 X 侧小腿高度 404 ± 28 毫米带内的跨度。骨架、腿长与鞋口固定。没有从侧身原画推断精确腿长。
 
+### V24.3 手、脚踝和鞋内足部
+
+使用配套的 V24.2b 母版和 GLB。首次建档后打开 `art-local/whale/v24.3/whale-v24.3.blend`。为避免和现有模型重叠，以下研究对象默认隐藏，在大纲视图中逐个显示并隔离查看。
+
+| 对象 | 可编辑内容 | 导出范围 |
+|---|---|---|
+| V24.3 Hands | 手指、手腕细分点和 Thumb pads 形态键 | 细分点位置和拇指形态键 |
+| V24.3 Ankles | 踝部细分点 | 细分点位置，保留鞋口边界 |
+| V24.3 Foot.L、Foot.R | 鞋内脚跟、足弓、前掌草模 | 仅母版，未接合到腿部或单独制作脚趾 |
+
+保持原顶点和面顺序。新增点的纹理坐标、法线和最多四个骨骼权重从源边恢复。脚部草模的足弓和鞋内空间仍需单独核对。导出不采纳手工重刷的权重或新拓扑。
+
+```powershell
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+# 仅首次建档
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_extremities.py -- create
+# 保存后复测
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_extremities.py -- candidate
+if ($LASTEXITCODE) { throw '请核对 V24.2b 来源和细分点顺序' }
+$model = 'build/portraits/v24.3/whale-v24.3.glb'
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
