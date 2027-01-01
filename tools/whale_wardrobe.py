@@ -15,7 +15,8 @@ from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
 SOURCE = "v24.32"
-VERSION = "v24.4"
+REFINE_FOLD = "--v24.41" in sys.argv
+VERSION = "v24.41" if REFINE_FOLD else "v24.4"
 GARMENTS = {
     0: "Bodice and sleeves",
     1: "Shoes",
@@ -281,17 +282,21 @@ def mannequin(data, faces, rig, collection):
                 g = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
                 g.add([i], w, "REPLACE")
     # Keep the armpit fold close to the rib cage when the arm drops.
+    # Spread the transition along the upper arm, keeping the elbow untouched.
+    end, top, depth, strength = (
+        (0.240, 1.355, 0.068, 0.90) if REFINE_FOLD else (0.205, 1.34, 0.043, 0.85)
+    )
     for v in mesh.vertices:
         x, _, z = v.co
-        if 0.065 < abs(x) < 0.205 and 1.24 < z < 1.34:
+        if 0.065 < abs(x) < end and 1.24 < z < top:
             upper = obj.vertex_groups["upper_arm." + ("L" if x > 0 else "R")]
             w = next((g.weight for g in v.groups if g.group == upper.index), 0)
             if w:
                 d = (
                     w
-                    * min(1, (0.205 - abs(x)) / 0.081)
-                    * min(1, (1.34 - z) / 0.043)
-                    * 0.85
+                    * min(1, (end - abs(x)) / (end - 0.124))
+                    * min(1, (top - z) / depth)
+                    * strength
                 )
                 upper.add([v.index], w - d, "REPLACE")
                 obj.vertex_groups["chest"].add([v.index], d, "ADD")
@@ -438,7 +443,8 @@ def check_drop(o):
     for pb in rig.pose.bones:
         pb.matrix_basis = Matrix.Identity(4)
     o.hide_set(False)
-    for deg in [0, 30, 45, 50, 55, 60, 65, 67, 75]:
+    limit = 72 if REFINE_FOLD else 65
+    for deg in [*range(0, 61, 5), *range(61, 76)]:
         for side, sign in [("L", 1), ("R", -1)]:
             pb = rig.pose.bones["upper_arm." + side]
             h = pb.bone.head_local
@@ -461,7 +467,7 @@ def check_drop(o):
             and set(mm.polygons[i].vertices).isdisjoint(mm.polygons[j].vertices)
         ]
         print("drop", deg, "intersections", len(hits))
-        if deg <= 65:
+        if deg <= limit:
             assert not hits, (deg, hits[:3])
 
 
