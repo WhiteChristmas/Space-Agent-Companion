@@ -53,7 +53,7 @@ class Portrait:
         if "min" in acc:
             acc.update(min=list(map(min,zip(*rows))), max=list(map(max,zip(*rows))))
 
-    def save(self, version, report):
+    def save(self, version, report, validate_body=None):
         binary = bytearray()
         for i, view in enumerate(self.doc["bufferViews"]):
             start = view.get("byteOffset",0)
@@ -78,8 +78,14 @@ class Portrait:
             bpy.ops.wm.read_factory_settings(use_empty=True)
             bpy.ops.import_scene.gltf(filepath=str(path))
             body = bpy.data.objects["Body"]
+            if body.type=="EMPTY":
+                # Blender separates a skinned node with animated morphs from its mesh.
+                node = next(n for n in self.doc["nodes"] if n["name"]=="Body")
+                body = bpy.data.objects[self.doc["meshes"][node["mesh"]]["name"]]
             assert len(body.find_armature().data.bones)==231 and len(bpy.data.actions)==48
             assert len(body.data.polygons)*3 == sum(self.doc["accessors"][p["indices"]]["count"] for p in self.parts)
+            if validate_body:
+                report["contacts"] = validate_body(body)
             path.replace(folder/path.name)
         report["digest"] = sha256(blob).hexdigest()
         (folder/"review.json").write_text(json.dumps(report,indent=2), encoding="utf8")

@@ -14,11 +14,12 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53")
+VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53", "v24.54")
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-RESHAPE = VERSION == "v24.53"
+CONTACTS = VERSION == "v24.54"
+RESHAPE = CONTACTS or VERSION == "v24.53"
 DRESSED = RESHAPE or VERSION == "v24.52"
-CLEARANCE = VERSION in ("v24.51", "v24.52", "v24.53")
+CLEARANCE = VERSION in ("v24.51", "v24.52", "v24.53", "v24.54")
 FIT = CLEARANCE or VERSION == "v24.5"
 SOURCE = "v24.42" if FIT else "v24.32"
 REFINE_FOLD = VERSION != "v24.4"
@@ -578,6 +579,10 @@ def create():
                     points[i],
                 )
         bpy.data.objects.remove(original, do_unlink=True)
+    if CONTACTS:
+        import whale_contacts
+
+        whale_contacts.correct(base)
     bpy.ops.object.select_all(action="DESELECT")
     path.parent.mkdir(exist_ok=True, parents=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(path))
@@ -591,7 +596,9 @@ def transfer(src):
         for slot, label in labels.items():
             obj = bpy.data.objects[label]
             assert obj.find_armature() == bpy.data.objects[BASE].find_armature()
-            assert obj.matrix_basis.is_identity and not obj.data.shape_keys, label
+            assert obj.matrix_basis.is_identity and (
+                not obj.data.shape_keys or (CONTACTS and label == "Legs and stockings")
+            ), label
             part = primitive(src, node, slot)
             ids, indices = mapping(src, part, obj)
             attr = part["attributes"]
@@ -647,6 +654,10 @@ def check_clips(o):
         start, end = action.frame_range
         for frame in [*range(int(start), int(end) + 1, 4), end]:
             bpy.context.scene.frame_set(int(frame), subframe=frame - int(frame))
+            if CONTACTS and action.name in {"idle", "bow", "wave", "sitSeiza"}:
+                posed = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+                collisions = body_intersections(posed)
+                assert not collisions, (action.name, frame, len(collisions))
             if DRESSED and action.name in {"idle", "bow", "wave", "sitSeiza"}:
                 skirt_gaps.append(skirt_clearance())
             assert all(abs(c.rotation_euler.x) < 1e-6 for c in controls), (
@@ -790,17 +801,30 @@ def candidate(probe=False):
     body = inspect(bpy.data.objects[BASE])
     if probe:
         bpy.data.objects["Outer skirt"].data.vertices[0].co.x += 0.001
-        assert transfer(src) == {"Outer skirt": 1}
+        test = transfer(src)
+        assert test.pop("Outer skirt") == 1
+        if CONTACTS:
+            assert test.pop("Visible skin") > 0
+            assert test.pop("Legs and stockings") == 18
+        assert not test
         print("isolated edit passed")
         if CLEARANCE:
             check_clips(bpy.data.objects[BASE])
         check_drop(bpy.data.objects[BASE])
         return
     edits = transfer(src)
+    if CONTACTS:
+        import whale_contacts
+
+        whale_contacts.bake(src, mapping)
     src.extras["wardrobe"] = {
         name: list(parts.values()) for name, parts in PIECES.items()
     }
-    src.save(VERSION, dict(fittingBody=body, source=src.digest, edits=edits))
+    src.save(
+        VERSION,
+        dict(fittingBody=body, source=src.digest, edits=edits),
+        validate_body=whale_contacts.verify if CONTACTS else None,
+    )
 
 
 if __name__ == "__main__":

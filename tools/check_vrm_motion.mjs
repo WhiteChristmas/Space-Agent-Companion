@@ -111,7 +111,9 @@ for(const m of j.meshes)for(const p of m.primitives){
   const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes
   const pos=arrays[POSITION],joint=arrays[JOINTS_0],w=arrays[WEIGHTS_0],idx=arrays[p.indices]
   const offset=meshes.reduce((n,x)=>n+x.pos.length/3,0)
-  meshes.push({pos,joint,w,offset,primitive:p})
+  const fold=m.extras?.targetNames?.indexOf("KneeFold")??-1
+  const knee=fold<0?null:arrays[p.targets[fold].POSITION]
+  meshes.push({pos,joint,w,offset,primitive:p,knee})
   const labels=Array.from({length:pos.length/3},(_,i)=>{
     let k=i*4
     for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
@@ -154,7 +156,7 @@ function waistClearance(){
     }
   }
   const waist=surface("Body","Whale waist foundation")
-  const foot=["24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v)
+  const foot=["24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53","24.54"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v)
     ? surface("Body","WhaleStockingsBriefs",-.01,.16):null
   const shoe=foot&&surface("Body","Material_lower_body",-.01,.16)
   const garment=[
@@ -172,7 +174,7 @@ function waistClearance(){
     }
   }
 }
-const checkWaist=["24.2","24.21","24.3","24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
+const checkWaist=["24.2","24.21","24.3","24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53","24.54"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
 const foundation=Boolean(checkWaist)||j.asset.extras.remaster==="Whale portrait study 24.1"
 const seams=foundation||["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
   ? prepareSeams() : null
@@ -261,12 +263,13 @@ function prepareSeams(){
   }
 }
 const trees={}
-function update(){
+function update(fold=0){
   roots.forEach(o=>o.updateMatrixWorld(true))
   skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
-  for(const {pos,joint,w,offset} of meshes){
+  for(const {pos,joint,w,offset,knee} of meshes){
     for(let i=0,k=0;i<pos.length;i+=3,k+=4){
-      const x=pos[i],y=pos[i+1],z=pos[i+2],o=i+offset*3
+      const x=pos[i],o=i+offset*3
+      const y=pos[i+1]+(knee?fold*knee[i+1]:0),z=pos[i+2]+(knee?fold*knee[i+2]:0)
       let X=0,Y=0,Z=0
       for(let a=k;a<k+4;a++){
         if(!w[a])continue
@@ -764,6 +767,13 @@ if(emphasis)assert.ok(speaking.every(name=>clips.some(c=>c.name===name)),"Missin
 for(const clip of clips){
   const count=arrays[clip.samplers[0].input].length
   const issues={}
+  const kneeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Body"&&
+    j.meshes[j.nodes[c.target.node].mesh].extras?.targetNames?.[0]==="KneeFold")
+  const foldKeys=kneeTrack&&arrays[clip.samplers[kneeTrack.sampler].output]
+  if(clip.name==="sitSeiza"&&j.asset.extras.remaster==="Whale portrait study 24.54"){
+    assert.equal(foldKeys?.length,count)
+    assert.ok(foldKeys[0]===0&&foldKeys.at(-1)===0&&Math.max(...foldKeys)>.99)
+  }
   const trackStance=checkStance&&!overlays&&["idle","listen","talk"].includes(clip.name)
   const stanceStat=trackStance?{
     ref:null,maxSoleSlideMm:0,maxCollarSlideMm:0,minSoleY:Infinity,
@@ -810,7 +820,8 @@ for(const clip of clips){
     dynamics?.step(1/60,clip.name)
     if(emphasis&&speaking.includes(clip.name))
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
-    update()
+    const fold=foldKeys?weight*(foldKeys[frame]+(mix?(foldKeys[frame+1]-foldKeys[frame])*mix:0)):0
+    update(fold)
     seams?.sample(clip.name,f)
     checkWaist?.(clip.name,f)
     total++

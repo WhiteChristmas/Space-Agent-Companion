@@ -243,6 +243,22 @@ probe 使用静止网格的横向坐标选择手部、前臂衣袖和袖饰，�
 
 另检查四个动作中段的试衣体自相交，肩区出现相交即失败。其余部位单独记录，待机、鞠躬、招手、跪坐分别有 52、70、84、154 对相交面。面数随拓扑变化，不能直接用数量评价跨版穿插严重程度。衣裙检查和试衣体检查各自独立。
 
+### V24.54 手指和跪坐接触
+
+沿用 V24.42 足部来源和 V24.5 检查参数。已有母版时跳过 create。
+
+```powershell
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.54 create
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.54 probe
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.54 candidate
+$model = 'build/portraits/v24.54/whale-v24.54.glb'
+```
+
+- [接触修正](tools/whale_contacts.py)按当前网格的指根位置与腰口顶点编号工作。重排顶点或更换来源后需重新标定。导出保留腰口 20 个连接点。
+- Blender 试衣体用左右独立的膝后形态键，穿衣候选使用线性蒙皮，膝后修正更早介入。仅在双膝同步的 sitSeiza 动作中写入共享 KneeFold 轨道。躯干修形和肩肘约束留在母版。
+- probe 检查四个动作的 115 个试衣体采样及外裙接触。candidate 在覆盖候选前重新导入临时 GLB，按 Blender 整帧和末尾检查待机、鞠躬、招手、跪坐共 441 个采样。检查范围是静止网格横向距中线超过 0.62 米的手部，以及 0.16 至 1.08 米高的腿袜和腰口。排除共点及 UV 拆点邻面。结果不涵盖所有动作、帧间混合或头显实时物理。
+- 重新导入带形态键的 GLB 时 Blender 会把 Body 变为父节点。以原 GLB 网格名找到蒙皮对象，仍需验证 231 根骨、48 个动作和原始三角面数。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
