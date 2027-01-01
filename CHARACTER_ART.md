@@ -172,6 +172,16 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 
 保持顶点顺序和 `source_index` 属性。候选采纳手部权重、足踝下段位置与新足部的权重，保留鞋面和原骨架。脚踝贴图拆点同步使用同一位置和权重。导出时检查足部静态自相交、鞋面相交、边界绕序及左右手腕正负 40° 单独弯曲时的边长变化。动作检查逐采样核对鞋和足部三角面，同时复查站姿滑动、手腕半径和衣料接缝。单关节测试不能代替组合动作和头显观察。
 
+### V24.32 腕部体积与趾部
+
+从 V24.31 工程建档，保留旧工程。继续使用上节两个研究对象的名字。右腕按自身关节位置重新分配手与前臂扭转骨的权重，左右脚各有五条连接前掌的趾部网格，共用原有前掌骨。后跟在鞋口以下做两轮局部平滑。使用上节两个动作检查命令复测新候选。
+
+```powershell
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_digits.py -- create
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_digits.py -- candidate
+$model = 'build/portraits/v24.32/whale-v24.32.glb'
+```
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |

@@ -203,9 +203,10 @@ def create():
     bpy.ops.wm.save_as_mainfile(filepath=str(path))
 
 
-def export():
+def export(version="v24.31"):
     src = Portrait("v24.3")
-    bpy.ops.wm.open_mainfile(filepath=str(master("v24.31")),load_ui=False)
+    bpy.ops.wm.open_mainfile(filepath=str(master(version)),load_ui=False)
+    assert bpy.context.scene["authoring_version"]==version[1:]
     assert bpy.context.scene["parent_digest"]==src.digest
     feet = bpy.data.objects[FEET]
     assert contacts(feet)==(0,0)
@@ -239,7 +240,7 @@ def export():
     mesh = feet.data
     ids = [a.value for a in mesh.attributes["source_index"].data]
     new = {i for i,k in enumerate(ids) if k<0}
-    assert len(new)==144
+    assert len(new)=={"v24.31":144,"v24.32":452}[version]
     for v in mesh.vertices:
         i = ids[v.index]
         x,y,z = v.co
@@ -291,7 +292,9 @@ def export():
             if min(points[u][1],points[v][1])<.125:
                 edges[min(u,v),max(u,v)].append(u<v)
     assert all(sorted(w)==[False,True] for w in edges.values())
-    assert len(ix)==1403*3+320*3
+    # Both foot patches have 18 boundary vertices. Triangulating each disk
+    # adds two faces per interior vertex plus boundary size minus two.
+    assert len(ix)==(1403+2*len(new)+32)*3
     for a,i in attr.items():
         src.replace(i,FORMATS[a],arrays[a])
     src.replace(part["indices"],"H",ix)
@@ -309,7 +312,7 @@ def export():
             a,b = [wrist_test(obj,side,angle) for obj in (old,hand)]
             assert b[0]>=a[0] and b[1]<=a[1]
             report[f"bend{side}{angle}"] = [a,b]
-    src.save("v24.31",report)
+    src.save(version,report)
 
 
 if __name__=="__main__":
