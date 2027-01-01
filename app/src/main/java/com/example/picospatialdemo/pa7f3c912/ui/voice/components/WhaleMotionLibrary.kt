@@ -26,13 +26,23 @@ internal class WhaleMotionLibrary {
             Act.WORK -> listOf("work","think","work","peek","report","work","shiftWeight")
             else -> return null
         }
-        val available = pool.filter { it in clips }
-        if (available.isEmpty()) return "idle" to durations.getValue("idle")
+        val base = act.name.lowercase()
         if (style == IdleStyle.QUIET) {
-            val base = act.name.lowercase().takeIf { it in available } ?: available.first()
-            previous = base
-            return base to durations.getValue(base)
+            // A nod or report is a momentary reaction, never a resting pose.
+            val quiet = if (act == Act.TALK) listOf("talk", "chat", "explain").firstOrNull { it in clips }
+                else base.takeIf { it in clips }
+            val name = quiet ?: "idle"
+            previous = name
+            return name to durations.getValue(name)
         }
+        // Preserve the neutral beats on partial rigs instead of chaining gestures.
+        val available = pool.mapNotNull { name ->
+            when {
+                name in clips -> name
+                name == base && act != Act.TALK -> "idle"
+                else -> null
+            }
+        }.ifEmpty { listOf("idle") }
         var index = (rounds[act] ?: 0) % available.size
         // The clip set can shrink with a legacy export, and feelings may change mid-sentence.
         for (attempt in available.indices) {

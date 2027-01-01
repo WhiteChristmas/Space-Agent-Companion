@@ -15,6 +15,15 @@ test("whale routines preserve speech, filter missing clips and never schedule co
   assert.equal(legacy.next("listen"),"nod")
 })
 
+test("partial whale rigs separate isolated reactions with a resting beat",()=>{
+  for(const [state,reaction] of [["listen","nod"],["think","puzzle"],["work","report"]]){
+    const library=new WhaleMotionLibrary(new Set(["idle",reaction,"jawLevel"]))
+    assert.deepEqual(Array.from({length:4},()=>library.next(state)),["idle",reaction,"idle",reaction])
+  }
+  const speech=new WhaleMotionLibrary(new Set(["idle","chat"]))
+  assert.equal(speech.next("talk"),"chat")
+  assert.equal(speech.next("talk"),"chat")
+})
 test("rest skips missing clips and preserves the sequence across sitting",()=>{
   const clips=new Set(["sitSeiza","yawn","doubleWave","slowBlink","airHeart"])
   assert.deepEqual(Array.from({length:7},(_,i)=>whaleRest(clips,i)),

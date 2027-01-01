@@ -11,8 +11,11 @@ export class WhaleMotionLibrary {
   constructor(clips){
     this.pools=new Map()
     for(const [name,list] of routines){
-      const available=list.filter(id=>clips.has(id))
-      if(available.length)this.pools.set(name,{available,index:0})
+      if(!list.some(id=>clips.has(id)))continue
+      // Keep a resting beat between reactions if the rig lacks the base loop.
+      const available=list.map(id=>id===name&&name!=="talk"&&!clips.has(id)&&clips.has("idle")?"idle":id)
+        .filter(id=>clips.has(id))
+      this.pools.set(name,{available,index:0})
     }
   }
   next(state){

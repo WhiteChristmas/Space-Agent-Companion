@@ -8,6 +8,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhaleMotionLibraryTest {
+    @Test fun legacyRigsNeverLoopAnIsolatedReactionOrForceItInQuietMode() {
+        for ((act, reaction) in listOf(Act.WORK to "report", Act.THINK to "puzzle", Act.LISTEN to "nod")) {
+            val library = WhaleMotionLibrary()
+            val partial = setOf("idle", "tailGreeting", reaction, "jawLevel")
+            fun pick(style: IdleStyle) = library.next(act, Feeling.CALM, style, partial)!!.first
+            assertEquals("idle", pick(IdleStyle.QUIET))
+            assertEquals(listOf(reaction, "idle", reaction, "idle"), List(4) { pick(IdleStyle.NORMAL) })
+        }
+    }
+
+    @Test fun quietSpeechKeepsLipSyncAndChoosesTheLeastActiveAvailableClip() {
+        val library = WhaleMotionLibrary()
+        val partial = setOf("idle","chat","explain")
+        for (feeling in Feeling.entries) {
+            assertEquals("chat" to 1900L, library.next(Act.TALK, feeling, IdleStyle.QUIET, partial))
+        }
+        assertEquals("explain" to 2200L, library.next(Act.TALK, Feeling.CALM, IdleStyle.QUIET, partial - "chat"))
+    }
+
     private val clips = setOf("talk","chat","explain","listen","think","work","nod","puzzle",
         "curiousLean","slowBlink","shiftWeight","report","peek","idle","jawLevel","sitSeiza")
 

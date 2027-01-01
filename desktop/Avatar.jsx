@@ -384,7 +384,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
           seatTimer=setTimeout(schedule,restRound===0?2200:hasHabits?5500:35000)
         }
         const selected=once?null:library?.next(name)
-        const clip=g.animations.find(a=>a.name===(selected||name))||g.animations[0]
+        const clip=g.animations.find(a=>a.name===(selected||name))||
+          (library&&g.animations.find(a=>a.name==="idle"))||g.animations[0]
         if(selected)routine=name
         const next=mixer.clipAction(clip)
         if(selected&&active===next&&next.loop===THREE.LoopRepeat&&next.isRunning())return
