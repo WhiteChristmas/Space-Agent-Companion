@@ -14,9 +14,10 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-SOURCE = "v24.32"
-REFINE_FOLD = "--v24.41" in sys.argv
-VERSION = "v24.41" if REFINE_FOLD else "v24.4"
+FIT = "--v24.5" in sys.argv
+SOURCE = "v24.42" if FIT else "v24.32"
+REFINE_FOLD = FIT or "--v24.41" in sys.argv
+VERSION = "v24.5" if FIT else "v24.41" if REFINE_FOLD else "v24.4"
 GARMENTS = {
     0: "Bodice and sleeves",
     1: "Shoes",

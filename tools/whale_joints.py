@@ -240,7 +240,7 @@ def export(version="v24.31"):
     mesh = feet.data
     ids = [a.value for a in mesh.attributes["source_index"].data]
     new = {i for i,k in enumerate(ids) if k<0}
-    assert len(new)=={"v24.31":144,"v24.32":452}[version]
+    assert len(new)=={"v24.31":144,"v24.32":452,"v24.42":2202}[version]
     for v in mesh.vertices:
         i = ids[v.index]
         x,y,z = v.co

@@ -154,7 +154,7 @@ function waistClearance(){
     }
   }
   const waist=surface("Body","Whale waist foundation")
-  const foot=["24.31","24.32","24.4","24.41"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v)
+  const foot=["24.31","24.32","24.4","24.41","24.42","24.5"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v)
     ? surface("Body","WhaleStockingsBriefs",-.01,.16):null
   const shoe=foot&&surface("Body","Material_lower_body",-.01,.16)
   const garment=[
@@ -172,7 +172,7 @@ function waistClearance(){
     }
   }
 }
-const checkWaist=["24.2","24.21","24.3","24.31","24.32","24.4","24.41"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
+const checkWaist=["24.2","24.21","24.3","24.31","24.32","24.4","24.41","24.42","24.5"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
 const foundation=Boolean(checkWaist)||j.asset.extras.remaster==="Whale portrait study 24.1"
 const seams=foundation||["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
   ? prepareSeams() : null
@@ -315,7 +315,7 @@ const simulate=process.argv.includes("--dynamics")
 const dynamics=simulate?new WhaleDynamics(new Map(j.nodes.map((n,i)=>[n.name,nodes[i]]))):null
 if(simulate){
   assert.equal(dynamics.points.length,23)
-  assert.equal(dynamics.segments.length,12)
+  assert.equal(dynamics.segments.length,20)
 }
 const overlays=process.argv.includes("--overlays")
 const checkStance=process.argv.includes("--stance")
@@ -390,7 +390,7 @@ function runPhysicsCheck(){
   assert.equal(mids.length,8,"Expected 8 mid-strand hair springs")
   assert.equal(tips.length,8,"Expected 8 tip-strand hair springs")
   assert.equal(cloths.length,7,"Expected 7 coupled cloth springs")
-  assert.equal(sim.segments.length,12,"Expected 12 body capsules (2 torso + 10 limb)")
+  assert.equal(sim.segments.length,20,"Expected 20 body capsules (4 torso + 16 limb)")
   // Head turn test: tip strand must deflect further than mid strand.
   const saved=nodes.map(o=>[o.position.clone(),o.quaternion.clone()])
   sim.step(1/60,"idle")

@@ -1,5 +1,5 @@
 // Layered hair inertia/damping (16 springs), coupled cloth pleats (7 springs),
-// and torso+limb capsule collision (12 capsules) in bind-pose metres (V19).
+// and torso+limb capsule collision (20 capsules) in bind-pose metres (V19).
 // Run after authored clips, gaze and cloth input.
 import {Vector3, Quaternion} from "three"
 
@@ -135,14 +135,15 @@ export class WhaleDynamics{
         this.pointByName.set(name,pt)
       }
     }
-    for(const [from,to,radius] of [["spine","chest",.095],["chest","neck",.075]]){
+    for(const [from,to,radius] of [["hips","spine",.090],["neck","head",.042],["spine","chest",.095],["chest","neck",.075]]){
       const a=bones.get(from),b=bones.get(to)
       if(a&&b)this.segments.push({a,b,radius,torso:true,start:new Vector3(),axis:new Vector3()})
     }
     for(const side of [".L",".R"]){
-      for(const [from,to,radius] of [["upper_arm","lower_arm",.075],["lower_arm","hand",.065],
+      for(const [from,to,radius] of [["shoulder","upper_arm",.048],["hips","upper_leg",.073],
+        ["foot","toes",.041],["upper_arm","lower_arm",.075],["lower_arm","hand",.065],
         ["hand","middle_proximal",.059],["upper_leg","lower_leg",.092],["lower_leg","foot",.067]]){
-        const a=bones.get(from+side),b=bones.get(to+side)
+        const a=bones.get(from==="hips"?from:from+side),b=bones.get(to+side)
         if(a&&b)this.segments.push({a,b,radius,torso:false,start:new Vector3(),axis:new Vector3()})
       }
     }

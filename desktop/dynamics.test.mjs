@@ -1,11 +1,38 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { Vector3 } from "three"
-import { SecondaryPoint } from "./dynamics.mjs"
+import { SecondaryPoint, WhaleDynamics } from "./dynamics.mjs"
 
 function makeBone(name, pos = [0, 1, 0]) {
   return { name, position: new Vector3(...pos) }
 }
+
+test("full-body obstacles follow both sides and tolerate a missing toe joint", () => {
+  const bones = new Map()
+  for (const name of ["hips","spine","chest","neck","head"]) bones.set(name,makeBone(name))
+  for (const side of ["L","R"]) {
+    for (const base of ["shoulder","upper_arm","lower_arm","hand","middle_proximal","upper_leg","lower_leg","foot","toes"]) {
+      const name = base + "." + side
+      bones.set(name,makeBone(name))
+    }
+  }
+  const {segments} = new WhaleDynamics(bones)
+  assert.equal(segments.length,20)
+  assert.equal(segments.filter(s => s.torso).length,4)
+  for (const side of [".L",".R"]) {
+    const shoe = segments.find(s => s.b.name === "toes"+side)
+    assert.equal(shoe.a.name,"foot"+side)
+    assert.ok(segments.some(s => s.a.name === "hips" && s.b.name === "upper_leg"+side))
+    shoe.axis.set(0,0,.13)
+    for (const fps of [30,60,90,120]) {
+      const cloth = new SecondaryPoint(makeBone("DS_skirt_1_02"),false)
+      const offset = cloth.step(new Vector3(0,0,.213),1/fps,[shoe])
+      assert.ok(Math.abs(offset.z-.008)<.0001)
+    }
+  }
+  bones.delete("toes.L")
+  assert.equal(new WhaleDynamics(bones).segments.length,19)
+})
 
 test("layered hair tip deflects further and settles slower than mid strand", () => {
   const mid = new SecondaryPoint(makeBone("DS_hair_01_1_02"), true, { layer: "mid" })

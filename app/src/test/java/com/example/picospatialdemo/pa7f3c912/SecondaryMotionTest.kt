@@ -20,6 +20,18 @@ class SecondaryMotionTest {
             assertEquals(zero, particle.step(anchor,Float.NaN,emptyList()))
         }
     }
+    @Test fun shoeTipPushesClothAndNeckOnlyAffectsHair() {
+        val shoe = BodyCapsule(zero, MotionVec(0f,0f,.13f), .041f)
+        val neck = BodyCapsule(zero, MotionVec(0f,.08f,0f), .042f, true)
+        for (fps in listOf(30,60,90,120)) {
+            val dt = 1f/fps
+            val toe = SecondaryPoint(false).step(MotionVec(0f,0f,.213f),dt,listOf(shoe))
+            assertEquals(.008f, toe.z, .0001f)
+            val anchor = MotionVec(.045f,.04f,0f)
+            assertEquals(.005f,SecondaryPoint(true).step(anchor,dt,listOf(neck)).x,.0001f)
+            assertEquals(0f,SecondaryPoint(false).step(anchor,dt,listOf(neck)).x,.0001f)
+        }
+    }
     @Test fun limitsDeepContactAndHandlesZeroLengthCapsules() {
         val sphere = BodyCapsule(zero,zero,.2f)
         assertEquals(.014f,SecondaryPoint(false).step(zero,.016f,listOf(sphere)).z,.0001f)

@@ -202,6 +202,23 @@ $model = 'build/portraits/v24.4/whale-v24.4.glb'
 
 上节三条 Blender 命令中在操作名之前加 `--v24.41`，如 `-- --v24.41 probe`。独立从 V24.32 构建，0° 至 60° 每 5°、61° 至 75° 每度检查一次，要求至 72° 无自相交。
 
+### V24.5 足部和碰撞
+
+V24.42 是鞋内足部中间工程，从 V24.31 重建并复用右腕修正。大趾加宽，趾根沿弧线错开，五趾仍共用前掌骨。弧形足弓与后跟按现有鞋的坡度制作。V24.5 在此基础上重新装配 V24.41 的肩臂和服装分件。工程已存在时跳过对应的 create。
+
+```powershell
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_digits.py -- --fit create
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_digits.py -- --fit candidate
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.5 create
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.5 probe
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.5 candidate
+$model = "build/portraits/v24.5/whale-v24.5.glb"
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --lap --hem --digits --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
+电脑和头显端使用 4 个躯干与颈部胶囊、两侧各 8 个肢体胶囊。躯干和颈部只影响头发，肢体同时影响头发与裙摆。缺少趾骨时跳过对应脚部胶囊。弹簧位移仍有上限，深度穿插可能残留。动作检查覆盖鞋内足部、腰片和接缝，不能证明全身网格无自相交。试衣体下放双臂 73° 时仍有两对面相交。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |

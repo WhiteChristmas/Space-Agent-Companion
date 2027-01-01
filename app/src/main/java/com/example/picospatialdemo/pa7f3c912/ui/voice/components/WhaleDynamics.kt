@@ -6,7 +6,7 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
 
-/** One layered physics simulation for the entire VRM: 16 hair + 7 coupled cloth springs, 12 capsules. */
+/** One layered physics simulation for the entire VRM: 16 hair + 7 coupled cloth springs, 20 capsules. */
 internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) {
     private val poses = meshes.map { it.second }
     private val meshNames = meshes.map { it.first.getName() }
@@ -69,6 +69,8 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
         add("chest","spine", smooth=true)
         add("neck","chest", smooth=true)
         add("head","neck")
+        segment("hips","spine",.090f, torso=true)
+        segment("neck","head",.042f, torso=true)
         segment("spine","chest",.095f, torso=true)
         segment("chest","neck",.075f, torso=true)
         for (s in listOf("L","R")) {
@@ -80,6 +82,10 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
             add("upper_leg.$s","hips")
             add("lower_leg.$s","upper_leg.$s")
             add("foot.$s","lower_leg.$s")
+            add("toes.$s","foot.$s")
+            segment("shoulder.$s","upper_arm.$s",.048f)
+            segment("hips","upper_leg.$s",.073f)
+            segment("foot.$s","toes.$s",.041f)
             segment("upper_arm.$s","lower_arm.$s",.075f)
             segment("lower_arm.$s","hand.$s",.065f)
             segment("hand.$s","middle_proximal.$s",.059f)
