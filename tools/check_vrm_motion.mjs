@@ -133,18 +133,18 @@ const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
 // Use the node as well as the material: the tail root shares skirt fabric.
 function waistClearance(){
-  const surface=(nodeName,material)=>{
+  const surface=(nodeName,material,min=.90,max=1.25)=>{
     const node=j.nodes.find(n=>n.name===nodeName)
     const p=j.meshes[node.mesh].primitives.find(p=>j.materials[p.material].name===material)
     const {offset,pos}=meshes.find(m=>m.primitive===p)
     const indices=arrays[p.indices], subset=[]
-    // Broad rest-space band around the 1.00–1.145 m waist insert.
+    // Keep triangles crossing either boundary of the rest-space band.
     for(let i=0;i<indices.length;i+=3){
       const tri=[indices[i],indices[i+1],indices[i+2]]
-      if(tri.every(v=>pos[v*3+1]<.90)||tri.every(v=>pos[v*3+1]>1.25))continue
+      if(tri.every(v=>pos[v*3+1]<min)||tri.every(v=>pos[v*3+1]>max))continue
       for(const v of tri)subset.push(v+offset)
     }
-    assert.ok(subset.length,`No waist triangles for ${material}`)
+    assert.ok(subset.length,`No triangles for ${material} in requested band`)
     const geometry=new T.BufferGeometry().setAttribute("position",attr).setIndex(subset)
     let tree
     return ()=>{
@@ -154,12 +154,17 @@ function waistClearance(){
     }
   }
   const waist=surface("Body","Whale waist foundation")
+  const foot=j.asset.extras.remaster==="Whale portrait study 24.31"
+    ? surface("Body","WhaleStockingsBriefs",-.01,.16):null
+  const shoe=foot&&surface("Body","Material_lower_body",-.01,.16)
   const garment=[
     ["bodice",surface("Body","Material_upper_body")],
     ["skirt",surface("Spring_59_skirt","Material_lower_body")],
     ["lining",surface("Spring_59_skirt","Whale satin lining")],
   ]
   return (clip,frame)=>{
+    if(foot&&foot().bvhcast(shoe(),identity,{intersectsTriangles:(a,b)=>a.intersectsTriangle(b)}))
+      assert.fail(`Foot intersects shoe at ${clip} frame ${frame}`)
     const torso=waist()
     for(const [name,layer] of garment){
       const hit=torso.bvhcast(layer(),identity,{intersectsTriangles:(a,b)=>a.intersectsTriangle(b)})
@@ -167,7 +172,7 @@ function waistClearance(){
     }
   }
 }
-const checkWaist=["24.2","24.21","24.3"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
+const checkWaist=["24.2","24.21","24.3","24.31"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
 const foundation=Boolean(checkWaist)||j.asset.extras.remaster==="Whale portrait study 24.1"
 const seams=foundation||["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
   ? prepareSeams() : null

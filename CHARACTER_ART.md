@@ -154,6 +154,24 @@ node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --ga
 node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
 ```
 
+### V24.31 足踝接合与手腕权重
+
+从 V24.3 母版和候选建档。打开 `art-local/whale/v24.31/whale-v24.31.blend`，在大纲中单独显示 `V24.31 Joined feet` 或 `V24.31 Hands`。旧研究对象留作对照，避免同时显示。每只脚从 18 条开边连接到足弓和前掌。当前前掌适配封闭鞋，脚趾仍为整体。
+
+```powershell
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+# 仅首次建档
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_joints.py -- create
+# 保存后回读
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_joints.py -- candidate
+if ($LASTEXITCODE) { throw '核对来源版本、足部边界与手腕弯曲检查' }
+$model = 'build/portraits/v24.31/whale-v24.31.glb'
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --digits --hem --stance --arms --fingers --expression --physics
+node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+```
+
+保持顶点顺序和 `source_index` 属性。候选采纳手部权重、足踝下段位置与新足部的权重，保留鞋面和原骨架。脚踝贴图拆点同步使用同一位置和权重。导出时检查足部静态自相交、鞋面相交、边界绕序及左右手腕正负 40° 单独弯曲时的边长变化。动作检查逐采样核对鞋和足部三角面，同时复查站姿滑动、手腕半径和衣料接缝。单关节测试不能代替组合动作和头显观察。
+
 ## 分版验收
 
 | 版本 | 制作内容 | 评审重点 |
