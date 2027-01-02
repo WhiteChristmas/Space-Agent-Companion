@@ -34,6 +34,15 @@ for(const role of trial?["whale"]:["whale","dragon"]){
           offerHands:26,cheer:28,stretch:28,sitSeiza:4
         })
       }
+      if(Number(trial.slice(3))>=34){
+        const finish=doc.materials.filter(m=>m.extras?.whaleFinish===34)
+        assert.deepEqual(finish.map(m=>m.name).sort(),[
+          "Material_accessories","Material_hair","Material_lower_body","Material_upper_body",
+          "Whale satin lining","WhalePearlTrim"
+        ])
+        assert.ok(doc.extensionsUsed.includes("KHR_materials_specular"))
+        assert.ok(!doc.extensionsRequired?.includes("KHR_materials_specular"))
+      }
       if(Number(trial.slice(3))>=31){
         const {silhouette}=doc.asset.extras
         assert.equal(silhouette.WhaleFace.fixedLipSeam,48)

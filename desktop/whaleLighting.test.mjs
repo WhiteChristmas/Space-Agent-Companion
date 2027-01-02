@@ -24,3 +24,27 @@ test("skin, hair and cloth compile separately without overwriting emission or al
   }
   assert.equal(keys.size,3)
 })
+
+test("V34 only changes opted-in hair, weave, lining and pin programs", () => {
+  const cacheKey = (name,whaleFinish) => {
+    const material = {name,isMeshStandardMaterial:true,userData:{whaleFinish}}
+    if(!applyWhaleLighting(material,1))return null
+    const shader = {fragmentShader:"#include <opaque_fragment>"}
+    material.onBeforeCompile(shader)
+    assert.match(shader.fragmentShader,/#include <opaque_fragment>/)
+    assert.doesNotMatch(shader.fragmentShader,/undefined/)
+    return material.customProgramCacheKey()
+  }
+  for (const [name,program] of [
+    ["Material_hair","locks"],["Material_upper_body","weave"],
+    ["Material_lower_body","weave"],["Material_accessories","weave"],
+    ["WhalePearlTrim","jewel"],["Whale satin lining","lining"]
+  ]){
+    assert.equal(cacheKey(name,34),"whale-light-34-"+program)
+    assert.notEqual(cacheKey(name,34),cacheKey(name))
+    assert.equal(cacheKey(name,33),cacheKey(name))
+  }
+  for (const name of ["WhaleFace","Material_skin_unified","Material_head.001","WhaleIris","WhaleJawLine"]){
+    assert.equal(cacheKey(name,34),cacheKey(name))
+  }
+})
