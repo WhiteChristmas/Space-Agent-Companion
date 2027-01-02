@@ -19,7 +19,8 @@ function blinkCurve(ageSec) {
 }
 
 export class GazeExpressionController {
-  constructor() {
+  constructor({anchorBody = false} = {}) {
+    this.anchorBody = anchorBody
     this.reset()
   }
 
@@ -41,10 +42,10 @@ export class GazeExpressionController {
     this.elapsed = 0
   }
 
-  step(dtRaw, { x = 0, y = 0, pointing = false, clip = "idle", talking = false } = {}) {
+  step(dtRaw, { x = 0, y = 0, pointing = false, clip = "idle", talking = false, attending = false } = {}) {
     const dt = Number.isFinite(dtRaw) ? clamp(dtRaw, 0, 0.12) : 0
     this.elapsed += dt
-    const noGaze = SUPPRESS_GAZE.has(clip)
+    const noGaze = SUPPRESS_GAZE.has(clip) && !(attending && clip === "slowBlink")
     const noBlink = SUPPRESS_BLINK.has(clip)
 
     // Smooth organic idle micro-fixation when viewer isn't actively pointing.
@@ -72,7 +73,7 @@ export class GazeExpressionController {
     // Let the torso settle as the palms land on the apron. Turning the
     // chest here sweeps both hands through the skirt. Keep eye/head targets.
     const aBody = 1 - Math.exp(-dt / 0.380)
-    const holdTorso = noGaze || clip === "sitSeiza"
+    const holdTorso = this.anchorBody || noGaze || clip === "sitSeiza"
     const bodyYawGoal = holdTorso ? 0 : clamp(this.headYaw * 0.34, -0.055, 0.055)
     const bodyPitchGoal = holdTorso ? 0 : clamp(this.headPitch * 0.30, -0.025, 0.025)
     this.bodyYaw += (bodyYawGoal - this.bodyYaw) * aBody

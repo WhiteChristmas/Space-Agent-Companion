@@ -4,6 +4,9 @@ import com.example.picospatialdemo.pa7f3c912.ui.voice.Feeling
 import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
 
+internal val Act.whaleAttending: Boolean
+    get() = this == Act.LISTEN || this == Act.NOD || this == Act.THINK
+
 /** One selector per model. Authored rest, touch and seated exit keep their own clocks. */
 internal class WhaleMotionLibrary {
     private val durations = PetMove.entries.associate { it.name to it.ms } + mapOf(
@@ -12,8 +15,18 @@ internal class WhaleMotionLibrary {
     )
     private val rounds = mutableMapOf<Act, Int>()
     private var previous: String? = null
+    private var lastAct: Act? = null
+
+    fun resume() {
+        lastAct = null
+    }
 
     fun next(act: Act, feeling: Feeling, style: IdleStyle, clips: Set<String>): Pair<String, Long>? {
+        if (lastAct != act && (act == Act.LISTEN || act == Act.THINK)) {
+            rounds.remove(act)
+            previous = null
+        }
+        lastAct = act
         val pool = when (act) {
             Act.TALK -> when (feeling) {
                 Feeling.CARING, Feeling.BASHFUL -> listOf("chat","talk","chat","explain")
@@ -21,8 +34,12 @@ internal class WhaleMotionLibrary {
                 Feeling.DELIGHTED -> listOf("chat","explain","talk","explain")
                 Feeling.CALM -> listOf("talk","chat","explain","chat","talk","explain")
             }
-            Act.LISTEN -> listOf("listen","nod","listen","curiousLean","listen","slowBlink")
-            Act.THINK -> listOf("think","puzzle","think","shiftWeight","think","slowBlink")
+            Act.LISTEN -> if (feeling == Feeling.PUZZLED)
+                listOf("listen","curiousLean","listen","nod","listen","slowBlink")
+                else listOf("listen","nod","listen","slowBlink")
+            Act.THINK -> if (feeling == Feeling.PUZZLED || "think" !in clips)
+                listOf("think","puzzle","think","shiftWeight","think","slowBlink")
+                else listOf("think","shiftWeight","think","slowBlink")
             Act.WORK -> listOf("work","think","work","peek","report","work","shiftWeight")
             else -> return null
         }

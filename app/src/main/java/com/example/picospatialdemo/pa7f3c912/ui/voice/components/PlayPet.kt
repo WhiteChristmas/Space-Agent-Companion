@@ -44,6 +44,12 @@ internal val CONTROL_CLIPS = setOf("jawLevel", "blinkLevel", "gazeLevel", "gazeP
 internal fun stateClip(act: Act, clips: Set<String>): String =
     act.name.lowercase().takeIf { it in clips } ?: "idle"
 
+internal fun bodyBlendSeconds(role: CompanionRole, act: Act, from: String?, to: String): Float = when {
+    act == Act.GAGA -> .045f
+    role == CompanionRole.WHALE && from == "wave" && to == "listen" -> .30f
+    else -> .14f
+}
+
 internal fun attentionCycle(act: Act, clips: Set<String>): List<Pair<String, Long>> {
     val moves = when (act) {
         Act.LISTEN -> listOf(PetMove.listen, PetMove.nod, PetMove.listen)
@@ -101,7 +107,9 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
     val library = remember(modelKey, role) { WhaleMotionLibrary() }
     val report = rememberUpdatedState(onPlaying)
     var bodyClip by remember(modelKey) { mutableStateOf<String?>(null) }
+    val lastClip = remember(modelKey, role) { arrayOfNulls<String>(1) }
     fun playing(name: String?) {
+        if (name != null || !display.value) lastClip[0] = name
         bodyClip = name
         report.value(name)
     }
@@ -118,8 +126,14 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
         try {
             val clips = player.getAnimationResources().associateBy { it.getName() }
             check("idle" in clips) { "Missing idle clip: ${clips.keys}" }
-            val config = AnimationPlayConfig(
-                transitionDuration = if (act == Act.GAGA) .045f else .14f,
+            if (role == CompanionRole.WHALE && "tailGreeting" in clips && act.whaleAttending) {
+                // On wake, listen first. A previous answer's greeting cannot
+                // become an idle follow-up after a short interruption.
+                library.resume()
+                lastIdleReaction[0] = lastReaction[0]
+            }
+            fun config(name: String) = AnimationPlayConfig(
+                transitionDuration = bodyBlendSeconds(role, act, lastClip[0], name),
                 transitionMode = AnimationTransitionMode.CROSSFADE,
             )
             val resting = idle != null
@@ -128,7 +142,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
             if (resting && intro != null) delay(350) // let an incoming speech turn take priority
             if (resting || act == Act.TALK) lastReaction[0] = reactionId
             if (!introPlayed[0] && (resting || act == Act.TALK) && intro != null && intro.name in clips) {
-                val controller = checkNotNull(player.playAnimation(clips.getValue(intro.name), config))
+                val controller = checkNotNull(player.playAnimation(clips.getValue(intro.name), config(intro.name)))
                 try {
                     check(controller.valid)
                     playing(intro.name)
@@ -159,7 +173,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                     newReaction = lastIdleReaction[0] != reactionId,
                 ).also { lastIdleReaction[0] = reactionId }
                 for ((name, duration) in cycle) {
-                    val controller = checkNotNull(player.playAnimation(clips.getValue(name), config))
+                    val controller = checkNotNull(player.playAnimation(clips.getValue(name), config(name)))
                     try {
                         check(controller.valid)
                         playing(name)
@@ -269,7 +283,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
         }
     }
 
-    if (!suppressGaze(act, action ?: bodyClip)) {
+    val whaleFace = role == CompanionRole.WHALE && nativeFace
+    if (!suppressGaze(act, gazeAction(act, action, bodyClip, whaleFace), whaleFace)) {
         GazeLayer(display, player, modelKey, "gazeLevel", 3, gazeX)
         // Use blendLayer 4 so vertical gaze never collides with blinkLevel (blendLayer 2).
         GazeLayer(display, player, modelKey, "gazePitch", 4, gazeY)

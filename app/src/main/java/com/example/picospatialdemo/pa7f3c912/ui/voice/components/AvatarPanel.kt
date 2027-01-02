@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -202,6 +203,7 @@ fun MascotStage(
             onReact = onReact,
             avatar = avatar,
             canPerform = canPerform || state.preview != null,
+            onStopPreview = onStopPreview,
             speechLevel = speechLevel,
             vowel = vowel,
             clip = clip,
@@ -507,6 +509,7 @@ private fun MascotModelViewport(
     onReact: (PetMove) -> Unit,
     avatar: String,
     canPerform: Boolean,
+    onStopPreview: () -> Unit,
     clip: String?,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
@@ -527,8 +530,14 @@ private fun MascotModelViewport(
     val boxDepthMeters = remember(converter, depthDp) { converter.dpToLength(depthDp, LengthUnit.Meters) }
 
     val act = petAct(state.mood, state.liveSubtitle, clip)
-    val activeAction = state.preview?.move?.name ?: state.action
+    val whale = avatar == "whale-portrait.glb"
+    val attending = whale && act.whaleAttending
+    val activeAction = if (attending) null else state.preview?.move?.name ?: state.action
     val display = rememberMotionDisplay()
+    val interactive by display.collectAsState()
+    LaunchedEffect(whale, interactive, state.preview?.serial) {
+        if (whale && !interactive && state.preview != null) onStopPreview()
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var pose by remember(avatar) { mutableStateOf(Pose()) }
     var pointerGaze by remember(avatar) { mutableStateOf(GazeTarget()) }
@@ -540,7 +549,7 @@ private fun MascotModelViewport(
 
     val currentAct = rememberUpdatedState(act)
     var playingClip by remember(avatar) { mutableStateOf<String?>(null) }
-    val currentAction = rememberUpdatedState(activeAction ?: playingClip)
+    val currentAction = rememberUpdatedState(gazeAction(act, activeAction, playingClip, whale))
     val currentStyle = rememberUpdatedState(state.idleStyle)
     val currentViewpoint = rememberUpdatedState(state.viewpoint)
     val currentPointer = rememberUpdatedState(pointerGaze)
@@ -553,7 +562,7 @@ private fun MascotModelViewport(
     val currentFeeling = rememberUpdatedState(state.feeling)
 
     MotionEffect(display, avatar) {
-        val motion = EyeGazeMotion()
+        val motion = EyeGazeMotion(whale)
         while (true) {
             val now = withFrameNanos { it }
             val pointer = currentPointer.value
@@ -566,7 +575,7 @@ private fun MascotModelViewport(
                 style = currentStyle.value,
                 viewpoint = if (currentFollow.value) currentViewpoint.value else "正面",
                 pointer = effectiveTarget,
-                glance = avatar == "whale-portrait.glb" && !pointer.active && currentAction.value == "idle",
+                glance = whale && !pointer.active && currentAction.value == "idle",
             ) ?: continue
             eyeGaze = next
         }
@@ -682,7 +691,7 @@ private fun MascotModelViewport(
             val mouth = SpeechMouth()
             val headStates = mutableMapOf<SkeletonPoseComponent, Pair<Quat, Quat>>()
             val subscription = scene.subscribe(AnimationEvents.PostSystemUpdate::class.java) { event ->
-                val suppressed = suppressGaze(currentAct.value, currentAction.value)
+                val suppressed = suppressGaze(currentAct.value, currentAction.value, whale)
                 val q = if (readProbe && currentFollow.value && !suppressed) {
                     try {
                         activeRig.viewerProbe.convertRotationTo(identity, activeRig.containerEntity)
@@ -756,7 +765,9 @@ private fun MascotModelViewport(
                 if (activeRig.blendShapes.isNotEmpty()) {
                     val clipName = currentPlayingClip.value
                     val blinkVal = currentEyeGaze.value.blink.coerceIn(0f, 1f)
-                    val updateMouth = mouth.step(
+                    val updateMouth = if (whale) mouth.stepWhale(
+                        event.deltaTime, voiceVal, currentVowel.value(), currentAct.value
+                    ) else mouth.step(
                         event.deltaTime, voiceVal, currentVowel.value(), currentAct.value == Act.LISTEN
                     )
                     for (bs in activeRig.blendShapes) {
@@ -780,6 +791,14 @@ private fun MascotModelViewport(
                     target?.clearTarget()
                     dynamics?.close()
                     grip.reset()
+                    if (whale) {
+                        pointerGaze = GazeTarget()
+                        eyeGaze = EyeGazeSample()
+                        for (bs in activeRig.blendShapes) {
+                            for (v in Vowel.entries) if (v.key in bs.names) bs.controller.setBlendShapeWeight(v.key, 0f)
+                            if ("EA_blink" in bs.names) bs.controller.setBlendShapeWeight("EA_blink", 0f)
+                        }
+                    }
                     if (activeRig.skeletonPoses.isNotEmpty()) {
                         for (hemJoint in hemJoints) hemJoint.updateAll(hemPoses, released)
                     }
@@ -804,6 +823,7 @@ private fun MascotModelViewport(
         onDrop = { onReact(state.role.landingMove()) },
         onGaze = { pointerGaze = it },
         regionalTap = vrmHem && act == Act.IDLE && playingClip != "sitSeiza",
+        interactive = !whale || interactive,
         hemEnabled = mayStand || hemEnabled,
         grip = grip,
         hemPose = pose,
@@ -985,7 +1005,7 @@ private fun MascotModelViewport(
                     act = act,
                     // Request the usual safe seated exit, then hold idle for the whole drag.
                     action = if (mayStand && grip.active) "idle" else activeAction,
-                    step = state.preview?.serial ?: state.actionSerial,
+                    step = if (attending) 0L else state.preview?.serial ?: state.actionSerial,
                     style = state.idleStyle,
                     feeling = state.feeling,
                     reactionId = state.reactionId,

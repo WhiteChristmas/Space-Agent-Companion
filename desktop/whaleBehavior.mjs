@@ -2,24 +2,51 @@ const habits=["tailGreeting","curiousLean","slowBlink","shiftWeight","peek","tip
 // The desktop gets state updates, not the headset's output clock or emotion.
 const routines=new Map([
   ["talk",["talk","chat","explain","chat","talk","explain"]],
-  ["listen",["listen","nod","listen","curiousLean","listen","slowBlink"]],
+  ["listen",["listen","nod","listen","slowBlink"]],
   ["think",["think","puzzle","think","shiftWeight","think","slowBlink"]],
   ["work",["work","think","work","peek","report","work","shiftWeight"]]
 ])
 export const speakingClip=name=>name==="talk"||name==="chat"||name==="explain"
+// A mounted or resumed preview receives a snapshot. One-shots belong to new
+// events only. Recognition continues listening without advancing its loop.
+export function whaleRequest(pet,previous){
+  const state=pet=>pet.state==="recognizing"?"listening":pet.state
+  const gesture=pet=>state(pet)==="listening"||state(pet)==="thinking"?null:pet.action
+  if(!previous)return {state:state(pet)}
+  if(!gesture(pet)&&!gesture(previous)&&state(pet)===state(previous))return null
+  return {state:state(pet),action:gesture(pet)}
+}
+
+// A wave may be interrupted with the wrist overhead. Let the arm travel
+// back down while listening starts on the very first frame.
+export function whaleBlendSeconds(from,to){
+  return from==="wave" && to==="listen" ? .30 : .18
+}
+
 export class WhaleMotionLibrary {
   constructor(clips){
     this.pools=new Map()
     for(const [name,list] of routines){
       if(!list.some(id=>clips.has(id)))continue
       // Keep a resting beat between reactions if the rig lacks the base loop.
-      const available=list.map(id=>id===name&&name!=="talk"&&!clips.has(id)&&clips.has("idle")?"idle":id)
+      // No emotion signal on desktop. Keep puzzlement for explicit errors,
+      // retaining the old fallback on exports with no thinking clip.
+      const available=list.filter(id=>id!=="puzzle"||!clips.has("think"))
+        .map(id=>id===name&&name!=="talk"&&!clips.has(id)&&clips.has("idle")?"idle":id)
         .filter(id=>clips.has(id))
       this.pools.set(name,{available,index:0})
     }
   }
+  resume(){
+    this.state=null
+  }
   next(state){
     const pool=this.pools.get(state)
+    if(pool&&this.state!==state&&(state==="listen"||state==="think")){
+      pool.index=0
+      this.last=null
+    }
+    this.state=state
     if(!pool)return null
     const {available}=pool
     for(let i=0;i<available.length;i++){
@@ -69,6 +96,55 @@ export function whaleTouch(x,y,repeat=0){
   if(y>=-.12&&y<=.09&&Math.abs(x)>=.145&&Math.abs(x)<=.28)return ["hello","offerHands","tailGreeting"][i]
   return null
 }
+
+// Track a press even outside the cloth surface. A released pointer may still
+// produce a DOM click after a drag or a cancelled capture.
+export class WhaleTouches {
+  counts=new Map()
+  begin(e){
+    if(e.isPrimary&&e.button===0)this.press={id:e.pointerId,x:e.clientX,y:e.clientY}
+  }
+  move(e){
+    const p=this.press
+    if(p&&p.id===e.pointerId&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>=4)this.press=null
+  }
+  release(e){
+    if(!this.press||this.press.id!==e.pointerId)return
+    if(e.type==="pointerup"){
+      this.move(e)
+      if(this.press)this.press.up=true
+    }else if(!this.press.up||e.type==="pointercancel")this.press=null
+  }
+  accept(x,y,{clip="idle",time=0,blocked=false}={}){
+    const press=this.press
+    this.press=null
+    if(!press?.up||blocked)return null
+    // Standing hit regions are displaced while seated. Use the usual greeting
+    // and let the existing exit controller bring the character upright first.
+    if(clip==="sitSeiza"&&time>=2.5&&time<=7.5)return "wave"
+    if(clip!=="idle")return null
+    const zone=whaleTouch(x,y)
+    if(!zone)return "wave"
+    const count=this.counts.get(zone)??0
+    this.counts.set(zone,(count+1)%3)
+    return whaleTouch(x,y,count)
+  }
+}
+
+// Only the eyes briefly look away. Body loops don't restart the turn clock.
+export class WhaleAttention {
+  step(dt,turn,x){
+    if(this.turn!==turn){
+      this.turn=turn
+      this.time=0
+      this.side=x>.5?-1:1
+    }else this.time+=dt
+    if(turn!=="think")return 0
+    const u=Math.max(0,Math.min(1,(this.time-.12)/.2,(.94-this.time)/.32))
+    return this.side*.32*u*u*(3-2*u)
+  }
+}
+
 export function glance(seconds){
   const t=seconds%11
   return t>=2.75&&t<=3.35 ? .22 : t>=7.35&&t<=8.25 ? -.26 : 0
@@ -84,17 +160,20 @@ const phrase=[
 export const previewVowels=["EA_aa","EA_ih","EA_ou","EA_ee","EA_oh"]
 export class PreviewSpeech {
   time=0
+  release=0
   weights=new Float32Array(previewVowels.length)
-  step(dt,talking){
+  step(dt,talking,interrupted=false){
     if(!talking){
       this.time=0
-      const decay=Math.exp(-dt*38)
+      this.release=Math.max(0,this.release-dt)
+      const decay=Math.exp(-dt*(interrupted?80:38))
       for(let i=0;i<this.weights.length;i++){
         this.weights[i]*=decay
         if(this.weights[i]<.005)this.weights[i]=0
       }
       return this.weights
     }
+    this.release=.18
     this.time=(this.time+dt)%phrase.at(-1)[0]
     const next=phrase.findIndex(point=>point[0]>this.time)
     const [start,a,x]=phrase[next-1], [end,b,y]=phrase[next]

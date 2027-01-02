@@ -30,15 +30,23 @@ private val NATURAL_BLINK_CADENCE_MS = floatArrayOf(3400f, 4700f, 3100f, 5200f, 
 internal fun suppressBlink(act: Act, action: String?): Boolean =
     act == Act.LAUGH || (action != null && action in SUPPRESS_BLINK_ACTIONS)
 
-internal fun suppressGaze(act: Act, action: String?): Boolean =
-    act == Act.DANCE || act == Act.GAGA || (action != null && action in SUPPRESS_GAZE_ACTIONS)
+// A greeting can finish long before the speaking event carrying it ends.
+internal fun gazeAction(act: Act, action: String?, playing: String?, whale: Boolean): String? =
+    if (whale && act == Act.TALK) playing else action ?: playing
+
+internal fun suppressGaze(act: Act, action: String?, whale: Boolean = false): Boolean = when {
+    whale && act.whaleAttending && action == "slowBlink" -> false
+    else -> act == Act.DANCE || act == Act.GAGA || (action != null && action in SUPPRESS_GAZE_ACTIONS)
+}
 
 /** Frame-rate-independent gaze damping and gaze-linked blink scheduler (~30 Hz seek cap). */
-internal class EyeGazeMotion {
+internal class EyeGazeMotion(private val whale: Boolean = false) {
     private var lastSeekNs: Long? = null
     private var elapsedSec = 0.0
     private var lastTargetX = 0f
     private var lastAct: Act? = null
+    private var actSeconds = 0f
+    private var glanceDirection = 1f
     private var timeSinceBlinkMs = 0f
     private var blinkPhaseMs = -1f
     private var blinkIndex = 0
@@ -85,18 +93,29 @@ internal class EyeGazeMotion {
         elapsedSec += dtMs / 1000.0
 
         val (tx, ty) = desiredTarget(act, style, viewpoint, pointer)
+        if (act != lastAct || staleGap) {
+            actSeconds = 0f
+            // Pick once per turn so a moving viewer can't flip the glance.
+            glanceDirection = if (tx > .5f) -1f else 1f
+        } else actSeconds += dtMs / 1000f
         val noBlink = suppressBlink(act, action)
-        val noGaze = suppressGaze(act, action)
+        val noGaze = suppressGaze(act, action, whale)
 
         val blink = stepBlink(dtMs, tx, act, style, noBlink)
 
         // A short fixation, then return to the viewer. Do not steer the neck.
         val phase = elapsedSec % 11.0
-        val shift = if (glance && act == Act.IDLE && style != IdleStyle.QUIET) when (phase) {
-            in 2.75..3.35 -> .22f
-            in 7.35..8.25 -> -.26f
+        val shift = when {
+            style == IdleStyle.QUIET -> 0f
+            whale && act == Act.THINK -> {
+                // One brief aside, even when a long inference loops the thinking clip.
+                val amount = minOf((actSeconds - .12f) / .2f, (.94f - actSeconds) / .32f).coerceIn(0f, 1f)
+                glanceDirection * .32f * amount * amount * (3f - 2f * amount)
+            }
+            glance && act == Act.IDLE && phase in 2.75..3.35 -> .22f
+            glance && act == Act.IDLE && phase in 7.35..8.25 -> -.26f
             else -> 0f
-        } else 0f
+        }
         val gazeGoal = if (noGaze) 0f else (tx + shift).coerceIn(-1f,1f)
         val yawGoal = if (noGaze) 0f else (tx * 6.5f).coerceIn(-7f, 7f)
         val pitchGoal = if (noGaze) 0f else (-ty * 3.5f).coerceIn(-4f, 4f)
@@ -108,8 +127,8 @@ internal class EyeGazeMotion {
         gazeY += ((if (noGaze) 0f else (ty - kotlin.math.abs(shift) * .48f).coerceIn(-1f,1f)) - gazeY) * gazeAlpha
         headYaw += (yawGoal - headYaw) * headAlpha
         headPitch += (pitchGoal - headPitch) * headAlpha
-        val bodyYawGoal = if (noGaze) 0f else (headYaw * 0.42f).coerceIn(-3f, 3f)
-        val bodyPitchGoal = if (noGaze) 0f else (headPitch * 0.35f).coerceIn(-1.5f, 1.5f)
+        val bodyYawGoal = if (whale || noGaze) 0f else (headYaw * 0.42f).coerceIn(-3f, 3f)
+        val bodyPitchGoal = if (whale || noGaze) 0f else (headPitch * 0.35f).coerceIn(-1.5f, 1.5f)
         bodyYaw += (bodyYawGoal - bodyYaw) * bodyAlpha
         bodyPitch += (bodyPitchGoal - bodyPitch) * bodyAlpha
 
@@ -148,6 +167,9 @@ internal class EyeGazeMotion {
         }
         if (viewpoint == "左侧") return -0.55f to 0f
         if (viewpoint == "右侧") return 0.55f to 0f
+        if (whale && (act.whaleAttending || act == Act.TALK)) {
+            return 0f to 0f
+        }
         return when (act) {
             Act.THINK -> 0.42f to 0.28f
             Act.WORK -> (0.26f * sin(elapsedSec * 1.1).toFloat()) to -0.30f

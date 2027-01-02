@@ -10,6 +10,14 @@ internal class SpeechMouth {
 
     operator fun get(vowel: Vowel) = weights[vowel.ordinal]
 
+    // Keep writing zeros through pauses: otherwise an authored vowel can reappear
+    // on the next mixer update. Idle may still have real buffered output to play.
+    fun stepWhale(seconds: Float, level: Float, vowel: Vowel, act: Act): Boolean {
+        val interrupted = act.whaleAttending
+        val moving = step(seconds, if (interrupted) 0f else level, vowel, interrupted)
+        return moving || interrupted || act == Act.TALK
+    }
+
     // Return true for one final zero frame before handing vowels back to the clip.
     fun step(seconds: Float, level: Float, vowel: Vowel, listening: Boolean): Boolean {
         val drive = level.isFinite() && level > .012f

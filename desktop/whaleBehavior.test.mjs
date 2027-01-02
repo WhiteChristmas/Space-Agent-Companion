@@ -1,6 +1,117 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { whaleRest, whaleTouch, glance, PreviewSpeech, WhaleMotionLibrary, speakingClip, seatExitSeconds } from "./whaleBehavior.mjs"
+import { whaleRest, whaleTouch, whaleRequest, whaleBlendSeconds, WhaleTouches, WhaleAttention, glance, PreviewSpeech, WhaleMotionLibrary, speakingClip, seatExitSeconds } from "./whaleBehavior.mjs"
+import { GazeExpressionController } from "./gazeController.mjs"
+
+test("a raised wave has more time to settle when listening starts",()=>{
+  assert.equal(whaleBlendSeconds("wave","listen"),.30)
+  for(const pair of [["listen","talk"],["sitSeiza","wave"],["wave","idle"],[undefined,"listen"]])
+    assert.equal(whaleBlendSeconds(...pair),.18)
+})
+
+test("two interrupted turns start with attention, skip stale gestures and release all preview vowels",()=>{
+  const library=new WhaleMotionLibrary(new Set(["idle","listen","nod","slowBlink","think","puzzle","talk","chat"]))
+  const speech=new PreviewSpeech()
+  for(const round of [1,2]){
+    assert.equal(library.next("listen"),"listen")
+    assert.equal(library.next("think"),"think")
+    assert.ok(speakingClip(library.next("talk")))
+    assert.ok(speech.step(.09,true)[0]>.4)
+    if(round===2){
+      for(let i=0;i<100;i++)speech.step(.01,true)
+      for(let i=0;i<12;i++)assert.ok(speech.step(.01,true).every(w=>w===0))
+      assert.ok(speech.step(.1,true)[4]>.1)
+    }
+    for(const state of ["listening","recognizing","thinking"]){
+      assert.equal(whaleRequest({state,action:"hug"},{state:"speaking"}).action,null)
+      assert.ok(speech.step(.08,false,true).every(w=>w===0))
+    }
+    assert.equal(speech.release,0)
+    assert.equal(whaleRequest({state:"speaking",action:"hug"},{state:"thinking"}).action,"hug")
+  }
+  assert.ok(Array.from({length:8},()=>library.next("think")).every(name=>name!=="puzzle"))
+})
+
+test("remount and wake resume a neutral beat without replaying gestures or recognition callbacks",()=>{
+  const library=new WhaleMotionLibrary(new Set(["listen","nod","idle"]))
+  assert.equal(library.next("listen"),"listen")
+  assert.equal(whaleRequest({state:"recognizing",action:"wave"},{state:"listening"}),null)
+  library.resume()
+  assert.equal(library.next("listen"),"listen")
+  assert.deepEqual(whaleRequest({state:"speaking",action:"hug"}),{state:"speaking"})
+  assert.equal(whaleRequest({state:"speaking"},{state:"speaking"}),null)
+})
+
+test("eyes look aside just once per thought and continue tracking through a blink without torso motion",()=>{
+  for(const fps of [30,60,90]){
+    const dt=1/fps
+    const ctl=new GazeExpressionController({anchorBody:true})
+    const attention=new WhaleAttention()
+    const look=(turn,x)=>({
+      ...ctl.step(dt,{clip:turn,x,y:.5,pointing:true}),
+      shift:attention.step(dt,turn,x)
+    })
+    const first=look("listen",.8)
+    assert.ok(first.eyeX>first.headYaw/.16)
+    for(let i=0;i<fps;i++)look("listen",.8)
+    for(const x of [.8,-.8]){
+      const held=Array.from({length:5*fps},()=>look("think",x))
+      assert.ok(held.some(s=>s.blink>.6&&Math.abs(s.eyeX)>.75))
+      assert.ok(held.every(s=>s.bodyYaw===0&&s.bodyPitch===0))
+      assert.ok(held[Math.round(.45*fps)].shift*Math.sign(x)<-.3)
+      assert.ok(held.slice(fps).every(s=>s.shift===0))
+      const blink=ctl.step(dt,{clip:"slowBlink",x,attending:true})
+      assert.equal(blink.blink,0)
+      assert.ok(Math.abs(blink.eyeX-x)<.001)
+      assert.equal(look("talk",x).shift,0)
+      assert.equal(look("listen",x).shift,0)
+    }
+    for(let i=0;i<.5*fps;i++)look("think",.8)
+    assert.equal(look("talk",.8).shift,0)
+  }
+})
+
+test("a first seated tap requests a greeting only during the hold, never while exiting or busy",()=>{
+  const touches=new WhaleTouches()
+  const press={pointerId:3,button:0,isPrimary:true,clientX:10,clientY:20}
+  function tap(time,blocked=false,clip="sitSeiza"){
+    touches.begin(press)
+    touches.release({...press,type:"pointerup"})
+    return touches.accept(0,-.32,{clip,time,blocked})
+  }
+  for(const time of [2.5,3,5,7,7.5]){
+    assert.equal(tap(time),"wave")
+    assert.equal(tap(time,true),null)
+    assert.equal(touches.accept(0,-.32),null)
+  }
+  for(const time of [0,2.49,7.51,10])assert.equal(tap(time),null)
+  assert.equal(tap(0,false,"talk"),null)
+  assert.equal(tap(0,false,"idle"),"wink")
+})
+
+test("drags and cancels cannot spend or replay a regional touch",()=>{
+  const taps=new WhaleTouches()
+  const event={pointerId:7,button:0,isPrimary:true,clientX:12,clientY:110}
+  const up={...event,type:"pointerup"}
+  const head=[0,-.32], shoulder=[.12,-.16], hand=[.19,0]
+  taps.begin(event)
+  taps.move({...event,clientY:115})
+  taps.release(up)
+  assert.equal(taps.accept(...head),null)
+  taps.begin(event)
+  taps.release({...event,type:"pointercancel"})
+  assert.equal(taps.accept(...head),null)
+  function tap(point){
+    taps.begin(event)
+    taps.release(up)
+    taps.release({...event,type:"lostpointercapture"})
+    return taps.accept(...point)
+  }
+  const rounds=Array.from({length:3},()=>[tap(head),tap(shoulder),tap(hand)])
+  assert.deepEqual(rounds,[["wink","shy","hello"],["pat","bashfulTurn","offerHands"],["laugh","curiousLean","tailGreeting"]])
+  assert.equal(taps.accept(...head),null)
+  assert.equal(tap(head),"wink")
+})
 
 test("whale routines preserve speech, filter missing clips and never schedule control tracks",()=>{
   const library=new WhaleMotionLibrary(new Set(["talk","chat","explain","idle","sitSeiza","jawLevel","work","report"]))

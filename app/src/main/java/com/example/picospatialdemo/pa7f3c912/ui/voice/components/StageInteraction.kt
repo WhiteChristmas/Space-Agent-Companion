@@ -110,6 +110,22 @@ internal fun whaleTouch(x: Float, y: Float, repeat: Int = 0): PetMove? {
     }
 }
 
+// A press only records the hit. Drag, double tap, cancellation or sleep must
+// never advance the next reaction for that region.
+internal class WhaleTouches {
+    private val counts = mutableMapOf<PetMove, Int>()
+    var point: Pair<Float, Float>? = null
+
+    fun accept(): PetMove? {
+        val (x, y) = point ?: return null
+        point = null
+        val zone = whaleTouch(x, y) ?: return null
+        val index = counts[zone] ?: 0
+        counts[zone] = (index + 1) % 3
+        return whaleTouch(x, y, index)
+    }
+}
+
 internal data class StageInteraction(val input: Modifier, val placement: Modifier)
 
 @Composable
@@ -123,6 +139,7 @@ internal fun Modifier.stageInteraction(
     onDrop: () -> Unit,
     onGaze: (GazeTarget) -> Unit = {},
     regionalTap: Boolean = false,
+    interactive: Boolean = true,
     hemEnabled: Boolean = false,
     hemPose: Pose = Pose(),
     hemExtentDp: Float = 412f,
@@ -137,7 +154,7 @@ internal fun Modifier.stageInteraction(
     val gaze by rememberUpdatedState(onGaze)
     val drop by rememberUpdatedState(onDrop)
     val gesture = remember { StageDrag() }
-    var tapReaction by remember { mutableStateOf<PetMove?>(null) }
+    val touches = remember(grip, interactive) { WhaleTouches() }
     val allowHem by rememberUpdatedState(hemEnabled)
     val currentPose by rememberUpdatedState(hemPose)
     val currentHemExtentDp by rememberUpdatedState(hemExtentDp)
@@ -170,7 +187,6 @@ internal fun Modifier.stageInteraction(
     }
     fun isPointOnHem(x: Float, y: Float) = modelPoint(x, y)?.let { hitsHem(it.first, it.second) } == true
     var dragging by remember { mutableStateOf(false) }
-    val touchCounts = remember { mutableMapOf<PetMove, Int>() }
     var handledReset by remember { mutableStateOf(resetSeq) }
     LaunchedEffect(resetSeq) {
         if (handledReset != resetSeq) {
@@ -184,8 +200,8 @@ internal fun Modifier.stageInteraction(
         when { pulling || hitHem -> 1f; dragging -> 1.035f; pressed -> .955f; else -> 1f },
         animationSpec = spring(dampingRatio = .53f, stiffness = 520f), label = "touch"
     )
-    LaunchedEffect(hovered, dragging, pressed, allowHover) {
-        if (allowHover && hovered && !dragging && !pressed && ready) {
+    LaunchedEffect(hovered, dragging, pressed, allowHover, interactive, grip) {
+        if (interactive && allowHover && hovered && !dragging && !pressed && ready) {
             delay(2200)
             if (ready) react(PetMove.wink)
         }
@@ -200,21 +216,15 @@ internal fun Modifier.stageInteraction(
             position = position.clamp(it.width / scale, it.height / scale)
         }
         .hoverable(hover)
-        .pointerInput(Unit) {
+        .pointerInput(grip, interactive) {
+            if (!interactive) return@pointerInput
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.type == PointerEventType.Press && !dragging) {
                         gesture.press()
                         val point = event.changes.firstOrNull()?.position
-                        tapReaction = point?.let { modelPoint(it.x, it.y) }?.let { (mx, my) ->
-                            val zone = whaleTouch(mx, my)
-                            if (zone != null) {
-                                val next = (touchCounts[zone] ?: 0)
-                                touchCounts[zone] = next + 1
-                                whaleTouch(mx, my, next)
-                            } else null
-                        }
+                        touches.point = point?.let { modelPoint(it.x, it.y) }
                         hitHem = allowHem && point != null && isPointOnHem(point.x, point.y)
                     }
                     pressed = event.changes.any { it.pressed }
@@ -235,12 +245,13 @@ internal fun Modifier.stageInteraction(
             }
         }
         .combinedClickable(
+            enabled = interactive,
             interactionSource = hover, indication = null,
             onClickLabel = label,
             onClick = {
                 if (canTap && !gesture.consumed && !dragging) {
-                    val move = tapReaction
-                    if (regionalTap && ready && move != null) react(move) else onTap()
+                    val move = if (regionalTap && ready) touches.accept() else null
+                    if (move != null) react(move) else onTap()
                 }
             },
             onDoubleClick = {
@@ -252,11 +263,13 @@ internal fun Modifier.stageInteraction(
             onLongClickLabel = "抱抱",
             onLongClick = { if (ready && !dragging && !gesture.consumed) react(PetMove.hug) },
         )
-        .pointerInput(context, resetSeq, grip, hemExtentDp) {
+        .pointerInput(context, resetSeq, grip, hemExtentDp, interactive) {
+            if (!interactive) return@pointerInput
             try {
                 detectSpatialDragGesture(
                     context,
                     onDragStart = { startOffset, _ ->
+                        touches.point = null
                         pulling = allowHem && (hitHem || isPointOnHem(startOffset.x, startOffset.y))
                         if (pulling) grip.start(HemGrip.Source.PLANE)
                         if (BuildConfig.DEBUG) {

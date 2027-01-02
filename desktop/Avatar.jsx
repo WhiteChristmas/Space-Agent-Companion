@@ -1,4 +1,4 @@
-import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels,WhaleMotionLibrary,speakingClip,seatExitSeconds} from "./whaleBehavior.mjs"
+import {whaleRest,whaleRequest,whaleBlendSeconds,WhaleTouches,WhaleAttention,glance,PreviewSpeech,previewVowels,WhaleMotionLibrary,speakingClip,seatExitSeconds} from "./whaleBehavior.mjs"
 import {GazeExpressionController} from "./gazeController.mjs"
 import {WhaleDynamics} from "./dynamics.mjs"
 import {applyWhaleLighting} from "./whaleLighting.mjs"
@@ -89,7 +89,7 @@ function portraitMaterial(source,renderer,modelFile){
 }
 
 export function Avatar({pet,modelFile,onPortrait}) {
-  const ref=useRef(), act=useRef(), latest=useRef(pet), gaze=useRef({x:0,y:0}), [error,setError]=useState(false)
+  const ref=useRef(), act=useRef(), onPet=useRef(), latest=useRef(pet), gaze=useRef({x:0,y:0}), [error,setError]=useState(false)
   const [still,setStill]=useState(false)
   useEffect(()=>{
     const el=ref.current
@@ -108,8 +108,12 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let head,horizontal,vertical,blinker,seatExit=null
     let dynamics
     let isVrm=false,headMeshes=[]
-    const speech=new PreviewSpeech()
+    let whale=false,touches,attention,speech=new PreviewSpeech()
     const overrides=[]
+    function restoreFace(){
+      for(const {weights,index,base} of overrides)weights[index]=base
+      overrides.length=0
+    }
     function overlayFace(mesh,index,value){
       const weights=mesh.morphTargetInfluences
       overrides.push({weights,index,base:weights[index]})
@@ -120,6 +124,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     let grip=null,dragged=false
     const hemActive=()=>hemJoints.length>0&&active!=null&&canPullHem(active.getClip().name,isVrm)
     function grab(e){
+      touches?.begin(e)
       dragged=false
       if(!hemActive()||!e.isPrimary||e.button!==0)return
       const rect=el.getBoundingClientRect()
@@ -129,6 +134,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
       el.setPointerCapture(e.pointerId)
     }
     function pull(e){
+      touches?.move(e)
       if(!grip||grip.id!==e.pointerId)return
       const dx=e.clientX-grip.x,dy=e.clientY-grip.y
       if(!dragged&&Math.hypot(dx,dy)<4)return
@@ -136,28 +142,28 @@ export function Avatar({pet,modelFile,onPortrait}) {
       cloth.pull(dx/grip.height,dy/grip.height)
     }
     function release(e){
+      if(e)touches?.release(e)
       if(e&&e.pointerId!==grip?.id)return
       grip=null
       cloth.release()
     }
-    const touchCounts={}
     function click(e){
       if(dragged){e.stopPropagation();dragged=false;return}
-      if(!isVrm||active?.getClip().name!=="idle")return
+      if(!whale)return
+      // Don't let the generic React greeting interrupt a turn or seated exit.
+      e.stopPropagation()
       const box=el.getBoundingClientRect(),h=.96*box.height/camera.top
       const mx=(e.clientX-box.left-box.width/2)/h,my=(e.clientY-box.top-box.height/2)/h
-      const zone=whaleTouch(mx,my)
-      if(zone){
-        const count=touchCounts[zone]??0
-        touchCounts[zone]=count+1
-        const reaction=whaleTouch(mx,my,count)
-        e.stopPropagation();act.current?.(reaction,true)
-      }
+      const reaction=touches.accept(mx,my,{
+        clip:active?.getClip().name??"",time:active?.time,
+        blocked:Boolean(seatExit||moods[latest.current.state]||document.hidden)
+      })
+      if(reaction)act.current?.(reaction,true)
     }
     const handlers={pointerdown:grab,pointermove:pull,pointerup:release,pointercancel:release,lostpointercapture:release,click}
     for(const [type,fn] of Object.entries(handlers))el.addEventListener(type,fn,true)
     const headBase=new THREE.Quaternion(),chestBase=new THREE.Quaternion(),turn=new THREE.Quaternion(),angles=new THREE.Euler()
-    const gazeCtl=new GazeExpressionController()
+    let gazeCtl=new GazeExpressionController()
     let chest=null
     function fit(){
       const width=el.clientWidth,height=el.clientHeight
@@ -181,16 +187,21 @@ export function Avatar({pet,modelFile,onPortrait}) {
       const dt=Math.min(0.08,(t-last)/1000)
       // Three skips unchanged property writes. Return each override before
       // sampling the next clip so a vowel or blink cannot get stuck.
-      for(const {weights,index,base} of overrides)weights[index]=base
-      overrides.length=0
+      restoreFace()
       dynamics?.restore()
       if(head)head.quaternion.copy(headBase)
       if(chest)chest.quaternion.copy(chestBase)
       const clipName=active?.getClip().name
       const focus=gaze.current
-      const talking=clipName==="talk"||(isVrm&&speakingClip(clipName))
-      const gs=gazeCtl.step(dt,{x:focus.x||0,y:focus.y||0,pointing:Boolean(focus.pointing),clip:clipName||"idle",talking})
-      const shift=isVrm&&clipName==="idle"&&!focus.pointing?glance(t/1000):0
+      const phase=moods[latest.current.state]||"idle"
+      const attending=whale&&(phase==="listen"||phase==="think")
+      const talking=whale?phase==="talk":clipName==="talk"||(isVrm&&speakingClip(clipName))
+      const gs=gazeCtl.step(dt,{
+        x:focus.x||0,y:focus.y||0,pointing:Boolean(focus.pointing)||attending||(whale&&talking),
+        clip:clipName||"idle",talking,attending
+      })
+      const shift=whale?attention.step(dt,phase,focus.x)||
+        (phase==="idle"&&clipName==="idle"&&!focus.pointing?glance(t/1000):0):0
       eyeX=Math.max(-1,Math.min(1,gs.eyeX+shift))
       eyeY=Math.max(-1,Math.min(1,gs.eyeY-Math.abs(shift)*.48))
       if(horizontal)horizontal.time=(1+eyeX)*.5
@@ -212,7 +223,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
         advanceRoutine=false
         if(routine)act.current?.(routine)
       }
-      const vowels=speech.step(dt,talking)
+      const vowels=speech.step(dt,talking,attending)
+      const driveMouth=whale&&(attending||talking||speech.release>0)
       for(const hm of headMeshes){
         const morph=hm.morphTargetDictionary,weights=hm.morphTargetInfluences
         if(blinkVal>0)overlayFace(hm,morph.EA_blink,Math.max(blinkVal,weights[morph.EA_blink]))
@@ -221,7 +233,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
         if(gs.microSmile>0&&morph.EA_happy_mouth!=null)overlayFace(hm,morph.EA_happy_mouth,Math.min(1,weights[morph.EA_happy_mouth]+gs.microSmile))
         for(let i=0;i<vowels.length;i++){
           const index=morph[previewVowels[i]]
-          if(index!=null&&vowels[i]>weights[index])overlayFace(hm,index,vowels[i])
+          if(index!=null&&(driveMouth||vowels[i]>weights[index]))overlayFace(hm,index,vowels[i])
         }
       }
       if(grip&&!hemActive())release()
@@ -252,7 +264,31 @@ export function Avatar({pet,modelFile,onPortrait}) {
       dynamics?.step(dt,active?.getClip().name)
       renderer.render(scene,camera)
     }
-    let seatTimer,routine=null,advanceRoutine=false
+    let seatTimer,routine=null,advanceRoutine=false,library
+    const bodyActions=new Set()
+    function visibility(){
+      if(!document.hidden){
+        // Resume the current state, without replaying a one-shot gesture.
+        library?.resume()
+        onPet.current?.(latest.current)
+        return
+      }
+      clearTimeout(seatTimer)
+      release()
+      cloth.reset()
+      dragged=false
+      touches=new WhaleTouches()
+      attention=new WhaleAttention()
+      gaze.current={x:0,y:0}
+      gazeCtl.reset()
+      speech=new PreviewSpeech()
+      seatExit=null
+      restoreFace()
+      // Include actions still fading out, but keep the paused eye layers.
+      for(const action of bodyActions)action.stop()
+      bodyActions.clear()
+      active=null
+    }
     new GLTFLoader().load(modelFile,g=>{
       if(closed)return
       model=g.scene
@@ -360,13 +396,21 @@ export function Avatar({pet,modelFile,onPortrait}) {
       let restRound=0
       const clips=new Set(g.animations.map(a=>a.name))
       const hasHabits=isVrm&&clips.has("tailGreeting")
-      const library=hasHabits?new WhaleMotionLibrary(clips):null
+      library=hasHabits?new WhaleMotionLibrary(clips):null
+      whale=isVrm&&modelFile==="whale.glb"
+      if(whale){
+        touches=new WhaleTouches()
+        attention=new WhaleAttention()
+        gazeCtl=new GazeExpressionController({anchorBody:true})
+        document.addEventListener("visibilitychange",visibility)
+      }
       // Follow playback rather than wall time, including hidden and low-FPS windows.
       mixer.addEventListener("loop",({action})=>{
         if(action===active&&routine)advanceRoutine=true
       })
       act.current=(name,once=false)=>{
         clearTimeout(seatTimer)
+        if(whale&&document.hidden)return
         routine=null
         advanceRoutine=false
         // Keep the latest request while the legs follow the original arc to standing.
@@ -389,23 +433,33 @@ export function Avatar({pet,modelFile,onPortrait}) {
         }
         const selected=once?null:library?.next(name)
         const clip=g.animations.find(a=>a.name===(selected||name))||
-          (library&&g.animations.find(a=>a.name==="idle"))||g.animations[0]
+          ((whale||library)&&g.animations.find(a=>a.name==="idle"))||g.animations[0]
         if(selected)routine=name
         const next=mixer.clipAction(clip)
+        if(whale)bodyActions.add(next)
         if(selected&&active===next&&next.loop===THREE.LoopRepeat&&next.isRunning())return
-        if(active && active!==next)active.fadeOut(0.18)
-        next.reset().fadeIn(0.18).setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,once?1:Infinity).play()
+        const blend=whale?whaleBlendSeconds(active?.getClip().name,clip.name):.18
+        if(active && active!==next)active.fadeOut(blend)
+        next.reset().fadeIn(blend).setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,once?1:Infinity).play()
         active=next
       }
       mixer.addEventListener("finished",({action})=>{
         if(action===active)act.current(moods[latest.current.state]||"idle")
       })
-      const {action,state}=latest.current
-      act.current(action||moods[state]||"idle",!!action)
+      onPet.current=(pet,previous)=>{
+        const request=whale?whaleRequest(pet,previous):pet
+        if(!request)return
+        if(whale||!previous||pet.action||previous.action||pet.state!==previous.state)
+          act.current(request.action||moods[request.state]||"idle",!!request.action)
+      }
+      onPet.current(latest.current)
       draw(0)
     },undefined,()=>setError(true))
     return ()=>{
       clearTimeout(seatTimer)
+      document.removeEventListener("visibilitychange",visibility)
+      onPet.current=null
+      gaze.current={x:0,y:0}
       for(const [type,fn] of Object.entries(handlers))el.removeEventListener(type,fn,true)
       closed=true;resize.disconnect();cancelAnimationFrame(frame);act.current=null
       const textures=new Set()
@@ -422,9 +476,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
   useEffect(()=>{
     const previous=latest.current
     latest.current=pet
-    // Repeated explicit actions replay. Idle status refreshes leave the seat timer alone.
-    if(pet.action||previous.action||pet.state!==previous.state)
-      act.current?.(pet.action||moods[pet.state]||"idle",!!pet.action)
+    onPet.current?.(pet,previous)
   },[pet])
 
   function onPointerMove(e){

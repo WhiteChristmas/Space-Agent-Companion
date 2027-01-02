@@ -864,7 +864,7 @@ if(emphasis)assert.ok(speaking.every(name=>clips.some(c=>c.name===name)),"Missin
 for(const clip of clips){
   for(const [root,bind] of optionalRoots)root.quaternion.fromArray(bind)
   const times=arrays[clip.samplers[0].input],count=times.length
-  const gaze=follow?new GazeExpressionController():null
+  const gaze=follow?new GazeExpressionController({anchorBody:true}):null
   const issues={}
   const kneeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Body"&&
     j.meshes[j.nodes[c.target.node].mesh].extras?.targetNames?.[0]==="KneeFold")
