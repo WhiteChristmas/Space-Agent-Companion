@@ -1,6 +1,7 @@
 package com.example.picospatialdemo.pa7f3c912
 
 import android.content.Intent
+import android.os.Bundle
 import android.os.Debug
 import android.os.PowerManager
 import android.os.SystemClock
@@ -48,7 +49,7 @@ class MotionSmokeTest {
     }
 
     /** UI callback spacing is diagnostic only. It is not the XR compositor frame time. */
-    private fun samplePreview(label: String, onTick: (Int) -> Unit = {}) {
+    private fun samplePreview(label: String, onTick: (Int) -> Unit = {}): JSONObject {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val power = requireNotNull(instrumentation.targetContext.getSystemService(PowerManager::class.java))
         val intervals = ArrayList<Long>()
@@ -79,11 +80,21 @@ class MotionSmokeTest {
         if (InstrumentationRegistry.getArguments().getString("requireFrames") == "yes") {
             assertNotNull("Preview timing unavailable: $result", p95)
         }
+        return JSONObject()
+            .put("intervals", intervals.size)
+            .put("spanMs", intervals.sum() / 1_000_000)
+            .put("uiCallbackP50Ms", median)
+            .put("uiCallbackP95Ms", millis)
     }
 
     /** Run alone in a fresh debug process. All numbers describe the application, not the XR compositor. */
     @Test fun whaleCandidate() {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("whaleCandidate") == "yes")
+        val expected = when (InstrumentationRegistry.getArguments().getString("whaleVersion", "30")) {
+            "19" -> 19
+            "30" -> 30
+            else -> error("Expected whaleVersion 19 or 30")
+        }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
         val asset = "whale-portrait.glb"
@@ -137,7 +148,7 @@ class MotionSmokeTest {
             var wave = 0L
             var listen = 0L
             var seated = 0L
-            samplePreview("whaleCandidate sitSeiza-wave-listen") { tick ->
+            val report = samplePreview("whaleCandidate sitSeiza-wave-listen") { tick ->
                 when (tick) {
                     11 -> seated = Debug.getPss()
                     12 -> wave = interrupt(PetMove.wave)
@@ -153,15 +164,31 @@ class MotionSmokeTest {
                 val length = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(12)
                 require(length in 1..(16 * 1024 * 1024))
                 val json = ByteArray(length).also { stream.readFully(it) }
-                val extras = JSONObject(String(json, Charsets.UTF_8)).getJSONObject("asset")
-                    .getJSONObject("extras")
-                assertEquals("headset", extras.optString("profile"))
-                extras.optInt("whaleDelivery")
+                val model = JSONObject(String(json, Charsets.UTF_8))
+                val extras = model.getJSONObject("asset").getJSONObject("extras")
+                assertTrue(extras.getBoolean("vrm"))
+                assertEquals("Whale portrait study $expected", extras.getString("remaster"))
+                assertEquals(48, model.getJSONArray("animations").length())
+                if (expected == 19) {
+                    assertFalse(extras.has("whaleDelivery") || extras.has("profile"))
+                    19
+                } else {
+                    assertEquals("headset", extras.getString("profile"))
+                    extras.getInt("whaleDelivery")
+                }
             }
-            assertEquals("Expected the V30 mobile candidate", 30, version)
+            assertEquals("Unexpected whale asset", expected, version)
             Log.i("PortraitPreview", "whaleCandidate version=$version loadObservedMs=${loaded - start} " +
                 "idleObservedMs=${first - start} seatToWaveObservedMs=$wave waveToListenObservedMs=$listen " +
                 "pssBeforeKiB=$before pssReadyKiB=$ready pssSeatedKiB=$seated pssAfterKiB=$after")
+            // Return one measurement with the current test result. Avoid collecting
+            // historic logcat output or pairing timing and memory from different runs.
+            report.put("version", version)
+                .put("loadObservedMs", loaded - start).put("idleObservedMs", first - start)
+                .put("seatToWaveObservedMs", wave).put("waveToListenObservedMs", listen)
+                .put("pssBeforeKiB", before).put("pssReadyKiB", ready)
+                .put("pssSeatedKiB", seated).put("pssAfterKiB", after)
+            instrumentation.addResults(Bundle().apply { putString("whaleMeasurement", report.toString()) })
         } finally {
             send(Event.StopMoves)
             send(Event.ChangeRole(original.role))

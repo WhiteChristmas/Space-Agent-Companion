@@ -159,6 +159,24 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 在休眠头显上，系统可能同时报告 `Total frames rendered: 0` 和一个看似有效的百分位数。此时保留验收表中的空值。实际空间画面仍需佩戴头显，用空间渲染性能工具复核。
 
+### V19 与 V30 同机对照
+
+只在获准试装的测试设备上执行。两次都使用同一版应用代码、同一台头显、相同等身设置、刷新率及启动条件。每次预先安装对应模型的调试包和含本测试的 Android 测试包，确保头显唤醒、服务断开、无动作预览。稳定版和候选共用应用 ID，切换调试包会替换设备上现有应用。下列命令只运行测试，不负责切换安装包。
+
+```powershell
+$pkg = 'com.example.picospatialdemo.pa7f3c912'
+$version = 19  # 换到 V30 候选后改成 30 再运行一次
+$report = "build/portraits/v$version-measurement.txt"
+adb -s $serial shell am instrument -w -r -e class "$pkg.MotionSmokeTest#whaleCandidate" -e whaleCandidate yes -e whaleVersion $version -e requireFrames yes "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | Set-Content -Encoding utf8 $report
+
+# 两轮均完成后
+node tools/compare_whale_trials.mjs build/portraits/v19-measurement.txt build/portraits/v30-measurement.txt
+```
+
+先将 `$serial` 设为目标设备。未指定 `whaleVersion` 时仍要求 V30。测量后核对模型版本、48 段动画和候选的头显标记。只比较本次测试结果中的 `whaleMeasurement`，无需保存整台设备的日志。结果文件留在本机。脚本拒绝跳过、失败、混入多次结果、版本反置和样本不足的数据。它不读取设备标识，需自行保持测试环境一致。
+
+`delta` 为 V30 减 V19，按列名区分毫秒和 KiB。加载、待机、跪坐转挥手及挥手转倾听以日志观察时刻计，包含轮询与日志读取开销。四个 PSS 点分别在启动前、待机、跪坐和打断后采集，不能据此推断内存峰值。两个回调百分位只作主线程诊断。重复冷启动比较时按轮次分开保存。实际渲染帧时和佩戴反馈单列。
+
 ### CosyVoice 3 本机复测
 
 跨段测试在后台读取音频块时计时，避免将播放端取出预存数据的时间当成生成时间。`buffer_ms` 从收到前段合成结束标记算到本地播放时钟结束，包含尾部补零。`next_ms` 从同一标记算到读到后段首块。两者之差 `margin_ms` 为正表示后段提前就绪，为负表示音频供应晚于播放时钟。用负值的绝对值对照 `wait_ms` 检查是否还有调度等待。以上都不代表头显实际缓冲量。

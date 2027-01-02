@@ -1,0 +1,42 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {compareTrials} from "./compare_whale_trials.mjs"
+
+function run(version, overrides={}) {
+  const report = {
+    version, intervals:720, spanMs:12000,
+    loadObservedMs:901, idleObservedMs:1113, seatToWaveObservedMs:402, waveToListenObservedMs:130,
+    uiCallbackP50Ms:16.6, uiCallbackP95Ms:18.2,
+    pssBeforeKiB:110000, pssReadyKiB:301221, pssSeatedKiB:341002, pssAfterKiB:291820,
+    ...overrides
+  }
+  return [
+    "INSTRUMENTATION_STATUS_CODE: 1", "INSTRUMENTATION_STATUS_CODE: 0",
+    "INSTRUMENTATION_RESULT: whaleMeasurement=" + JSON.stringify(report),
+    "INSTRUMENTATION_CODE: -1"
+  ].join("\r\n")
+}
+
+test("paired trials report signed deltas with original units and only known fields", () => {
+  const rows = compareTrials(run(19), run(30, {uiCallbackP95Ms:17.1, pssReadyKiB:323000, extra:"ignored"}))
+  assert.equal(rows.length,10)
+  assert.equal(rows.find(r=>r.metric==="uiCallbackP95Ms").delta,-1.1)
+  assert.equal(rows.find(r=>r.metric==="pssReadyKiB").delta,21779)
+  assert.ok(!JSON.stringify(rows).includes("ignored"))
+})
+
+test("reversed, skipped, failed, partial and concatenated trials cannot look like a valid pair", () => {
+  const b = run(30)
+  for (const invalid of [run(19), b.replace("CODE: 0","CODE: -3"), b.replace("CODE: 0","CODE: -2"),
+    b.replace("whaleMeasurement","other"), b.slice(0,-4), b+"\n"+b]) {
+    assert.throws(()=>compareTrials(run(19),invalid))
+  }
+  assert.throws(()=>compareTrials(run(30),run(19)))
+})
+
+test("reject missing timing, short coverage, inverted percentiles and absent memory", () => {
+  for (const bad of [{uiCallbackP95Ms:"unavailable"}, {spanMs:9999}, {intervals:59},
+    {uiCallbackP50Ms:25}, {pssBeforeKiB:0}, {idleObservedMs:203}, {loadObservedMs:null}]) {
+    assert.throws(()=>compareTrials(run(19,bad),run(30)))
+  }
+})
