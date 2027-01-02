@@ -12,6 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from whale_drape import NODE, is_skirt, sector_gaps
+from whale_pleat import apron_gap
 
 
 def seated_pose(scene):
@@ -167,6 +168,7 @@ def render(path):
         scene.render.filepath = str(out / (name + ".png"))
         bpy.ops.render.render(write_still=True)
     report["belt"] = belt_detail(scene, cam, out)
+    report["apron"] = apron_gap(scene)
     (out / "bounds.json").write_text(
         json.dumps(report, indent=2, allow_nan=False), encoding="utf8"
     )

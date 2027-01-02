@@ -140,7 +140,7 @@ for(const m of j.meshes)for(const p of m.primitives){
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
 const study=j.asset.extras.remaster
-const seatedDrape=study==="Whale portrait study 24.57"
+const seatedDrape=["24.57","24.58"].some(v=>study==="Whale portrait study "+v)
 const fittedBelt=seatedDrape||study==="Whale portrait study 24.56"
 const roundedHem=fittedBelt||study==="Whale portrait study 24.55"
 const kneeFold=roundedHem||study==="Whale portrait study 24.54"

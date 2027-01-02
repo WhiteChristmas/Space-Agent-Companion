@@ -174,7 +174,7 @@ def settle_layers(rest, posed, faces):
     raise ValueError("New skirt contacts remain at the seated midpoint")
 
 
-def sculpt():
+def sculpt(refine=None):
     scene = bpy.context.scene
     rig = bpy.data.objects["Outer skirt"].find_armature()
     anim = rig.animation_data
@@ -188,7 +188,8 @@ def sculpt():
     offset = 0
     for label in ("Outer skirt", "Lining"):
         obj = bpy.data.objects[label]
-        assert obj.matrix_world.is_identity and not obj.data.shape_keys
+        assert obj.matrix_world.is_identity
+        assert bool(obj.data.shape_keys) == (refine is not None)
         bones = [rig.pose.bones[g.name] for g in obj.vertex_groups]
         transforms = np.array([
             np.array(b.matrix @ b.bone.matrix_local.inverted(), dtype=float) for b in bones
@@ -206,18 +207,31 @@ def sculpt():
         triangles.append(np.array([f.vertices[:] for f in obj.data.polygons]) + offset)
         pieces.append((obj, rest, posed, linear))
         offset += len(rest)
-    settled = settle_layers(
-        np.concatenate([p[1] for p in pieces]),
-        np.concatenate([p[2] for p in pieces]),
-        np.concatenate(triangles),
-    )
+    if refine is None:
+        settled = settle_layers(
+            np.concatenate([p[1] for p in pieces]),
+            np.concatenate([p[2] for p in pieces]),
+            np.concatenate(triangles),
+        )
+    else:
+        # Refine the saved sculpt in its seated pose, preserving hand edits.
+        current = []
+        for obj, rest, posed, linear in pieces:
+            key = obj.data.shape_keys.key_blocks[KEY]
+            assert key.value == 0
+            delta = np.array([v.co[:] for v in key.data]) - rest
+            current.append(posed + np.einsum("nij,nj->ni", linear, delta))
+        settled = refine(np.concatenate(current))
     offset = 0
     for obj, rest, posed, linear in pieces:
         move = settled[offset:offset + len(rest)] - posed
         offset += len(rest)
         delta = np.linalg.solve(linear, move[:, :, None])[:, :, 0]
-        obj.shape_key_add(name="Basis", from_mix=False)
-        key = obj.shape_key_add(name=KEY, from_mix=False)
+        if refine is None:
+            obj.shape_key_add(name="Basis", from_mix=False)
+            key = obj.shape_key_add(name=KEY, from_mix=False)
+        else:
+            key = obj.data.shape_keys.key_blocks[KEY]
         key.data.foreach_set("co", (rest + delta).astype(np.float32).ravel())
         key.value = 0
     anim.action, anim.action_slot, anim.use_nla, frame = previous

@@ -16,10 +16,11 @@ from whale_joints import FEET, HANDS, weight_map
 BASE = "V24.4 Fitting body"
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
-    "v24.54", "v24.55", "v24.56", "v24.57",
+    "v24.54", "v24.55", "v24.56", "v24.57", "v24.58",
 )
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-DRAPE = VERSION == "v24.57"
+PLEAT = VERSION == "v24.58"
+DRAPE = PLEAT or VERSION == "v24.57"
 BELT = DRAPE or VERSION == "v24.56"
 ROUND_HEM = BELT or VERSION == "v24.55"
 CONTACTS = ROUND_HEM or VERSION == "v24.54"
@@ -557,7 +558,11 @@ def create():
     if ROUND_HEM:
         parent = VERSIONS[VERSIONS.index(VERSION) - 1]
         bpy.ops.wm.open_mainfile(filepath=str(master(parent)), load_ui=False)
-        if DRAPE:
+        if PLEAT:
+            import whale_pleat
+
+            whale_pleat.fit(Portrait(SOURCE).extras["liningAnchors"])
+        elif DRAPE:
             import whale_drape
 
             whale_drape.sculpt()
@@ -878,6 +883,10 @@ def candidate(probe=False):
         result = whale_contacts.verify(obj, check)
         if DRAPE:
             result["drape"] = whale_drape.verify_transition()
+        if PLEAT:
+            import whale_pleat
+
+            result["pleat"] = whale_pleat.verify(src.extras["liningAnchors"])
         return result
 
     src.extras["wardrobe"] = {
