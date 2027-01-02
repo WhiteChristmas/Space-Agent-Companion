@@ -14,12 +14,15 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import com.example.picospatialdemo.pa7f3c912.domain.model.ConnectionPhase
 import com.example.picospatialdemo.pa7f3c912.ui.voice.components.decodePicture
+import com.example.picospatialdemo.pa7f3c912.ui.voice.components.WhaleMorphProbe
 import org.json.JSONObject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.picospatialdemo.pa7f3c912.platform.LaunchActivity
 import com.example.picospatialdemo.pa7f3c912.platform.SpatialApplication
@@ -87,11 +90,45 @@ class MotionSmokeTest {
             .put("uiCallbackP95Ms", millis)
     }
 
+    private fun whalePortraitSha(app: SpatialApplication, asset: String, expected: String): String {
+        val version = DataInputStream(app.assets.open(asset)).use { stream ->
+            val header = ByteArray(20).also { stream.readFully(it) }
+            val length = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(12)
+            require(length in 1..(16 * 1024 * 1024))
+            val json = ByteArray(length).also { stream.readFully(it) }
+            val model = JSONObject(String(json, Charsets.UTF_8))
+            val extras = model.getJSONObject("asset").getJSONObject("extras")
+            assertTrue(extras.getBoolean("vrm"))
+            assertEquals("Whale portrait study $expected", extras.getString("remaster"))
+            assertEquals(48, model.getJSONArray("animations").length())
+            if (expected == "19") {
+                assertFalse(extras.has("whaleDelivery") || extras.has("profile"))
+                19
+            } else {
+                assertEquals("headset", extras.getString("profile"))
+                extras.getInt("whaleDelivery")
+            }
+        }
+        // whaleDelivery identifies the dual-profile format. remaster above
+        // identifies the actual model, including fractional revisions.
+        assertEquals("Unexpected whale delivery", if (expected == "19") 19 else 30, version)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        app.assets.open(asset).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
     /** Run alone in a fresh debug process. All numbers describe the application, not the XR compositor. */
     @Test fun whaleCandidate() {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("whaleCandidate") == "yes")
         val expected = InstrumentationRegistry.getArguments().getString("whaleVersion", "30")
-        val versions = setOf("19", "30", "30.2", "30.3", "30.31", "30.4", "30.41", "30.5", "30.6", "31", "31.1", "31.2", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50")
+        val versions = setOf("19", "30", "30.2", "30.3", "30.31", "30.4", "30.41", "30.5", "30.6", "31", "31.1", "31.2", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51")
         require(expected in versions) { "Expected whaleVersion in $versions" }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
@@ -157,37 +194,7 @@ class MotionSmokeTest {
             assertEquals(ConnectionPhase.DISCONNECTED, vm.uiState.value.phase)
             assertEquals(PetMove.listen, vm.uiState.value.preview?.move)
             // Read the identity after sampling so the probe does not warm the asset cache.
-            val version = DataInputStream(app.assets.open(asset)).use { stream ->
-                val header = ByteArray(20).also { stream.readFully(it) }
-                val length = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(12)
-                require(length in 1..(16 * 1024 * 1024))
-                val json = ByteArray(length).also { stream.readFully(it) }
-                val model = JSONObject(String(json, Charsets.UTF_8))
-                val extras = model.getJSONObject("asset").getJSONObject("extras")
-                assertTrue(extras.getBoolean("vrm"))
-                assertEquals("Whale portrait study $expected", extras.getString("remaster"))
-                assertEquals(48, model.getJSONArray("animations").length())
-                if (expected == "19") {
-                    assertFalse(extras.has("whaleDelivery") || extras.has("profile"))
-                    19
-                } else {
-                    assertEquals("headset", extras.getString("profile"))
-                    extras.getInt("whaleDelivery")
-                }
-            }
-            // whaleDelivery identifies the dual-profile format. remaster above
-            // identifies the actual model, including fractional revisions.
-            assertEquals("Unexpected whale delivery", if (expected == "19") 19 else 30, version)
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            app.assets.open(asset).use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    digest.update(buffer, 0, n)
-                }
-            }
-            val sha = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+            val sha = whalePortraitSha(app, asset, expected)
             Log.i("PortraitPreview", "whaleCandidate version=$expected loadObservedMs=${loaded - start} " +
                 "idleObservedMs=${first - start} seatToWaveObservedMs=$wave waveToListenObservedMs=$listen " +
                 "pssBeforeKiB=$before pssReadyKiB=$ready pssSeatedKiB=$seated pssAfterKiB=$after")
@@ -201,6 +208,99 @@ class MotionSmokeTest {
                 .put("pssSeatedKiB", seated).put("pssAfterKiB", after)
             instrumentation.addResults(Bundle().apply { putString("whaleMeasurement", report.toString()) })
         } finally {
+            send(Event.StopMoves)
+            send(Event.ChangeRole(original.role))
+            send(Event.ChangeIdleStyle(original.idleStyle))
+        }
+    }
+
+    /** SDK weight readback in a fresh offline process. The greeting includes an authored AA vowel. */
+    @Test fun whaleMorphPlayback() {
+        val args = InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("whaleMorphs") == "yes")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as SpatialApplication
+        val vm = app.voiceViewModel
+        val original = vm.uiState.value
+        val power = requireNotNull(app.getSystemService(PowerManager::class.java))
+        assertTrue("Wake the headset before testing", power.isInteractive)
+        assertTrue("Disconnect voice and stop previews first", original.phase == ConnectionPhase.DISCONNECTED &&
+            original.preview == null && original.canPreview)
+        val expected = args.getString("whaleVersion", "51")
+        val asset = "whale-portrait.glb"
+        assertTrue("Missing local whale portrait", asset in app.assets.list("").orEmpty())
+        val report = JSONObject().put("version", expected).put("portraitSha256", whalePortraitSha(app, asset, expected))
+        val sitting = listOf("KneeFold", "SeatedDrape", "ApronEase", "TailLift")
+        val keys = sitting + listOf("GreetingFold", "EA_aa")
+        val frames = LinkedBlockingQueue<Pair<String, Map<String, Float>>>()
+        var samples = 0
+        fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }
+        fun released(weights: Map<String, Float>) = keys.all { weights.getValue(it) <= .04f } &&
+            weights.getValue("shadowScaleX") in .99f..1.01f &&
+            weights.getValue("shadowScaleZ") in .99f..1.01f &&
+            weights.getValue("shadowZ") in -.02f..0.02f
+
+        // Work on the test thread. Save only the matching frames, never microphone input or logcat.
+        fun await(phase: String, clip: String, timeoutMs: Long, matches: (Map<String, Float>) -> Boolean) {
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            var last: Pair<String, Map<String, Float>>? = null
+            while (SystemClock.elapsedRealtime() < deadline) {
+                assertTrue("Display slept during $phase", power.isInteractive)
+                assertEquals(ConnectionPhase.DISCONNECTED, vm.uiState.value.phase)
+                val frame = frames.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                last = frame
+                samples++
+                val (name, weights) = frame
+                if (name != clip) continue
+                assertTrue("Missing or invalid controller values in $phase: $weights",
+                    keys.all { (weights[it] ?: Float.NaN) in 0f..1f } &&
+                        listOf("EA_happy_mouth", "shadowScaleX", "shadowScaleZ", "shadowZ").all {
+                            weights[it]?.isFinite() == true
+                        })
+                if (matches(weights)) {
+                    report.put(phase, JSONObject(weights).put("clip", name))
+                    return
+                }
+            }
+            throw AssertionError("No SDK readback for $phase ($clip). Last frame $last, samples $samples")
+        }
+
+        assertNull(WhaleMorphProbe.observer)
+        try {
+            WhaleMorphProbe.observer = { clip, weights -> frames.offer(clip to weights) }
+            send(Event.ChangeRole(CompanionRole.WHALE))
+            send(Event.ChangeIdleStyle(IdleStyle.PLAYFUL))
+            app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            await("standing", "idle", 90_000, ::released)
+            // The apron opens before the hem settles. All four channels must then hold together.
+            await("unfold", "sitSeiza", 6_000) {
+                it.getValue("ApronEase") > .6f && it.getValue("SeatedDrape") < .05f
+            }
+            await("seated", "sitSeiza", 3_000) { weights ->
+                sitting.all { weights.getValue(it) > .95f } && weights.getValue("GreetingFold") < .01f &&
+                    weights.getValue("shadowScaleX") in 1.41f..1.45f &&
+                    weights.getValue("shadowScaleZ") in 1.70f..1.74f &&
+                    weights.getValue("shadowZ") in -.23f..-.20f
+            }
+            send(Event.PlayMoves(listOf(PetMove.wave), loop = true))
+            await("rising", "sitSeiza", 1_500) { it.getValue("TailLift") in 0.05f..0.9f }
+            await("wave", "wave", 2_000, ::released)
+            send(Event.StopMoves)
+            // The following PLAYFUL routine naturally selects tailGreeting without a debug gesture.
+            await("rest", "idle", 2_000, ::released)
+            await("greeting", "tailGreeting", 6_000) { weights ->
+                weights.getValue("GreetingFold") > .9f && weights.getValue("EA_aa") > .7f &&
+                    weights.getValue("EA_happy_mouth") > .5f &&
+                    sitting.all { weights.getValue(it) < .01f }
+            }
+            await("letGo", "tailGreeting", 2_000) {
+                it.getValue("GreetingFold") < .05f && it.getValue("EA_aa") > .15f
+            }
+            await("closed", "idle", 2_000, ::released)
+            report.put("samples", samples)
+            instrumentation.addResults(Bundle().apply { putString("whaleMorphMeasurement", report.toString()) })
+        } finally {
+            WhaleMorphProbe.observer = null
             send(Event.StopMoves)
             send(Event.ChangeRole(original.role))
             send(Event.ChangeIdleStyle(original.idleStyle))

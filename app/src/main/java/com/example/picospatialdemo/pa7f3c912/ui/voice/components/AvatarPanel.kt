@@ -364,12 +364,6 @@ private class HemJoint(
     }
 }
 
-private data class BlendShapeTarget(
-    val entity: Entity,
-    val controller: BlendShapeControllerComponent,
-    val names: Set<String>,
-)
-
 private fun collectEntities(root: Entity, out: MutableList<Entity>) {
     out.add(root)
     for (child in root.getChildren()) collectEntities(child, out)
@@ -445,6 +439,7 @@ private class LoadedEntityRig(
     val skinnedMesh: Entity?,
     val skeletonPoses: List<Pair<Entity, SkeletonPoseComponent>>,
     val blendShapes: List<BlendShapeTarget>,
+    val meshPlayback: WhaleMeshPlayback?,
     val headJoint: String?,
     val headFlippedY: Boolean,
     val rigPlayer: RigPlayer?,
@@ -464,6 +459,7 @@ private class LoadedEntityRig(
         skinnedMesh = b.skinnedMesh,
         skeletonPoses = b.skeletonPoses,
         blendShapes = blendShapes,
+        meshPlayback = meshPlayback,
         headJoint = b.headJoint,
         headFlippedY = b.headFlippedY,
         rigPlayer = b.animTarget?.asRigPlayer(),
@@ -531,6 +527,7 @@ private fun MascotModelViewport(
 
     val act = petAct(state.mood, state.liveSubtitle, clip)
     val whale = avatar == "whale-portrait.glb"
+    val portraitAssets = LocalContext.current.assets
     val attending = whale && act.whaleAttending
     val activeAction = if (attending) null else state.preview?.move?.name ?: state.action
     val display = rememberMotionDisplay()
@@ -770,7 +767,12 @@ private fun MascotModelViewport(
                     ) else mouth.step(
                         event.deltaTime, voiceVal, currentVowel.value(), currentAct.value == Act.LISTEN
                     )
-                    for (bs in activeRig.blendShapes) {
+                    if (activeRig.meshPlayback != null) {
+                        activeRig.meshPlayback.apply(
+                            blinkVal.takeUnless { clipName in authoredLids },
+                            mouth.takeIf { updateMouth },
+                        )
+                    } else for (bs in activeRig.blendShapes) {
                         if ("EA_blink" in bs.names && clipName !in authoredLids) {
                             bs.controller.setBlendShapeWeight("EA_blink", blinkVal)
                         }
@@ -794,7 +796,9 @@ private fun MascotModelViewport(
                     if (whale) {
                         pointerGaze = GazeTarget()
                         eyeGaze = EyeGazeSample()
-                        for (bs in activeRig.blendShapes) {
+                        if (activeRig.meshPlayback != null) {
+                            activeRig.meshPlayback.reset()
+                        } else for (bs in activeRig.blendShapes) {
                             for (v in Vowel.entries) if (v.key in bs.names) bs.controller.setBlendShapeWeight(v.key, 0f)
                             if ("EA_blink" in bs.names) bs.controller.setBlendShapeWeight("EA_blink", 0f)
                         }
@@ -884,8 +888,9 @@ private fun MascotModelViewport(
                             delay(200)
                             if (!alive) return@SpatialView
                         }
-                        withContext(Dispatchers.IO) {
+                        val tracks = withContext(Dispatchers.IO) {
                             model = Entity.load("asset://$avatar")
+                            if (whale) loadWhaleTracks(portraitAssets, avatar) else null
                         }
                         if (!alive) return@SpatialView
                         val loadedModel = checkNotNull(model)
@@ -956,6 +961,10 @@ private fun MascotModelViewport(
                             skinnedMesh = binding.skinnedMesh,
                             skeletonPoses = binding.skeletonPoses,
                             blendShapes = blendShapes,
+                            meshPlayback = tracks?.let {
+                                val shadow = allEntities.singleOrNull { it.getName() == "ContactShadow" }
+                                WhaleMeshPlayback(it, blendShapes, shadow?.components?.get(TransformComponent::class.java))
+                            },
                             headJoint = binding.headJoint,
                             headFlippedY = binding.headFlippedY,
                             rigPlayer = binding.animTarget?.asRigPlayer(),
@@ -1010,6 +1019,7 @@ private fun MascotModelViewport(
                     feeling = state.feeling,
                     reactionId = state.reactionId,
                     speechLevel = speechLevel,
+                    meshPlayback = activeRig.meshPlayback,
                     nativeFace = activeRig.blendShapes.any { bs -> Vowel.entries.all { it.key in bs.names } },
                     blinkLevel = { eyeGaze.blink },
                     gazeX = { eyeGaze.gazeX },

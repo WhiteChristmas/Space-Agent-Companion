@@ -102,6 +102,7 @@ internal fun seatExitSeconds(at: Float, elapsed: Float): Float {
 @Composable
 internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: Any, role: CompanionRole, act: Act, action: String?, step: Long, style: IdleStyle,
                      onPlaying: (String?) -> Unit, feeling: Feeling, reactionId: Long, speechLevel: () -> Float,
+                     meshPlayback: WhaleMeshPlayback? = null,
                      nativeFace: Boolean = false, blinkLevel: () -> Float = { 0f }, gazeX: () -> Float = { 0f },
                      gazeY: () -> Float = { 0f }, fallback: () -> Unit) {
     val idle = style.takeIf { act == Act.IDLE && action == null }
@@ -135,24 +136,34 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                 library.resume()
                 lastIdleReaction[0] = lastReaction[0]
             }
-            fun config(name: String) = AnimationPlayConfig(
-                transitionDuration = bodyBlendSeconds(role, act, lastClip[0], name),
-                transitionMode = AnimationTransitionMode.CROSSFADE,
-            )
+            fun playBody(name: String): AnimationPlaybackController {
+                val fade = bodyBlendSeconds(role, act, lastClip[0], name)
+                val config = AnimationPlayConfig(
+                    transitionDuration = fade,
+                    transitionMode = AnimationTransitionMode.CROSSFADE,
+                )
+                val controller = checkNotNull(player.playAnimation(clips.getValue(name), config))
+                if (!controller.valid) {
+                    controller.close()
+                    error("Invalid playback controller for $name")
+                }
+                meshPlayback?.start(name, controller, fade)
+                return controller
+            }
             val resting = idle != null
             val automatic = if (lastReaction[0] == reactionId) Feeling.CALM else currentFeeling.value
             val intro = reaction(automatic, style, action, act == Act.TALK, resting)
             if (resting && intro != null) delay(350) // let an incoming speech turn take priority
             if (resting || act == Act.TALK) lastReaction[0] = reactionId
             if (!introPlayed[0] && (resting || act == Act.TALK) && intro != null && intro.name in clips) {
-                val controller = checkNotNull(player.playAnimation(clips.getValue(intro.name), config(intro.name)))
+                val controller = playBody(intro.name)
                 try {
-                    check(controller.valid)
                     playing(intro.name)
                     introPlayed[0] = true
                     Log.i("NaiwaRig", "Reaction ${intro.name}")
                     delay(intro.ms)
                 } finally {
+                    meshPlayback?.stop(controller)
                     controller.close()
                 }
             }
@@ -176,9 +187,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                     newReaction = lastIdleReaction[0] != reactionId,
                 ).also { lastIdleReaction[0] = reactionId }
                 for ((name, duration) in cycle) {
-                    val controller = checkNotNull(player.playAnimation(clips.getValue(name), config(name)))
+                    val controller = playBody(name)
                     try {
-                        check(controller.valid)
                         playing(name)
                         Log.i("NaiwaRig", "Playing $name (${clips.size} clips)")
                         if (name == "sitSeiza" && duration == 10000L) {
@@ -191,7 +201,8 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                                 if (latestRequest.value != request) {
                                     controller.pause()
                                     val exit = System.nanoTime()
-                                    val at = (exit - start) / 1e9f
+                                    val at = if (meshPlayback != null) controller.getTime().coerceIn(0f, 10f)
+                                        else (exit - start) / 1e9f
                                     do {
                                         withFrameNanos { }
                                         val time = seatExitSeconds(at, (System.nanoTime() - exit) / 1e9f)
@@ -204,6 +215,7 @@ internal fun PlayPet(display: StateFlow<Boolean>, player: RigPlayer, modelKey: A
                             if (latestRequest.value != request) return@MotionEffect
                         } else if (duration == 0L) awaitCancellation() else delay(duration)
                     } finally {
+                        meshPlayback?.stop(controller)
                         controller.close()
                     }
                 }

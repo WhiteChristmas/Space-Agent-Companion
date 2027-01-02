@@ -4,11 +4,12 @@ import {createHash} from "node:crypto"
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs"
 import {execFileSync} from "node:child_process"
 import {deliveryFlags,legacyWhaleLod,mobileWhale,pack} from "./whale_mobile.mjs"
+import {splitPicoChannels} from "./whale_pico_channels.mjs"
 
 assert.ok(process.argv.length===2 || (process.argv.length===3 && deliveryFlags.includes(process.argv[2])),
   "Usage: node tools/whale_delivery.mjs ["+deliveryFlags.join(" | ")+"]")
 const version = process.argv[2]?.slice(3) ?? "30"
-const sourceVersion = ({"30":"29", "30.31":"30.3", "33":"32", "35":"34", "36":"34", "46":"45"})[version] ?? version
+const sourceVersion = ({"30":"29", "30.31":"30.3", "33":"32", "35":"34", "36":"34", "46":"45", "51":"50"})[version] ?? version
 const root = "build/portraits/v"+version
 const digest = data => createHash("sha256").update(data).digest("hex")
 
@@ -24,6 +25,7 @@ function profile(source, target) {
     return source.subarray(start,start+v.byteLength)
   })
   if (target === "headset") {
+    if (Number(version) >= 51) splitPicoChannels(doc)
     // Standard glTF emission does not inherit COLOR_0. Keep painted lashes and
     // cheek tint intact even on renderers with no custom lighting support.
     for (const m of doc.materials) {

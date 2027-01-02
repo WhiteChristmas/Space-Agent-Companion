@@ -1,6 +1,7 @@
 // Local, offline turntable. No desktop or headset services are needed.
 import {strict as assert} from "node:assert"
 import {readFileSync, mkdirSync, writeFileSync} from "node:fs"
+import {reviewGlb} from "./whale_pico_channels.mjs"
 import {dirname,join,resolve} from "node:path"
 import {fileURLToPath} from "node:url"
 import {chromium} from "../build/portraits/node_modules/playwright-core/index.mjs"
@@ -198,7 +199,8 @@ try{
     page.on("pageerror",e=>errors.push(e.message))
     page.on("console",e=>{if(e.type()==="error")errors.push(e.text())})
     await page.route("**/*",route=>route.request().url()==="https://local.invalid/model.glb"
-      ?route.fulfill({path:resolve(file)}):route.fulfill({contentType:"text/html",body:"<main/>"}))
+      ?route.fulfill({body:reviewGlb(readFileSync(file)),contentType:"model/gltf-binary"})
+      :route.fulfill({contentType:"text/html",body:"<main/>"}))
     await page.goto("https://local.invalid/")
     await page.addScriptTag({content:js})
     await page.evaluate(()=>window.ready)

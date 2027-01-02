@@ -1,6 +1,7 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
 import {deliveryVersions,groundedStudies} from "./whale_mobile.mjs"
 import {skirtWeights} from "./whale_seated_tracks.mjs"
+import {restorePicoChannels} from "./whale_pico_channels.mjs"
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
 import {checkProfile,irisProbes} from "./whale_profile.mjs"
 import {checkGaze} from "./whale_gaze.mjs"
@@ -15,6 +16,7 @@ import {MeshBVH} from "../build/seatqa/node_modules/three-mesh-bvh/src/index.js"
 const file=process.argv[2]||"app/src/main/assets/whale-portrait.glb"
 const data=fs.readFileSync(file),end=20+data.readUInt32LE(12)
 const j=JSON.parse(data.toString("utf8",20,end))
+restorePicoChannels(j)
 assert.equal(j.asset.extras?.vrm,true,"Expected the VRM whale export")
 const arrays=j.accessors.map(a=>{
   if(a.bufferView==null)return

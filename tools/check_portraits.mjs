@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
 import {readFileSync} from "node:fs"
 import {deliveryFlags,legacyWhaleLod,whaleTriangles} from "./whale_mobile.mjs"
+import {restorePicoChannels} from "./whale_pico_channels.mjs"
 
 const hash=b=>createHash("sha256").update(b).digest("hex")
 const trial=process.argv[2]
@@ -20,6 +21,8 @@ for(const role of trial?["whale"]:["whale","dragon"]){
     const doc=JSON.parse(b.toString("utf8",20,end))
     assert.equal(b.readUInt32LE(8),b.length)
     if(trial){
+      const restored = restorePicoChannels(doc)
+      if (trial === "--v51" && target === "headset") assert.equal(restored, 64)
       assert.equal(doc.asset.extras.remaster,"Whale portrait study "+trial.slice(3))
       assert.equal(doc.asset.extras.whaleDelivery,30)
       assert.equal(doc.asset.extras.profile,target)

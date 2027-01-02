@@ -10,6 +10,7 @@ import {WhaleDynamics} from "../desktop/dynamics.mjs"
 import {GazeExpressionController} from "../desktop/gazeController.mjs"
 import * as behavior from "../desktop/whaleBehavior.mjs"
 import {loadPlayback} from "./whale_playback.mjs"
+import {reviewGlb} from "./whale_pico_channels.mjs"
 
 const sequences=[
   {name:"抬手",at:.4},{name:"停留",at:1.2},{name:"收手",at:2},
@@ -375,7 +376,7 @@ output{font-variant-numeric:tabular-nums}
 <main id="stage"></main>
 <footer><button id="pause">暂停</button><button id="back">上一帧</button><button id="next">下一帧</button>
 <button id="cut">打断首帧</button><input id="timeline" type="range" min="1" aria-label="播放进度"><output id="status">正在加载本地模型…</output></footer>
-<script type="application/octet-stream" id="model">${fs.readFileSync(input).toString("base64")}</script>
+<script type="application/octet-stream" id="model">${reviewGlb(fs.readFileSync(input)).toString("base64")}</script>
 <script>${bundle.outputFiles[0].text}</script></html>`
   fs.writeFileSync(output,html)
 }

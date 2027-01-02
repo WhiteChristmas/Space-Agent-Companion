@@ -10,7 +10,7 @@
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
 | 当前评审母版 | `art-local/whale/v50/whale-v50.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
-| 双端评审包 | `build/portraits/v50/` | [V50 完整几何候选](#whale-v50)、测量记录与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v51/` | [V51 头显播放候选](#whale-v51)、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -665,10 +665,15 @@ node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb
 
 本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
 
+<a id="whale-v51"></a>
+### V51 · 头显播放
+
+**当前候选**　复用下方 V50 母版和原始 GLB。头显独立播放形态和接地阴影，桌面保留标准动画。对照导出命令、Blender 离线回读方式与真机测量见 [V51 播放记录](docs/WHALE_PICO51.md)。导入 Blender 前需恢复头显文件中独立保存的动画通道。后续修改造型时从 V50 母版另存，保持当前双端交付方式。
+
 <a id="whale-v50"></a>
 ### V46 至 V50 · 侧发、口型和提裙问候
 
-**当前候选**　从 [V45](#whale-v45) 继续制作。V46 调整双端起身节奏，直接使用 V45 的几何。V47 至 V50 逐版另存母版，保留 V19 的稳定文件。历史模型和本地素材的准备方式见 [ASSETS.md](ASSETS.md)。每版的对照结果、剩余缺陷和检查范围见 [V46 至 V50](docs/WHALE_46_50.md)。
+**造型基线**　从 [V45](#whale-v45) 继续制作。V46 调整双端起身节奏，直接使用 V45 的几何。V47 至 V50 逐版另存母版，保留 V19 的稳定文件。历史模型和本地素材的准备方式见 [ASSETS.md](ASSETS.md)。每版的对照结果、剩余缺陷和检查范围见 [V46 至 V50](docs/WHALE_46_50.md)。
 
 在仓库根目录用 Blender 5.3.1、Node.js 和已有的 V45 母版、原始候选执行。只在母版缺失时运行 `create`。改动已存在的造型工序时先把试稿另存，再从对应父版重新生成。
 
