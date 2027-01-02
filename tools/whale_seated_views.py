@@ -70,6 +70,25 @@ def front_profile(skirt):
     return dict(tipMm=tip, edgeMm=edge, projectionMm=tip - edge)
 
 
+def belt_detail(scene, cam, out):
+    # Fixed 0.25 mm per pixel at the front waist. Count unobstructed rays
+    # through the original opening separately from the coincident vertex test.
+    cam.rotation_euler = (math.pi / 2, 0, math.pi / 2)
+    cam.location = (4, -0.31, 0.414)
+    cam.data.ortho_scale = 0.18
+    scene.render.resolution_x, scene.render.resolution_y = 720, 360
+    scene.render.filepath = str(out / "belt.png")
+    bpy.ops.render.render(write_still=True)
+    graph = bpy.context.evaluated_depsgraph_get()
+    misses = 0
+    for y in range(-328, -285):
+        for z in range(403, 425):
+            origin = (2, y / 1000, z / 1000)
+            if not scene.ray_cast(graph, origin, (-1, 0, 0))[0]:
+                misses += 1
+    return dict(rays=43 * 22, misses=misses)
+
+
 def render(path):
     if not bpy.app.background or path.suffix.lower() != ".glb":
         raise ValueError("Run in background with a dressed GLB")
@@ -139,6 +158,7 @@ def render(path):
         )
         scene.render.filepath = str(out / (name + ".png"))
         bpy.ops.render.render(write_still=True)
+    report["belt"] = belt_detail(scene, cam, out)
     (out / "bounds.json").write_text(
         json.dumps(report, indent=2, allow_nan=False), encoding="utf8"
     )

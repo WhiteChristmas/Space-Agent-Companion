@@ -14,9 +14,10 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53", "v24.54", "v24.55")
+VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53", "v24.54", "v24.55", "v24.56")
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-ROUND_HEM = VERSION == "v24.55"
+BELT = VERSION == "v24.56"
+ROUND_HEM = BELT or VERSION == "v24.55"
 CONTACTS = ROUND_HEM or VERSION == "v24.54"
 RESHAPE = CONTACTS or VERSION == "v24.53"
 DRESSED = RESHAPE or VERSION == "v24.52"
@@ -550,8 +551,14 @@ def create():
     if path.exists():
         raise FileExistsError(path)
     if ROUND_HEM:
-        bpy.ops.wm.open_mainfile(filepath=str(master("v24.54")), load_ui=False)
-        round_front()
+        parent = "v24.55" if BELT else "v24.54"
+        bpy.ops.wm.open_mainfile(filepath=str(master(parent)), load_ui=False)
+        if BELT:
+            import whale_belt
+
+            whale_belt.fit()
+        else:
+            round_front()
         path.parent.mkdir(exist_ok=True, parents=True)
         bpy.ops.wm.save_as_mainfile(filepath=str(path))
         return
@@ -848,13 +855,22 @@ def candidate(probe=False):
         import whale_contacts
 
         whale_contacts.bake(src, mapping)
+    if BELT:
+        import whale_belt
+
+        band = whale_belt.bake(src, primitive(src, SKIRT, 0), mapping)
+
+    def verify(obj):
+        check = whale_belt.validate_band(band) if BELT else None
+        return whale_contacts.verify(obj, check)
+
     src.extras["wardrobe"] = {
         name: list(parts.values()) for name, parts in PIECES.items()
     }
     src.save(
         VERSION,
         dict(fittingBody=body, source=src.digest, edits=edits),
-        validate_body=whale_contacts.verify if CONTACTS else None,
+        validate_body=verify if CONTACTS else None,
     )
 
 

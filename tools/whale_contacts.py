@@ -323,7 +323,7 @@ def bake(src, mapping):
     )
 
 
-def verify(body):
+def verify(body, check_band=None):
     """Re-imported GLB, using its baked tracks and linear skinning, not the fitting rig."""
     from mathutils.bvhtree import BVHTree
 
@@ -374,7 +374,10 @@ def verify(body):
         peak = 0
         for frame in [*range(int(start), int(end) + 1, 1), end]:
             bpy.context.scene.frame_set(int(frame), subframe=frame - int(frame))
-            m = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+            graph = bpy.context.evaluated_depsgraph_get()
+            if check_band:
+                check_band(name, frame, graph)
+            m = body.evaluated_get(graph).data
             peak = max(peak, fold.value)
             coords = [m.vertices[i].co.copy() for i in ids]
             tree = BVHTree.FromPolygons(coords, local, all_triangles=True)
@@ -391,4 +394,7 @@ def verify(body):
         print(name, peak, samples)
         if name == "sitSeiza":
             assert peak > 0.99
-    return {"samples": samples, "handAndKneeHits": 0}
+    result = {"samples": samples, "handAndKneeHits": 0}
+    if check_band:
+        result["beltHits"] = 0
+    return result

@@ -134,7 +134,8 @@ for(const m of j.meshes)for(const p of m.primitives){
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
 const study=j.asset.extras.remaster
-const roundedHem=study==="Whale portrait study 24.55"
+const fittedBelt=study==="Whale portrait study 24.56"
+const roundedHem=fittedBelt||study==="Whale portrait study 24.55"
 const kneeFold=roundedHem||study==="Whale portrait study 24.54"
 const fittedFeet=kneeFold||["24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53"].some(v=>study==="Whale portrait study "+v)
 // Use the node as well as the material: the tail root shares skirt fabric.
@@ -253,7 +254,20 @@ function prepareSeams(){
       waistPairs.push([3*(torso.offset+i),3*(lower.offset+v)])
     }
   }
-  const allPairs=pairs.concat(liningPairs,waistPairs)
+  const beltPairs=[]
+  if(fittedBelt){
+    const upper=j.nodes.find(n=>n.name==="Body")
+    const bodice=meshes.find(m=>m.primitive===j.meshes[upper.mesh].primitives[0])
+    const anchors=j.asset.extras.beltAnchors
+    assert.equal(anchors.length,25)
+    for(const axis of [0,1])assert.equal(new Set(anchors.map(p=>p[axis])).size,25)
+    for(const [a,b] of anchors){
+      assert.ok(Number.isInteger(a)&&a>=0&&a<pos.length/3)
+      assert.ok(Number.isInteger(b)&&b>=0&&b<bodice.pos.length/3)
+      beltPairs.push([3*(offset+a),3*(bodice.offset+b)])
+    }
+  }
+  const allPairs=pairs.concat(liningPairs,waistPairs,beltPairs)
   let maxGap=0
   return {
     sample(clip,frame){
@@ -263,7 +277,7 @@ function prepareSeams(){
         maxGap=Math.max(maxGap,gap)
       }
     },
-    report(){console.log("Garment seams",{edges:joins.length,pairs:pairs.length,lining:liningPairs.length,waist:waistPairs.length,maxGapMm:maxGap*1000})},
+    report(){console.log("Garment seams",{edges:joins.length,pairs:pairs.length,lining:liningPairs.length,waist:waistPairs.length,belt:beltPairs.length,maxGapMm:maxGap*1000})},
   }
 }
 const trees={}
