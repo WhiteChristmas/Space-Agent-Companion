@@ -60,6 +60,7 @@
 以[质量评审](CHARACTER_ART.md#whale-review)为历史基线。当前执行[大肥鱼精修方案](docs/WHALE_PLAN.md)，以下按制作顺序勾选。真机结果单列。
 
 - [x] [V30.4](CHARACTER_ART.md#whale-accents) · 欢呼、跳舞、跳跃两档各从 50 / 145 降至 0，半帧复验 0 / 285，无新增发梢和飘带接触。另存 V31 两组独立试形对照图。落地实机观感待验。
+- [x] [V30.41](CHARACTER_ART.md#whale-greeting) · 同机位核对侧身招呼，调整回头、虹膜、笑容与领饰。新增下齿穿下巴检查。双端离线回读通过，五向和表情图已留档。
 - [ ] [V30.5](docs/WHALE_PLAN.md#tail) · 对照说话、挥手、待机和倾听，定位余下 37 段共 496 个采样的成因，回放循环与跨动作切换。
 - [ ] [V30.6](docs/WHALE_PLAN.md#seated) · 梳理膝前和后摆褶皱，检查围裙侧缘、尾根出口、鞋跟与打断起身。
 - [ ] [V31](docs/WHALE_PLAN.md#design) · 评审下颌、颈肩和眼形，对照原画校正穿衣轮廓，复测面部形态和全身接触。

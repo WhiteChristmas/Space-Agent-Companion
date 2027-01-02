@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v30.4/whale-v30.4.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 当前评审母版 | `art-local/whale/v30.41/whale-v30.41.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 评审输出 | `build/portraits/v30.3/` | 穿衣候选、预览图、原减面版本及测量记录 |
-| 双端评审包 | `build/portraits/v30.4/` | 完整几何候选与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v30.41/` | 完整几何候选与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -450,6 +450,33 @@ python tools/whale_trial.py --version 30.31
 全动作检查仍按原始采样写入 `tail-contacts.json`。V30.31 和 V30.4 另生成 `tail-accents.json`，逐半帧检查三段动作的外裙、内衬、头发和四件飘带。下裙命中依次从 22/64、54/148、25/73 降到零。左侧飘带原有 100 个命中采样，剩 95 个，未增加其他位置接触。第五节尾骨在三个动作中每半帧最大移动量分别为 38.414、23.022、31.657 毫米，与 V30.31 持平。跳舞最大相邻转角从 2.390° 变为 2.404°。未覆盖设备实时混合与渲染。
 
 V31 试形独立执行 Blender `-P tools/whale_face_study.py -- create` 和 `-- export`，源为 V30.3。A 只调整下颌，中央上提 1.5 毫米，保留 48 个唇缝顶点。B 只调整领口与领饰，最大向下 5 毫米、向前 2.5 毫米。输出 `build/portraits/v31-study/`，两版分别检查静态、23 个形态键与 99 个说话叠加眨眼样本。均未合入 V30.4。
+
+<a id="whale-greeting"></a>
+### V30.41 侧身问候、虹膜和牙齿
+
+按 [ZipZipPipe 鲸鱼女仆原画收录页](https://xn--pssy23gqgbz2d718b.com/works/deepseek202610170005.html)评审。两版都用桌面渲染器、840 × 840 正交画面、`tailGreeting` 第 31 帧（24 帧/秒）、角色偏航 0.24 弧度，不叠加随机注视和说话。近景量取时缩放 3.36，镜头高度 0.60。双眼中心取虹膜 UV 中心最近顶点的投影，原画按可见虹膜估读。过笑口中央垂直于双眼连线量取开口，计入上齿。以下为二维近似值，受画风和透视影响。
+
+| 观察项 | 原画 | V30.4 | V30.41 |
+|---|---:|---:|---:|
+| 两眼中心连线倾角 | 约 17° | 13.7° | 15.9° |
+| 笑口高度 / 双眼间距 | 约 27% | 约 23% | 约 26% |
+
+此次采用[问候修正](tools/whale_greeting.py)。头部在原有动作基础上回转，减轻上睑遮盖，虹膜加深上沿、分开瞳孔和下方反光。保留独立眼骨。招呼首尾回到原姿势。调整金边菱形领针和三颗前襟扣，沿用袖口、手指和裙摆。试稿 A 会继续缩短眼下到颏尖的距离，B 会扩大原画中较窄的颈部空隙，均留作备选。
+
+从 V30.4 母版生成新副本。已有 V30.41 工程时跳过 `create`。其余双端动作、起身、尾裙检查按 V30.31 的流程换用版本号 `30.41`。
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.41 create
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.41 probe
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.41 candidate
+node tools/whale_delivery.mjs --v30.41
+blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_smile.py -- build/portraits/v30.41/desktop/whale-desktop.glb build/portraits/v30.41/headset/whale-portrait.glb
+python tools/whale_trial.py --version 30.41
+```
+
+新候选回读后自动检查下排牙齿与下巴前侧三角面。单独运行[复查脚本](tools/check_whale_smile.py)也能比较旧版。两端各自的问候从 4 / 32 个关键帧相交降至 0，讲话保持 0 / 33。另组合 4 档张口、11 档微笑和 11 档眨眼，从 209 / 484 降至 0。组合为压力测试，不能用来估计日常发生率。此检查只覆盖下齿与下巴，不覆盖全部口腔或设备实时混合。
+
+本机评审目录中的 `compare.png`、`full.png`、`turnaround.png`、`expressions.png` 和 `tiers.png` 分别记录近景、全身、五向、表情和双端资产。最后一张由同一桌面渲染器生成。交互预览为 `whale-v30.41.html`。图片和预览单独保存，以上导出命令不会生成它们。
 
 ## 分版验收
 

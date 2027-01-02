@@ -23,6 +23,7 @@ PASSES = {
     "v30.2": "whale_rear_hem",
     "v30.3": "whale_bow",
     "v30.4": "whale_accents",
+    "v30.41": "whale_greeting",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
@@ -876,7 +877,10 @@ def candidate(probe=False):
         if CONTACTS:
             assert test.pop("Visible skin") > 0
             assert test.pop("Legs and stockings") == 18
-        assert not test
+        # Later passes may already contain garment edits. Moving one skirt
+        # vertex must leave the rest of the authored wardrobe unchanged.
+        assert test == {name: count for name, count in before.items()
+                        if name not in ("Outer skirt", "Lining", "Visible skin", "Legs and stockings")}
         print("isolated edit passed")
         if CLEARANCE:
             check_clips(bpy.data.objects[BASE])

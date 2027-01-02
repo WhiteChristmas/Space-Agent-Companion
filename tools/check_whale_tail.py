@@ -182,7 +182,7 @@ if __name__ == "__main__":
     if not bpy.app.background:
         raise RuntimeError("Run in background Blender with --factory-startup")
     version, target = sys.argv[sys.argv.index("--") + 1:]
-    assert version in ("v30.2", "v30.3", "v30.31", "v30.4")
+    assert version in ("v30.2", "v30.3", "v30.31", "v30.4", "v30.41")
     model = {"desktop": "whale-desktop.glb", "headset": "whale-portrait.glb"}[target]
     folder = Path(__file__).resolve().parents[1] / "build/portraits" / version / target
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -195,11 +195,11 @@ if __name__ == "__main__":
     print("samples", sum(item["samples"] for item in data.values()))
     assert not any(v["flukeFrames"] or v["detachedFrames"] for v in data.values())
     assert not data["sitSeiza"]["lowerFrames"]
-    if version in ("v30.3", "v30.31", "v30.4"):
+    if version in ("v30.3", "v30.31", "v30.4", "v30.41"):
         assert not data["bow"]["lowerFrames"] and not data["bow"]["obstacleFrames"]
-    if version in ("v30.31", "v30.4"):
+    if version in ("v30.31", "v30.4", "v30.41"):
         accents = check_actions(ACCENTS, half_steps=True)
         (folder / "tail-accents.json").write_text(json.dumps(accents, indent=2), encoding="utf8")
-        if version == "v30.4":
+        if version in ("v30.4", "v30.41"):
             validate_accents(accents)
             assert all(not data[name]["lowerFrames"] for name in ACCENTS)
