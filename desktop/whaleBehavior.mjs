@@ -67,9 +67,10 @@ export function whaleRest(clips,round){
 // [seconds from upright, playback speed] measured against skirt and tail travel.
 // Slow down through the wrist turn, then ease the shoulders into standing.
 const holdSpeed=40
+// V46 spreads the steep tail lift across both sides of the wrist turn.
 const exitPhases=[
-  [2.5,holdSpeed],[2.2,33],[2.08,13],[2,7.1],[1.84,5],[1.66,6.3],[1.42,6.2],
-  [1.25,8.4],[.98,9],[.78,8.6],[.5,8],[.36,19],[0,36]
+  [2.5,holdSpeed],[2.2,32.5],[2.08,13.2],[2,7.1],[1.84,5.08],[1.66,6.09],[1.42,6.11],
+  [1.25,8.4],[.98,9.1],[.78,8.7],[.5,8.24],[.36,19],[0,36]
 ]
 export function seatExitSeconds(at,elapsed){
   let distance=Math.max(0,Math.min(at,10-at))

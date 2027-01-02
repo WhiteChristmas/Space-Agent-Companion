@@ -8,7 +8,7 @@ import {deliveryFlags,legacyWhaleLod,mobileWhale,pack} from "./whale_mobile.mjs"
 assert.ok(process.argv.length===2 || (process.argv.length===3 && deliveryFlags.includes(process.argv[2])),
   "Usage: node tools/whale_delivery.mjs ["+deliveryFlags.join(" | ")+"]")
 const version = process.argv[2]?.slice(3) ?? "30"
-const sourceVersion = ({"30":"29", "30.31":"30.3", "33":"32", "35":"34", "36":"34"})[version] ?? version
+const sourceVersion = ({"30":"29", "30.31":"30.3", "33":"32", "35":"34", "36":"34", "46":"45"})[version] ?? version
 const root = "build/portraits/v"+version
 const digest = data => createHash("sha256").update(data).digest("hex")
 

@@ -72,9 +72,10 @@ private data class BodyRequest(
 // [seconds from upright, playback speed] slows the wrist turn, then eases
 // the shoulders into standing.
 private const val HOLD_SPEED = 40f
+// V46 spreads the steep tail lift across both sides of the wrist turn.
 private val exitPhases = listOf(
-    2.5f to HOLD_SPEED, 2.2f to 33f, 2.08f to 13f, 2f to 7.1f, 1.84f to 5f, 1.66f to 6.3f, 1.42f to 6.2f,
-    1.25f to 8.4f, .98f to 9f, .78f to 8.6f, .5f to 8f, .36f to 19f, 0f to 36f,
+    2.5f to HOLD_SPEED, 2.2f to 32.5f, 2.08f to 13.2f, 2f to 7.1f, 1.84f to 5.08f, 1.66f to 6.09f, 1.42f to 6.11f,
+    1.25f to 8.4f, .98f to 9.1f, .78f to 8.7f, .5f to 8.24f, .36f to 19f, 0f to 36f,
 )
 
 internal fun seatExitSeconds(at: Float, elapsed: Float): Float {

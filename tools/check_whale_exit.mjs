@@ -87,7 +87,8 @@ for(const fps of [30,72]){
   assert.ok(settling.every(r=>r.first.skirt<2&&r.first.tail<1),"Abrupt interruption while the drape is settling")
   assert.ok(rows.every(r=>r.first.tail<25&&r.first.skirt<5),"Abrupt seated interruption")
   if(legacy||groundedStudies.has(study)){
-    const limitMm=fps===30?180:78
+    const rebalanced=Number(study.split(" ").at(-1))>=46
+    const limitMm=rebalanced?(fps===30?176:77):(fps===30?180:78)
     assert.ok(rows.every(r=>Math.max(r.peak.skirt,r.peak.tail)<limitMm),
       `Excessive movement after the first frame at ${fps} fps`)
   }

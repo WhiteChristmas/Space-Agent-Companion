@@ -161,15 +161,15 @@ test("interrupted sits start at the actual pose and follow the nearer arc within
   assert.ok(reverse>2.48&&reverse<2.5&&forward>7.5&&forward<7.52)
   assert.ok(seatExitSeconds(5,1/72)<5.03)
   // Cross the slower wrist turn at 1.84 s from two partial starts.
-  assert.ok(Math.abs(seatExitSeconds(2,.1)-1.7896)<1e-6)
-  assert.ok(Math.abs(seatExitSeconds(8,.1)-8.2104)<1e-6)
-  assert.ok(Math.abs(seatExitSeconds(1.9,.1)-1.6636)<1e-6)
-  assert.ok(Math.abs(seatExitSeconds(8.1,.1)-8.3364)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(2,.1)-1.788211)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(8,.1)-8.211789)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(1.9,.1)-1.668329)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(8.1,.1)-8.331671)<1e-6)
   assert.equal(seatExitSeconds(5,.346),10)
 })
 test("settled interruptions share the same wrist and shoulder timings on both arcs",()=>{
   for(const at of [2.5,2.55,2.75,3,4,5,6,7,7.25,7.45,7.5]){
-    for(const [time,pose] of [[.134,1.923780],[.2,1.531830],[.26,1.054476],[.3,.712248],[.345,0]]){
+    for(const [time,pose] of [[.134,1.922560],[.2,1.536631],[.26,1.061872],[.3,.713960],[.345,0]]){
       const t=seatExitSeconds(at,time)
       assert.ok(Math.abs((at<5?t:10-t)-pose)<1e-6)
     }
