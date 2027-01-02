@@ -33,6 +33,8 @@ internal class WhaleMeshPlayback(
         val vowel: Vowel? = Vowel.entries.find { it.key == key },
     )
 
+    val greetingFold: Float get() = tracks.greetingFold
+
     private val bindings = buildList {
         var offset = WhaleTracks.FIRST_WEIGHT
         for ((node, keys) in tracks.meshes) {

@@ -88,5 +88,6 @@ private fun readWhaleTracks(data: ByteBuffer): WhaleTracks? {
         clips[clip.getString("name")] = tracks
     }
     require(targets.isNotEmpty())
-    return WhaleTracks(targets, clips)
+    val grip = doc.getJSONObject("asset").optJSONObject("extras")?.optJSONArray("greetingGrip")
+    return WhaleTracks(targets, clips, gripEnabled = grip != null && grip.length() > 0)
 }

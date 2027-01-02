@@ -120,7 +120,7 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
         }
     }
     private val emphasis = WhaleSpeechMotion()
-    fun step(dt: Float, clip: String?, level: Float, feeling: Feeling) {
+    fun step(dt: Float, clip: String?, level: Float, feeling: Feeling, greetingFold: Float) {
         emphasis.step(dt, clip, level, feeling)
         val changed = clip != lastClip && lastClip != null
         lastClip = clip
@@ -163,7 +163,8 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
             // Bones are registered parent first, so tips see this frame's mid offsets.
             spring.step(b.point, dt, obstacles, nbDelta, if (!b.hair) parent.point else null, b.restLen, parent.spring)
             val delta = spring.relativeOffset(parent.spring)
-            val local = parent.orientation.inverse().rotate(delta) * (1f / parent.scale.coerceAtLeast(.1f))
+            val travel = greetingSpringScale(b.name, greetingFold)
+            val local = parent.orientation.inverse().rotate(delta) * (travel / parent.scale.coerceAtLeast(.1f))
             publish(b, b.bind!! + local)
         }
     }

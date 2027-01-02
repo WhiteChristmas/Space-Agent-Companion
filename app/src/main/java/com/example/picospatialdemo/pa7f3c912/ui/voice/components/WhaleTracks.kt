@@ -34,11 +34,14 @@ internal class WhaleChannel(
 internal class WhaleTracks(
     val meshes: Map<String, List<String>>,
     private val clips: Map<String, List<WhaleChannel>>,
+    gripEnabled: Boolean = false,
 ) {
     val channelCount = clips.values.sumOf { it.size }
     private val rest = FloatArray(FIRST_WEIGHT + meshes.values.sumOf { it.size }).also {
         it.fill(1f, 3, FIRST_WEIGHT)
     }
+    private val foldIndex = if (gripEnabled) meshes.values.flatten().indexOf("GreetingFold") else -1
+    val greetingFold: Float get() = if (foldIndex < 0) 0f else frame[FIRST_WEIGHT + foldIndex]
     private val from = rest.copyOf()
     val frame = rest.copyOf()
     private var current = emptyList<WhaleChannel>()
@@ -74,4 +77,12 @@ internal class WhaleTracks(
     companion object {
         const val FIRST_WEIGHT = 6
     }
+}
+
+/** The pinch spans the fifth and sixth springs. Preserve authored motion and direct input. */
+internal fun greetingSpringScale(joint: String, fold: Float): Float {
+    if (joint != "DS_skirt_5_02" && joint != "DS_skirt_6_02") return 1f
+    if (!fold.isFinite() || fold <= .15f) return 1f
+    val t = ((fold - .15f) / .7f).coerceAtMost(1f)
+    return 1f - .9f * t * t * (3f - 2f * t)
 }

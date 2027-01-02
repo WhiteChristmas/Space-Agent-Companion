@@ -185,7 +185,7 @@ export class WhaleDynamics{
     }
     for(const p of this.points)p.bone.position.copy(p.bind)
   }
-  step(dt,clip){
+  step(dt,clip,greetingFold=0){
     if(!this.root)return
     for(const t of this.turns)t.step(dt,this.clip!=null&&this.clip!==clip)
     this.clip=clip
@@ -222,6 +222,12 @@ export class WhaleDynamics{
       p.bone.position.copy(p.position)
       if(p.parentPoint)p.bone.position.sub(p.parentPoint.lastOffset)
       p.bone.position.applyMatrix4(local)
+      // Only the two springs carrying the pinched fabric are constrained.
+      // Keep solving velocity and collisions so release remains continuous.
+      if((p.name==="DS_skirt_5_02"||p.name==="DS_skirt_6_02")&&Number.isFinite(greetingFold)&&greetingFold>.15){
+        const t=Math.min(1,(greetingFold-.15)/.7)
+        p.bone.position.lerp(p.bind,.9*t*t*(3-2*t))
+      }
     }
   }
 }

@@ -757,8 +757,6 @@ private fun MascotModelViewport(
                     }
                 }
                 val voiceVal = currentSpeechLevel.value().coerceIn(0f, 1f)
-                dynamics?.step(event.deltaTime, currentPlayingClip.value,
-                    if (currentAct.value == Act.TALK) voiceVal else 0f, currentFeeling.value)
                 if (activeRig.blendShapes.isNotEmpty()) {
                     val clipName = currentPlayingClip.value
                     val blinkVal = currentEyeGaze.value.blink.coerceIn(0f, 1f)
@@ -781,6 +779,11 @@ private fun MascotModelViewport(
                         }
                     }
                 }
+                dynamics?.step(
+                    event.deltaTime, currentPlayingClip.value,
+                    if (currentAct.value == Act.TALK) voiceVal else 0f, currentFeeling.value,
+                    activeRig.meshPlayback?.greetingFold ?: 0f,
+                )
             }
             activeRig.postUpdateSub = subscription
             try {

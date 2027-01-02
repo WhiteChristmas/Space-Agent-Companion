@@ -106,7 +106,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
     rim.position.set(-4,3,-3);scene.add(rim)
     let mixer,model,active,frame,last=0,closed=false,curX=0,curY=0,eyeX=0,eyeY=0
     let head,horizontal,vertical,blinker,seatExit=null
-    let dynamics
+    let dynamics,grippedSkirt,foldIndex
     let isVrm=false,headMeshes=[]
     let whale=false,touches,attention,speech=new PreviewSpeech()
     const overrides=[]
@@ -261,7 +261,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
         const pitchSign=isVrm?1:-1
         head.quaternion.multiply(turn.setFromEuler(angles.set(pitchSign*gs.headPitch,gs.headYaw,gs.headRoll)))
       }
-      dynamics?.step(dt,active?.getClip().name)
+      dynamics?.step(dt,active?.getClip().name,grippedSkirt?.morphTargetInfluences?.[foldIndex])
       renderer.render(scene,camera)
     }
     let seatTimer,routine=null,advanceRoutine=false,library
@@ -357,6 +357,12 @@ export function Avatar({pet,modelFile,onPortrait}) {
           bones.set(g.parser.json.nodes[index]?.name??o.name,o)
         })
         if(isVrm)dynamics=new WhaleDynamics(bones)
+        if(g.parser.json.asset.extras?.greetingGrip?.length){
+          model.traverse(o=>{
+            const index=o.morphTargetDictionary?.GreetingFold
+            if(!grippedSkirt&&index!=null){grippedSkirt=o;foldIndex=index}
+          })
+        }
         const spec=isVrm?vrmHemJoints:[
           ["SkirtFront",58,0,0,8],
           ["HemFront",85,0,0,14],

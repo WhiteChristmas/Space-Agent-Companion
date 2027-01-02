@@ -112,6 +112,8 @@ const groups={}
 const meshes=[]
 // V37+ includes sleeves even in forced overlays. Keep --sleeves for old exports.
 const overlays=process.argv.includes("--overlays")
+const checkGrip=process.argv.includes("--grip")
+if(checkGrip)assert.ok(overlays&&j.asset.extras.greetingFold,"--grip requires --overlays and a gathered greeting")
 const follow=process.argv.includes("--follow")
 assert.ok(!follow||!overlays,"Use either the desktop gaze controller or the forced overlay sweep")
 const checkSleeves=!!j.asset.extras.shoulderSupport||(!!j.asset.extras.reach&&!overlays)||follow||process.argv.includes("--sleeves")
@@ -387,6 +389,13 @@ function overlay([yaw,pitch,lift,side]){
 const tracking=[[28,15,0,0],[-28,15,0,0],[28,-15,0,0],[-28,-15,0,0]]
 const pulls=[[0,0,.25,0],[0,0,.5,0],[0,0,.75,0],[0,0,1,0],
   [28,15,1,1],[-28,15,1,-1],[0,0,.5,-1],[0,0,.5,1],[0,0,0,1],[0,0,0,-1]]
+// The little finger can pass through the pleat before the usual 25% pull.
+// Include the approach and release, even outside the nonzero fold weights.
+const lightPulls=[
+  ...Array.from({length:31},(_,i)=>[0,0,(i+1)/100,0]),
+  ...Array.from({length:22},(_,i)=>[0,0,0,-(i+1)/40]),
+]
+let gripSamples=0
 const simulate=process.argv.includes("--dynamics")
 const dynamics=simulate?new WhaleDynamics(new Map(j.nodes.map((n,i)=>[n.name,nodes[i]]))):null
 if(simulate){
@@ -919,6 +928,10 @@ for(const clip of clips){
   const cases=overlays?(canPullHem(clip.name,true)?tracking.concat(pulls):tracking):[null]
   // Include both edges of the short interval when the hand carries the fabric.
   const greetingFold=clip.name==="tailGreeting" && j.asset.extras.greetingFold
+  if(checkGrip&&greetingFold){
+    cases.push(...lightPulls)
+    gripSamples+=(2*count-1)*lightPulls.length
+  }
   const step=overlays&&!greetingFold?Math.max(1,Math.floor((count-1)/8)):.5
   for(let f=overlays?0:-4;f<=count-1;f+=step)for(const test of cases){
     dynamics?.restore()
@@ -944,8 +957,11 @@ for(const clip of clips){
         if(weight<1&&base)o.position.lerp(vec.fromArray(base),1-weight)
       }
     }
+    const sampleKey=keys=>keys?weight*(keys[frame]+(mix?(keys[frame+1]-keys[frame])*mix:0)):0
+    const foldWeight=sampleKey(gatherKeys)
+    const grip=j.asset.extras.greetingGrip?.length?foldWeight:0
     if(test)overlay(test)
-    if(!gaze)dynamics?.step(1/60,clip.name)
+    if(!gaze)dynamics?.step(1/60,clip.name,grip)
     if(emphasis&&speaking.includes(clip.name))
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
     // Trace a continuous pointer path through the desktop controller. Its
@@ -956,10 +972,9 @@ for(const clip of clips){
       const g=gaze.step(dt,{clip:clip.name,pointing:true,x:Math.sin(2.1*time),y:Math.sin(3.2*time)})
       torso.quaternion.multiply(q.setFromEuler(new T.Euler(g.bodyPitch,g.bodyYaw,0)))
       head.quaternion.multiply(q.setFromEuler(new T.Euler(g.headPitch,g.headYaw,g.headRoll)))
-      dynamics?.step(dt,clip.name)
+      dynamics?.step(dt,clip.name,grip)
     }
-    const sampleKey=keys=>keys?weight*(keys[frame]+(mix?(keys[frame+1]-keys[frame])*mix:0)):0
-    update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys),sampleKey(apronKeys),sampleKey(gatherKeys))
+    update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys),sampleKey(apronKeys),foldWeight)
     seams?.sample(clip.name,f)
     checkWaist?.(clip.name,f)
     total++
@@ -1054,6 +1069,10 @@ if(dynamics){
   }
 }
 seams?.report()
+if(checkGrip){
+  assert.ok(gripSamples>0)
+  console.log("Additional light pulls",gripSamples)
+}
 console.log({total,bad,floor,maxFloorGap})
 if(groundedStudies.has(study))assert.ok(Number.isFinite(maxFloorGap)&&maxFloorGap<.006,
   `Seated transition leaves the floor by ${maxFloorGap*1000} mm`)

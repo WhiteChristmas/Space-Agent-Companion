@@ -2,6 +2,7 @@ package com.example.picospatialdemo.pa7f3c912
 
 import com.example.picospatialdemo.pa7f3c912.ui.voice.components.WhaleChannel
 import com.example.picospatialdemo.pa7f3c912.ui.voice.components.WhaleTracks
+import com.example.picospatialdemo.pa7f3c912.ui.voice.components.greetingSpringScale
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -9,7 +10,7 @@ import org.junit.Test
 
 class WhaleTracksTest {
     private val neutral = floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f, 0f, 0f)
-    private fun tracks(): WhaleTracks {
+    private fun tracks(gripEnabled: Boolean = false): WhaleTracks {
         val clock = floatArrayOf(0f, 1f, 3f)
         return WhaleTracks(
             mapOf("Skirt" to listOf("SeatedDrape", "GreetingFold")),
@@ -21,6 +22,7 @@ class WhaleTracksTest {
                 ),
                 "greet" to listOf(WhaleChannel(6, 2, clock, floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f))),
             ),
+            gripEnabled = gripEnabled,
         )
     }
 
@@ -64,6 +66,27 @@ class WhaleTracksTest {
         tracks.reset()
         tracks.sample(2f)
         assertArrayEquals(neutral, tracks.frame, .0001f)
+    }
+
+    @Test fun gripFollowsTheFoldThroughInterruptAndReset() {
+        val legacy = tracks()
+        legacy.start("greet", 0f)
+        legacy.sample(1f)
+        assertEquals(0f, legacy.greetingFold, 0f)
+        val current = tracks(gripEnabled = true)
+        current.start("greet", 0f)
+        current.sample(1f)
+        assertEquals(1f, current.greetingFold, 0f)
+        val joint = "DS_skirt_5_02"
+        assertEquals(.1f, greetingSpringScale(joint, current.greetingFold), .0001f)
+        assertEquals(.1f, greetingSpringScale("DS_skirt_6_02", 1f), .0001f)
+        assertEquals(1f, greetingSpringScale("DS_skirt_1_02", 1f), 0f)
+        assertEquals(1f, greetingSpringScale(joint, Float.NaN), 0f)
+        current.start("wave", .2f)
+        current.sample(.1f)
+        assertEquals(.55f, greetingSpringScale(joint, current.greetingFold), .0001f)
+        current.reset()
+        assertEquals(1f, greetingSpringScale(joint, current.greetingFold), 0f)
     }
 
     @Test fun rejectsInvalidTimelinesAndInterleaving() {

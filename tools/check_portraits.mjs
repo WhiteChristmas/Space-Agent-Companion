@@ -22,7 +22,16 @@ for(const role of trial?["whale"]:["whale","dragon"]){
     assert.equal(b.readUInt32LE(8),b.length)
     if(trial){
       const restored = restorePicoChannels(doc)
-      if (trial === "--v51" && target === "headset") assert.equal(restored, 64)
+      const version = Number(trial.slice(3))
+      assert.equal(restored, version >= 51 && target === "headset" ? 64 : 0)
+      if (version >= 52) {
+        const grip = doc.asset.extras.greetingGrip
+        assert.equal(new Set(grip).size, 10)
+        const greeting = doc.animations.find(a => a.name === "tailGreeting")
+        const rotations = greeting.channels.filter(c => c.target.path === "rotation")
+          .map(c => doc.nodes[c.target.node].name)
+        for (const name of grip) assert.ok(name.endsWith(".R") && rotations.includes(name), name)
+      }
       assert.equal(doc.asset.extras.remaster,"Whale portrait study "+trial.slice(3))
       assert.equal(doc.asset.extras.whaleDelivery,30)
       assert.equal(doc.asset.extras.profile,target)

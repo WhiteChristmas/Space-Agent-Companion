@@ -102,7 +102,10 @@ def greeting_pose():
         yield scene, body, skirt, action.frame_range[1]
     finally:
         if channel:
-            channel.action, channel.action_slot, channel.use_nla = saved
+            channel.action = saved[0]
+            if saved[0] is not None:
+                channel.action_slot = saved[1]
+            channel.use_nla = saved[2]
         for key, muted in keys:
             key.mute = muted
         for bone, basis in bases:

@@ -134,3 +134,34 @@ test("cloth neighbor-pleat coupling propagates deflection and respects arc lengt
     assert.equal(bad.length(), 0)
   }
 })
+
+test("pinch limits just two springs, including while a greeting fades out", () => {
+  const make=()=>{
+    const root=new Bone(),hips=new Bone()
+    root.add(hips)
+    const bones=new Map([["hips",hips]])
+    for(const n of [1,5,6]){
+      const joint=new Bone()
+      joint.position.set(.01*n,.7,.04)
+      hips.add(joint)
+      bones.set("DS_skirt_"+n+"_02",joint)
+    }
+    return new WhaleDynamics(bones)
+  }
+  const reference=make(),pinned=make()
+  for(const [clip,weight,travel] of [
+    ["tailGreeting",0,1],["tailGreeting",1,.1],["wave",.5,.55],["wave",0,1],["wave",NaN,1],
+  ]){
+    reference.restore()
+    pinned.restore()
+    reference.step(1/60,clip)
+    pinned.step(1/60,clip,weight)
+    for(const [name,p] of pinned.pointByName){
+      const other=reference.pointByName.get(name)
+      const free=other.bone.position.distanceTo(other.bind)
+      assert.ok(free>0)
+      const ratio=p.bone.position.distanceTo(p.bind)/free
+      assert.ok(Math.abs(ratio-(name==="DS_skirt_1_02"?1:travel))<1e-7)
+    }
+  }
+})
