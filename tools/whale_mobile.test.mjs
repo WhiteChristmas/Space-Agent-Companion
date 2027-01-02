@@ -1,6 +1,48 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {compactWhalePart, hairLocks} from "./whale_mobile.mjs"
+import {compactWhalePart, hairLocks, legacyWhaleLod, mobileWhale, pack, whaleTriangles} from "./whale_mobile.mjs"
+
+test("only archived reduced candidates opt into the old LOD", () => {
+  for (const version of ["30","30.2","30.3"]) assert.equal(legacyWhaleLod(version),true)
+  for (const version of ["30.31","30.4","31"]) assert.equal(legacyWhaleLod(version),false)
+})
+
+function indexedMesh(count) {
+  const indices = new Uint32Array(count)
+  for (let i = 0; i < count; i++) indices[i] = i % 3
+  const chunks = [Buffer.from(indices.buffer), Buffer.alloc(36)]
+  const doc = {
+    asset:{version:"2.0",extras:{vrm:true}}, buffers:[{}], bufferViews:[{buffer:0},{buffer:0}],
+    meshes:[{primitives:[{attributes:{POSITION:1},indices:0}]}],
+    accessors:[
+      {bufferView:0,componentType:5125,count,type:"SCALAR"},
+      {bufferView:1,componentType:5126,count:3,type:"VEC3"}
+    ]
+  }
+  return {doc, chunks, indices}
+}
+
+test("headset geometry preserves the source above both former triangle ceilings", async () => {
+  const {doc,chunks} = indexedMesh(320001 * 3)
+  const source = pack(doc,chunks)
+  const expected = Buffer.from(source)
+  assert.deepEqual(await mobileWhale(source), expected)
+  assert.equal(whaleTriangles(doc,i=>chunks[i]), 320001)
+})
+
+test("triangle reporting rejects truncated, incomplete or out-of-range indices", async () => {
+  const {doc,chunks,indices} = indexedMesh(6)
+  const check = () => whaleTriangles(doc,i=>chunks[i])
+  assert.equal(check(), 2)
+  doc.accessors[0].count = 5
+  assert.throws(check, /triangle/)
+  doc.accessors[0].count = 9
+  assert.throws(check, /truncated/)
+  doc.accessors[0].count = 6
+  indices[4] = 3
+  assert.throws(check, /vertex/)
+  await assert.rejects(mobileWhale(pack(doc,chunks)), /vertex/)
+})
 
 test("front fringe and oblique silhouettes are protected independently in each height band", () => {
   const ring = y => [-.2,y,0, .2,y,0, 0,y,-.2, 0,y,.4, .18,y,.3, 0,y,0, 0,y,.28]

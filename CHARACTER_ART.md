@@ -9,8 +9,8 @@
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
 | 当前评审母版 | `art-local/whale/v30.3/whale-v30.3.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
-| 评审输出 | `build/portraits/v30.3/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
-| 双端评审包 | `build/portraits/v30.3/` | 私有双档 GLB、试装包、近景和动作回放 |
+| 评审输出 | `build/portraits/v30.3/` | 穿衣候选、预览图、原减面版本及测量记录 |
+| 双端评审包 | `build/portraits/v30.31/` | 从 V30.3 母版导出的完整几何候选与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -425,7 +425,26 @@ blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -
 
 鞠躬的最低接触裙片中心从 353.796 提升至 540.197 毫米，峰值接触三角形对从 787 降至 446。上裙仍有尾根穿出处。44 段动作未测出尾鳍与裙面相交。除跪坐、鞠躬之外的下裙接触只记录待修帧，头发和飘带在此脚本中仅检查鞠躬。实际物理叠加与动作切换需另测。
 
+<a id="whale-full-geometry"></a>
+### V30.31 头显保留母版几何
+
+使用 V30.3 已导出的 `whale-v30.3.glb`，无需另建 Blender 工程。以下命令在仓库根目录执行。输出单独保存在 `build/portraits/v30.31/`，不覆盖 V30.3 或稳定模型。
+
+```powershell
+node tools/whale_delivery.mjs --v30.31
+node tools/check_portraits.mjs --v30.31
+blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v30.31 desktop
+blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v30.31 headset
+python tools/whale_trial.py --version 30.31
+```
+
+大肥鱼的头显和电脑导出都取消三角形总数限制。完整几何模式保留原始顶点和索引，校验所有网格属性、形态、骨架和动画数据在双端一致。仍检查索引类型、越界、缓冲区和三角形完整性。V30、V30.2、V30.3 按原命令复现旧减面，便于同机对照。
+
+两端均为 134,399 个三角形。头显相较 V30.3 保留了 13,368 个头发、648 个飘带和 482 个接触阴影三角形，仍沿用头显材质和贴图处理。未改脸部或动作。按 V30 的基础、叠加和起身命令复测，设备测试指定 `-e whaleVersion 30.31`，比较时加 `--v30.31`。查看[完整计划](docs/WHALE_PLAN.md#device)后再决定是否需要局部减面。
+
 ## 分版验收
+
+V30.3 之后的计划见[精修方案与验收条件](docs/WHALE_PLAN.md)。[接触分布](docs/WHALE_PLAN.md#baseline)对应 V30.3 两档候选，新增采样与该基线分开统计。完成状态以[任务书](TASKS.md#whale-next)为准。
 
 | 版本 | 制作内容 | 评审重点 |
 |---|---|---|

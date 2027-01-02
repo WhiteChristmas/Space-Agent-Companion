@@ -3,12 +3,12 @@ import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs"
 import {execFileSync} from "node:child_process"
-import {mobileWhale,pack} from "./whale_mobile.mjs"
+import {legacyWhaleLod,mobileWhale,pack} from "./whale_mobile.mjs"
 
-assert.ok(process.argv.length===2 || (process.argv.length===3 && ["--v30.2","--v30.3"].includes(process.argv[2])),
-  "Usage: node tools/whale_delivery.mjs [--v30.2 | --v30.3]")
+assert.ok(process.argv.length===2 || (process.argv.length===3 && ["--v30.2","--v30.3","--v30.31"].includes(process.argv[2])),
+  "Usage: node tools/whale_delivery.mjs [--v30.2 | --v30.3 | --v30.31]")
 const version = process.argv[2]?.slice(3) ?? "30"
-const sourceVersion = version==="30" ? "29" : version
+const sourceVersion = ({"30":"29", "30.31":"30.3"})[version] ?? version
 const root = "build/portraits/v"+version
 const digest = data => createHash("sha256").update(data).digest("hex")
 
@@ -58,7 +58,7 @@ function profile(source, target) {
 
 const input = readFileSync(`build/portraits/v${sourceVersion}/whale-v${sourceVersion}.glb`)
 const desktop = profile(input,"desktop")
-const headset = profile(await mobileWhale(input),"headset")
+const headset = profile(await mobileWhale(input,{legacyLod:legacyWhaleLod(version)}),"headset")
 for (const name of ["headset","desktop"]) mkdirSync(root+"/"+name,{recursive:true})
 writeFileSync(root+"/headset/whale-portrait.glb",headset)
 writeFileSync(root+"/desktop/whale-desktop.glb",desktop)

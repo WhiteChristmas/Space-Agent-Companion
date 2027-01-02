@@ -11,8 +11,7 @@ import {existsSync,readFileSync,writeFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {MeshoptSimplifier as opt} from "../build/portraits/node_modules/meshoptimizer/index.js"
 
-// Keep the spatial app within its existing budget. The high detail desktop
-// variant stays under ignored build/ and is tied to its matching mobile GLB.
+// Legacy Tripo simplification targets. The Blender whale is built separately.
 const desktop=process.argv.includes("--desktop")
 const budget=desktop?320000:120000
 const sha256=data=>createHash("sha256").update(data).digest("hex")
@@ -47,7 +46,7 @@ for(const [name,[role,hash]] of Object.entries(sources)){
   }
   const simplifyBudget=role==="whale"?budget-7000:budget
   const [indices,err]=opt.simplifyWithAttributes(faces,pos,3,attributes,5,[1,1,1,.4,.4],null,simplifyBudget*3,.03,["RegularizeLight","PreserveFolds"])
-  if(indices.length>simplifyBudget*3)throw Error("Triangle budget exceeded: "+indices.length/3)
+  if(role==="dragon"&&indices.length>simplifyBudget*3)throw Error("Triangle budget exceeded: "+indices.length/3)
   const [remap,count]=opt.compactMesh(indices)
   console.log(role,count,"vertices",indices.length/3,"triangles",err)
   const texture=file.subarray(end+8,end+8+views[0].byteLength)

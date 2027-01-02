@@ -25,9 +25,9 @@ test("release metadata matches both clients, project guidance and changelog",()=
 })
 
 test("contributor documentation links resolve locally",()=>{
-  for(const file of ["README.md","CONTRIBUTING.md","DEVELOPMENT.md","ROADMAP.md","ASSETS.md","SECURITY.md","CHANGELOG.md"]){
+  for(const file of ["README.md","CONTRIBUTING.md","DEVELOPMENT.md","ROADMAP.md","ASSETS.md","SECURITY.md","CHANGELOG.md","TASKS.md","CHARACTER_ART.md","docs/WHALE_PLAN.md"]){
     for(const [,link] of read(file).matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)){
-      if(!/^[a-z]+:/i.test(link))assert.ok(existsSync(resolve(root,link)),file+" → "+link)
+      if(!/^[a-z]+:/i.test(link))assert.ok(existsSync(resolve(root,dirname(file),link)),file+" → "+link)
     }
   }
 })
@@ -85,7 +85,9 @@ for(const role of ["whale","dragon"]){
     const prim=doc.meshes[0].primitives[0]
     if(local){
       assert.ok(doc.images[0].mimeType.startsWith("image/"))
-      assert.ok(doc.accessors[prim.indices].count<=360000)
+      const indices=doc.accessors[prim.indices].count
+      assert.ok(indices>0 && indices%3===0)
+      if(role==="dragon")assert.ok(indices<=360000)
       assert.ok(read("desktop/index.html").includes("connect-src 'self' blob:"))
       if(role==="dragon"&&!doc.animations?.length)return // older local static export
     }

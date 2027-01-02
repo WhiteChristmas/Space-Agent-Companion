@@ -33,6 +33,12 @@ test("V30.2 must be explicitly requested and cannot be confused with V30", () =>
   assert.equal(load.V30,undefined)
 })
 
+test("source geometry has separate measurements from the reduced bow candidate", () => {
+  assert.throws(()=>compareTrials(run(19),run(30.3),30.31))
+  assert.throws(()=>compareTrials(run(19),run(30.31),30.3))
+  assert.equal(compareTrials(run(19),run(30.31),30.31)[0]["V30.31"],901)
+})
+
 test("bow candidate measurements must not be paired with the rear hem candidate", () => {
   assert.throws(()=>compareTrials(run(19),run(30.2),30.3))
   assert.throws(()=>compareTrials(run(19),run(30.3),30.2))

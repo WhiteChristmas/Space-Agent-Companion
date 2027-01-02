@@ -2,11 +2,12 @@
 import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
 import {readFileSync} from "node:fs"
+import {legacyWhaleLod,whaleTriangles} from "./whale_mobile.mjs"
 
 const hash=b=>createHash("sha256").update(b).digest("hex")
 const trial=process.argv[2]
-assert.ok(!trial || (["--v30","--v30.2","--v30.3"].includes(trial) && process.argv.length===3),
-  "Usage: node tools/check_portraits.mjs [--v30 | --v30.2 | --v30.3]")
+assert.ok(!trial || (["--v30","--v30.2","--v30.3","--v30.31"].includes(trial) && process.argv.length===3),
+  "Usage: node tools/check_portraits.mjs [--v30 | --v30.2 | --v30.3 | --v30.31]")
 const root=trial && "build/portraits/"+trial.slice(2)
 for(const role of trial?["whale"]:["whale","dragon"]){
   const mobile=readFileSync((trial?root+"/headset/":"app/src/main/assets/")+role+"-portrait.glb")
@@ -14,7 +15,7 @@ for(const role of trial?["whale"]:["whale","dragon"]){
   const pc=readFileSync(path)
   assert.equal(readFileSync(path+".sha256","utf8").trim(),hash(mobile)+" "+hash(pc))
   let texture,clips,rigHash
-  for(const [target,b,limit] of [["headset",mobile,120000],["desktop",pc,320000]]){
+  for(const [target,b] of [["headset",mobile],["desktop",pc]]){
     const end=20+b.readUInt32LE(12)
     const doc=JSON.parse(b.toString("utf8",20,end))
     assert.equal(b.readUInt32LE(8),b.length)
@@ -30,9 +31,7 @@ for(const role of trial?["whale"]:["whale","dragon"]){
         assert.ok(start+v.byteLength<=b.length)
         return b.subarray(start,start+v.byteLength)
       }
-      let triTotal=0
-      for(const m of doc.meshes)for(const p of m.primitives)triTotal+=doc.accessors[p.indices].count/3
-      assert.ok(triTotal<=limit,`VRM triangle count ${triTotal} > ${limit}`)
+      const triTotal=whaleTriangles(doc,bytes)
       const names=(doc.animations||[]).map(a=>a.name)
       texture??=hash(bytes(doc.images[0].bufferView))
       clips??=names
@@ -45,7 +44,7 @@ for(const role of trial?["whale"]:["whale","dragon"]){
       assert.equal(hairParts.length,1,"Hair should use one primitive")
       const hair=hairParts[0]
       const count=doc.accessors[hair.attributes.POSITION].count
-      assert.ok(count>19206&&count<65536)
+      assert.ok(count>19206)
       for(const attr of Object.values(hair.attributes))assert.equal(doc.accessors[attr].count,count)
       assert.ok(doc.accessors[hair.indices].max[0]<count)
       const irisNode=doc.nodes.find(n=>n.name==="WhaleIris")
@@ -71,14 +70,17 @@ for(const role of trial?["whale"]:["whale","dragon"]){
           include(s.input)
           include(s.output)
         }
-        for(const part of [...headMesh.primitives,iris]){
+        // Full-geometry candidates must match across all mesh streams, including hair.
+        const parts=legacyWhaleLod(trial.slice(3))?[...headMesh.primitives,iris]:doc.meshes.flatMap(m=>m.primitives)
+        h.update(JSON.stringify(parts))
+        for(const part of parts){
           include(part.indices)
           Object.values(part.attributes).forEach(include)
           for(const morph of part.targets||[])Object.values(morph).forEach(include)
         }
         const digest=h.digest("hex")
         rigHash??=digest
-        assert.equal(digest,rigHash,"V30 rig, face or animation drift between clients")
+        assert.equal(digest,rigHash,"V30 rig, geometry or animation drift between clients")
       }
       const headSkin=doc.skins[headNode.skin]
       const eyeLNode=doc.nodes.findIndex(n=>n.name==="eye.L")
@@ -237,7 +239,7 @@ for(const role of trial?["whale"]:["whale","dragon"]){
       assert.ok(max<pos.count)
       triTotal+=idx.count/3
     }
-    assert.ok(triTotal<=limit)
+    if(role==="dragon")assert.ok(triTotal<=(target==="headset"?120000:320000))
     const xyz=bytes(pos.bufferView),normals=bytes(doc.accessors[attr.NORMAL].bufferView)
     let face=0
     for(let i=0;i<pos.count;i++){

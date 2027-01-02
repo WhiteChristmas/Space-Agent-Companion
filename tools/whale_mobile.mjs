@@ -1,15 +1,17 @@
-// Mobile geometry for the Blender whale. Keep the face, body, dress, fringe
-// outline, fluke and every mesh with animated shape keys at source resolution.
+// Keep the Blender geometry by default. The legacy LOD is only for reproducing
+// earlier candidates and comparing them on the same device.
 import assert from "node:assert/strict"
 
 const widths = {SCALAR:1, VEC2:2, VEC3:3, VEC4:4}
 const types = {5121:Uint8Array, 5123:Uint16Array, 5125:Uint32Array, 5126:Float32Array}
-const limits = new Map([
+const legacyTargets = new Map([
   ["Hair", 27500],
   ["Spring_63_ribbon_left_tail", 650],
   ["Spring_64_ribbon_right_tail", 650],
   ["ContactShadow", 310],
 ])
+
+export const legacyWhaleLod = version => ["30", "30.2", "30.3"].includes(version)
 
 // Collapse to existing vertices only. Use the same remap for all streams,
 // including the exact four JOINTS and WEIGHTS values on each retained point.
@@ -80,7 +82,7 @@ function reduce(opt, name, attrs, indices) {
   }
   const [simplified] = opt.simplifyWithAttributes(
     Uint32Array.from(indices), pos, 3, features, weights.length, weights, locks,
-    limits.get(name) * 3, .01, ["LockBorder", "PreserveFolds", "RegularizeLight"]
+    legacyTargets.get(name) * 3, .01, ["LockBorder", "PreserveFolds", "RegularizeLight"]
   )
   return compactWhalePart(attrs, simplified, locks)
 }
@@ -103,7 +105,30 @@ export function pack(doc, chunks) {
   return Buffer.concat([header, json, padding, binHeader, ...bin])
 }
 
-export async function mobileWhale(input) {
+// Report triangle count independently of mesh size. Check real indices, not
+// just accessor.max, so a damaged high-detail export cannot pass silently.
+export function whaleTriangles(doc, bytes) {
+  let total = 0
+  for (const mesh of doc.meshes) for (const part of mesh.primitives) {
+    const positions = doc.accessors[part.attributes.POSITION]
+    const idx = doc.accessors[part.indices]
+    assert.ok((part.mode ?? 4) === 4 && idx?.type === "SCALAR" &&
+      Number.isSafeInteger(idx.count) && idx.count > 0 && idx.count % 3 === 0, "Invalid triangle list")
+    assert.ok(positions?.type === "VEC3" && Number.isSafeInteger(positions.count) && positions.count > 0)
+    const Type = types[idx.componentType]
+    assert.ok(Type && Type !== Float32Array && !idx.sparse && !doc.bufferViews[idx.bufferView].byteStride)
+    const data = bytes(idx.bufferView), offset = idx.byteOffset ?? 0
+    assert.ok(Number.isSafeInteger(offset) && offset >= 0 &&
+      offset + idx.count * Type.BYTES_PER_ELEMENT <= data.length, "Index buffer truncated")
+    const indices = new Type(data.buffer, data.byteOffset + offset, idx.count)
+    for (const i of indices) assert.ok(i < positions.count, "Invalid vertex index")
+    total += idx.count / 3
+  }
+  assert.ok(total > 0, "Missing whale geometry")
+  return total
+}
+
+export async function mobileWhale(input, {legacyLod = false} = {}) {
   assert.equal(input.readUInt32LE(0), 0x46546c67)
   assert.equal(input.readUInt32LE(4), 2)
   assert.equal(input.readUInt32LE(8), input.length)
@@ -119,6 +144,8 @@ export async function mobileWhale(input) {
     assert.ok(view.buffer === 0 && start + view.byteLength <= input.length)
     return input.subarray(start, start + view.byteLength)
   })
+  whaleTriangles(doc, index => chunks[index])
+  if (!legacyLod) return input
 
   function read(index) {
     const a = doc.accessors[index], v = doc.bufferViews[a.bufferView]
@@ -147,7 +174,7 @@ export async function mobileWhale(input) {
 
   const {MeshoptSimplifier:opt} = await import("../build/portraits/node_modules/meshoptimizer/index.js")
   await opt.ready
-  for (const name of limits.keys()) {
+  for (const name of legacyTargets.keys()) {
     const node = doc.nodes.find(n => n.name === name)
     assert.ok(node?.mesh != null, "Missing mobile source mesh: " + name)
     const parts = doc.meshes[node.mesh].primitives.filter(p =>
@@ -165,9 +192,5 @@ export async function mobileWhale(input) {
     for (const [key, data] of Object.entries(result.attributes)) replace(part.attributes[key], data)
     replace(part.indices, result.indices)
   }
-  const total = doc.meshes.flatMap(m => m.primitives).reduce(
-    (n, p) => n + doc.accessors[p.indices].count / 3, 0
-  )
-  assert.ok(total <= 120000, "Mobile triangle budget exceeded: " + total)
   return pack(doc, chunks)
 }
