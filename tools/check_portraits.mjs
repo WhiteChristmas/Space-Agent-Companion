@@ -4,16 +4,22 @@ import {createHash} from "node:crypto"
 import {readFileSync} from "node:fs"
 
 const hash=b=>createHash("sha256").update(b).digest("hex")
-for(const role of ["whale","dragon"]){
-  const mobile=readFileSync("app/src/main/assets/"+role+"-portrait.glb")
-  const path="build/portraits/"+role+"-desktop.glb"
+const trial=process.argv.includes("--v30")
+for(const role of trial?["whale"]:["whale","dragon"]){
+  const mobile=readFileSync((trial?"build/portraits/v30/headset/":"app/src/main/assets/")+role+"-portrait.glb")
+  const path=(trial?"build/portraits/v30/desktop/":"build/portraits/")+role+"-desktop.glb"
   const pc=readFileSync(path)
   assert.equal(readFileSync(path+".sha256","utf8").trim(),hash(mobile)+" "+hash(pc))
-  let texture,clips
+  let texture,clips,rigHash
   for(const [target,b,limit] of [["headset",mobile,120000],["desktop",pc,320000]]){
     const end=20+b.readUInt32LE(12)
     const doc=JSON.parse(b.toString("utf8",20,end))
     assert.equal(b.readUInt32LE(8),b.length)
+    if(trial){
+      assert.equal(doc.asset.extras.whaleDelivery,30)
+      assert.equal(doc.asset.extras.profile,target)
+      assert.equal(doc.asset.extras.vrm,true)
+    }
     if(role==="whale"&&doc.asset?.extras?.vrm===true){
       const bytes=i=>{
         const v=doc.bufferViews[i],start=end+8+(v.byteOffset||0)
@@ -47,6 +53,29 @@ for(const role of ["whale","dragon"]){
       assert.ok(headMesh&&headMesh.extras.targetNames.length>=20,"VRM missing Head morph targets")
       assert.ok(headMesh.extras.targetNames.includes("EA_aa"),"VRM missing EA_aa")
       const headNode=doc.nodes.find(n=>n.mesh!==undefined&&doc.meshes[n.mesh]===headMesh)
+      if(trial){
+        // Clip names alone won't catch a stale wrist curve or a dropped blink.
+        const h=createHash("sha256")
+        h.update(JSON.stringify([doc.animations,doc.nodes,doc.skins,headMesh,iris]))
+        const include=i=>{
+          const accessor=doc.accessors[i]
+          h.update(JSON.stringify(accessor))
+          h.update(bytes(accessor.bufferView))
+        }
+        for(const skin of doc.skins)include(skin.inverseBindMatrices)
+        for(const clip of doc.animations)for(const s of clip.samplers){
+          include(s.input)
+          include(s.output)
+        }
+        for(const part of [...headMesh.primitives,iris]){
+          include(part.indices)
+          Object.values(part.attributes).forEach(include)
+          for(const morph of part.targets||[])Object.values(morph).forEach(include)
+        }
+        const digest=h.digest("hex")
+        rigHash??=digest
+        assert.equal(digest,rigHash,"V30 rig, face or animation drift between clients")
+      }
       const headSkin=doc.skins[headNode.skin]
       const eyeLNode=doc.nodes.findIndex(n=>n.name==="eye.L")
       const eyeRNode=doc.nodes.findIndex(n=>n.name==="eye.R")
@@ -58,7 +87,37 @@ for(const role of ["whale","dragon"]){
       const ids=new Set()
       for(let i=0;i<eyeJoints.count;i++)ids.add(eyeJoints.componentType===5123?data.readUInt16LE(i*8):data[i*4])
       assert.deepEqual(ids,new Set([eyeLSkin,eyeRSkin]),"Iris mesh must follow both eye bones")
-      {
+      const painted19=doc.asset.extras.remaster==="Whale portrait study 19"
+      if(trial||painted19){
+        // Both studies have dedicated iris geometry. The face must not follow gaze.
+        const weights=doc.accessors[iris.attributes.WEIGHTS_0]
+        assert.equal(weights.componentType,5126)
+        assert.equal(weights.count,eyeJoints.count)
+        const values=bytes(weights.bufferView)
+        const counts=new Map([[eyeLSkin,0],[eyeRSkin,0]])
+        for(let i=0;i<eyeJoints.count;i++){
+          const joint=eyeJoints.componentType===5123?data.readUInt16LE(i*8):data[i*4]
+          assert.equal(values.readFloatLE(i*16),1)
+          for(let j=1;j<4;j++)assert.equal(values.readFloatLE(i*16+4*j),0)
+          counts.set(joint,counts.get(joint)+1)
+        }
+        assert.equal(counts.get(eyeLSkin),counts.get(eyeRSkin))
+        assert.ok(counts.get(eyeLSkin)>=85)
+        for(const prim of headMesh.primitives){
+          const joints=doc.accessors[prim.attributes.JOINTS_0]
+          const stream=bytes(joints.bufferView)
+          const weights=doc.accessors[prim.attributes.WEIGHTS_0]
+          const values=bytes(weights.bufferView)
+          assert.equal(weights.componentType,5126)
+          assert.equal(weights.count,joints.count)
+          for(let i=0;i<joints.count;i++){
+            const j=joints.componentType===5123?stream.readUInt16LE(i*8):stream[i*4]
+            assert.equal(doc.nodes[headSkin.joints[j]].name,"head")
+            assert.equal(values.readFloatLE(i*16),1)
+            for(let k=1;k<4;k++)assert.equal(values.readFloatLE(i*16+4*k),0)
+          }
+        }
+      }else{
         const prim=headMesh.primitives[0]
         const jAcc=doc.accessors[prim.attributes.JOINTS_0]
         const wAcc=doc.accessors[prim.attributes.WEIGHTS_0]
@@ -106,7 +165,10 @@ for(const role of ["whale","dragon"]){
       if(target==="headset"){
         for(const m of doc.materials){
           const pbr=m.pbrMetallicRoughness
-          if(pbr?.baseColorTexture){
+          if(painted19&&["Material_hair","WhaleIris","WhaleFace"].includes(m.name)){
+            assert.ok(m.extensions?.KHR_materials_unlit && pbr?.baseColorTexture,m.name)
+            assert.deepEqual(pbr.baseColorFactor??[1,1,1,1],[1,1,1,1])
+          }else if(pbr?.baseColorTexture){
             assert.equal(m.emissiveTexture?.index,pbr.baseColorTexture.index,m.name)
             for(let i=0;i<3;i++){
               assert.ok(pbr.baseColorFactor[i]+m.emissiveFactor[i]<=1.01,m.name)
@@ -128,7 +190,9 @@ for(const role of ["whale","dragon"]){
       assert.ok(doc.accessors[shadow.attributes.POSITION].min[1]>=0)
       assert.ok(doc.accessors[shadow.attributes.COLOR_0].normalized)
       assert.ok(doc.samplers.every(s=>s.minFilter===9987))
-      assert.ok(byName("Material_hair").extensions.KHR_materials_anisotropy.anisotropyStrength>0)
+      const hairFinish=byName("Material_hair").extensions
+      if(painted19)assert.ok(hairFinish.KHR_materials_unlit)
+      else assert.ok(hairFinish.KHR_materials_anisotropy.anisotropyStrength>0)
       for(const name of ["Material_head.001","WhaleStockingsBriefs"]){
         const finish=byName(name).pbrMetallicRoughness.metallicRoughnessTexture.index
         assert.equal(doc.images[doc.textures[finish].source].mimeType,"image/png")

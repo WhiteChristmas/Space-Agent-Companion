@@ -286,7 +286,7 @@ export function Avatar({pet,modelFile,onPortrait}) {
               source.forceSinglePass=true
             }
             const lit=applyWhaleLighting(source,g.parser.json.asset.extras?.whaleLighting)
-            if(!lit&&(source.name.startsWith("Material_head")||source.name==="Material_skin_unified"||source.name==="DeepSeek_Mouth_LipSkin")){
+            if(!lit&&source.isMeshStandardMaterial&&(source.name.startsWith("Material_head")||source.name==="Material_skin_unified"||source.name==="DeepSeek_Mouth_LipSkin")){
               // Soft fill on the diffuse layer leaves the specular eye response intact.
               source.onBeforeCompile=shader=>{
                 shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`

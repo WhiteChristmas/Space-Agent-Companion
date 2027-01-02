@@ -1,12 +1,17 @@
 package com.example.picospatialdemo.pa7f3c912
 
 import android.content.Intent
+import android.os.Debug
 import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
 import android.view.Choreographer
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import com.example.picospatialdemo.pa7f3c912.domain.model.ConnectionPhase
 import com.example.picospatialdemo.pa7f3c912.ui.voice.components.decodePicture
 import org.json.JSONObject
 import kotlinx.coroutines.flow.first
@@ -20,28 +25,30 @@ import com.example.picospatialdemo.pa7f3c912.platform.SpatialApplication
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Event
 import com.example.picospatialdemo.pa7f3c912.ui.voice.CompanionRole
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Headwear
+import com.example.picospatialdemo.pa7f3c912.ui.voice.IdleStyle
 import com.example.picospatialdemo.pa7f3c912.ui.voice.Outfit
 import com.example.picospatialdemo.pa7f3c912.ui.voice.PetMove
 import org.junit.Assert.*
 import org.junit.Test
 
 class MotionSmokeTest {
-    private fun callbackP95Ns(interactive: Boolean, intervals: List<Long>): Long? {
+    private fun callbackPercentileNs(interactive: Boolean, intervals: List<Long>, percentile: Int = 95): Long? {
         if (!interactive || intervals.size < 60 || intervals.sum() < 10_000_000_000L) return null
-        return intervals.sorted()[(intervals.size * 95 - 1) / 100]
+        return intervals.sorted()[(intervals.size * percentile - 1) / 100]
     }
 
     @Test fun callbackTimingNeedsActiveDisplayAndEnoughSamples() {
         val full = (1L..200L).map { it * 1_000_000L }
-        assertNull(callbackP95Ns(false, full))
-        assertNull(callbackP95Ns(true, emptyList()))
-        assertNull(callbackP95Ns(true, List(59) { 200_000_000L }))
-        assertNull(callbackP95Ns(true, List(600) { 10_000_000L }))
-        assertEquals(190_000_000L, callbackP95Ns(true, full.reversed()))
+        assertNull(callbackPercentileNs(false, full))
+        assertNull(callbackPercentileNs(true, emptyList()))
+        assertNull(callbackPercentileNs(true, List(59) { 200_000_000L }))
+        assertNull(callbackPercentileNs(true, List(600) { 10_000_000L }))
+        assertEquals(190_000_000L, callbackPercentileNs(true, full.reversed()))
+        assertEquals(100_000_000L, callbackPercentileNs(true, full.reversed(), 50))
     }
 
     /** UI callback spacing is diagnostic only. It is not the XR compositor frame time. */
-    private fun samplePreview(id: String, move: PetMove) {
+    private fun samplePreview(label: String, onTick: (Int) -> Unit = {}) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val power = requireNotNull(instrumentation.targetContext.getSystemService(PowerManager::class.java))
         val intervals = ArrayList<Long>()
@@ -59,16 +66,106 @@ class MotionSmokeTest {
             repeat(48) {
                 Thread.sleep(250)
                 if (!power.isInteractive) interactive = false
+                onTick(it + 1)
             }
         } finally {
             instrumentation.runOnMainSync { Choreographer.getInstance().removeFrameCallback(callback) }
         }
-        val p95 = callbackP95Ns(interactive, intervals)
+        val p95 = callbackPercentileNs(interactive, intervals)
         val result = "interactive=$interactive intervals=${intervals.size} spanMs=${intervals.sum() / 1_000_000}"
         val millis = p95?.let { it / 1_000_000.0 } ?: "unavailable"
-        android.util.Log.i("PortraitPreview", "$id ${move.name} $result uiCallbackP95Ms=$millis")
+        val median = callbackPercentileNs(interactive, intervals, 50)?.let { it / 1_000_000.0 } ?: "unavailable"
+        Log.i("PortraitPreview", "$label $result uiCallbackP95Ms=$millis uiCallbackP50Ms=$median")
         if (InstrumentationRegistry.getArguments().getString("requireFrames") == "yes") {
             assertNotNull("Preview timing unavailable: $result", p95)
+        }
+    }
+
+    /** Run alone in a fresh debug process. All numbers describe the application, not the XR compositor. */
+    @Test fun whaleCandidate() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("whaleCandidate") == "yes")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as SpatialApplication
+        val asset = "whale-portrait.glb"
+        org.junit.Assume.assumeTrue(asset in app.assets.list("").orEmpty())
+        val vm = app.voiceViewModel
+        val original = vm.uiState.value
+        org.junit.Assume.assumeTrue(original.phase == ConnectionPhase.DISCONNECTED &&
+            original.preview == null && original.canPreview)
+        val power = requireNotNull(app.getSystemService(PowerManager::class.java))
+        assertTrue("Wake the display before the candidate check", power.isInteractive)
+        fun send(event: Event) = instrumentation.runOnMainSync { vm.onEvent(event) }
+
+        // Epoch-independent observation times include up to one poll plus logcat latency.
+        // A unique marker excludes earlier loads, previews and stale process IDs.
+        val token = "WhaleProbe-${SystemClock.elapsedRealtimeNanos()}"
+        fun awaitNew(marker: String, timeoutMs: Long, since: String = token): Long {
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            do {
+                val log = ProcessBuilder("logcat", "-d", "-v", "raw", "--pid=${android.os.Process.myPid()}",
+                    "-s", "PortraitPreview:I", "NaiwaRig:I").start()
+                val recent = log.inputStream.bufferedReader().use { it.readText() }.substringAfterLast(since, "")
+                assertEquals(0, log.waitFor())
+                assertFalse("Model load or playback failed", "Using static fallback" in recent || "Load failed:" in recent)
+                assertTrue("Display slept during playback", power.isInteractive)
+                if (marker in recent) return SystemClock.elapsedRealtime()
+                Thread.sleep(100)
+            } while (SystemClock.elapsedRealtime() < deadline)
+            throw AssertionError("No fresh playback log for $marker")
+        }
+
+        fun interrupt(move: PetMove): Long {
+            val request = "$token-${move.name}"
+            Log.i("PortraitPreview", request)
+            val start = SystemClock.elapsedRealtime()
+            send(Event.PlayMoves(listOf(move), loop = true))
+            val seen = awaitNew("Playing ${move.name} (48 clips)", 2000, request)
+            assertEquals(move, vm.uiState.value.preview?.move)
+            return seen - start
+        }
+        try {
+            send(Event.ChangeRole(CompanionRole.WHALE))
+            send(Event.ChangeIdleStyle(IdleStyle.PLAYFUL))
+            val before = Debug.getPss()
+            Log.i("PortraitPreview", token)
+            val start = SystemClock.elapsedRealtime()
+            app.startActivity(Intent(app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val loaded = awaitNew("Loaded $asset", 90_000)
+            val first = awaitNew("Playing idle (48 clips)", 10_000)
+            val ready = Debug.getPss()
+            awaitNew("Playing sitSeiza (48 clips)", 10_000)
+            var wave = 0L
+            var listen = 0L
+            var seated = 0L
+            samplePreview("whaleCandidate sitSeiza-wave-listen") { tick ->
+                when (tick) {
+                    11 -> seated = Debug.getPss()
+                    12 -> wave = interrupt(PetMove.wave)
+                    16 -> listen = interrupt(PetMove.listen)
+                }
+            }
+            val after = Debug.getPss()
+            assertEquals(ConnectionPhase.DISCONNECTED, vm.uiState.value.phase)
+            assertEquals(PetMove.listen, vm.uiState.value.preview?.move)
+            // Read only the JSON chunk after sampling to avoid warming the asset cache.
+            val version = DataInputStream(app.assets.open(asset)).use { stream ->
+                val header = ByteArray(20).also { stream.readFully(it) }
+                val length = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(12)
+                require(length in 1..(16 * 1024 * 1024))
+                val json = ByteArray(length).also { stream.readFully(it) }
+                val extras = JSONObject(String(json, Charsets.UTF_8)).getJSONObject("asset")
+                    .getJSONObject("extras")
+                assertEquals("headset", extras.optString("profile"))
+                extras.optInt("whaleDelivery")
+            }
+            assertEquals("Expected the V30 mobile candidate", 30, version)
+            Log.i("PortraitPreview", "whaleCandidate version=$version loadObservedMs=${loaded - start} " +
+                "idleObservedMs=${first - start} seatToWaveObservedMs=$wave waveToListenObservedMs=$listen " +
+                "pssBeforeKiB=$before pssReadyKiB=$ready pssSeatedKiB=$seated pssAfterKiB=$after")
+        } finally {
+            send(Event.StopMoves)
+            send(Event.ChangeRole(original.role))
+            send(Event.ChangeIdleStyle(original.idleStyle))
         }
     }
 
@@ -203,7 +300,7 @@ class MotionSmokeTest {
                 return
             }
             android.util.Log.i("PortraitPreview", "Capture $id")
-            samplePreview(requireNotNull(id), move)
+            samplePreview("$id ${move.name}")
         } finally {
             send(Event.StopMoves)
             send(Event.ChangeRole(original.role))

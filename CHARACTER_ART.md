@@ -10,6 +10,7 @@
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
 | 当前评审母版 | `art-local/whale/v29/whale-v29.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 评审输出 | `build/portraits/v29/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
+| 双端评审包 | `build/portraits/v30/` | 私有双档 GLB、试装包、近景和动作回放 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -375,6 +376,25 @@ $model = 'build/portraits/v24.57/whale-v24.57.glb'
 ### V29 近景材质与灯光
 
 使用 V27 母版和 V28 运行时。依次运行 `--v29 create`、`probe`、`candidate`。材质自定义属性控制受光比例、粗糙度和织纹强度。导出时分配底色与自发光，回读检查贴图连接。桌面仅对 `whaleLighting=1` 启用分段明暗、发丝带状高光、冷色轮廓光和布料边缘。正面、斜面近景对照发现初版自发光漏掉顶点颜色，导致眉睫泛白，已修复并重看。沿用现有下巴和刘海描边。
+
+### V30 双端候选与独立试装
+
+V30 沿用 V29 评审母版。桌面保留原网格和分层灯光，头显仅简化长发、两条飘带与接触阴影。沿高度每毫米从 16 个方向锁定发型轮廓，另保留眼前发束。四个方向的静态轮廓抽检最大水平偏差约 0.79 毫米。衣服、配件、身体四张不透明贴图从 4096 降至 2048，保留头部 4096 贴图及原法线图。头显的眉睫、脸和皮肤采用手绘底色，避免自发光盖住顶点颜色。电脑 GLB 为 39,963,752 字节，头显 GLB 为 25,465,156 字节。
+
+在已配置的 Windows 工作区，从根目录运行以下命令。需要本地 V29 候选、Node、Windows PowerShell、Python 3.11 以上、已缓存的桌面与 Android 构建依赖。
+
+```powershell
+npm install --prefix build/portraits --no-save --no-package-lock meshoptimizer@1.3.0
+node tools/whale_delivery.mjs
+node tools/check_portraits.mjs --v30
+python tools/whale_trial.py
+```
+
+已有指定版本的 meshoptimizer 时跳过安装。生成器在 `build/portraits/v30/` 写入独立的 `headset/whale-portrait.glb`、`desktop/whale-desktop.glb` 和配对摘要。校验骨架、动画、面部和虹膜数据一致，逐顶点核对两个眼骨各绑定 85 个虹膜顶点。稳定版 V19 也使用独立虹膜，保留其手绘材质检查。试装脚本从已跟踪的客户端源码构建，结果位于 `trial/run-*/`。`review.json` 记录包和包内模型的校验值。不得上传试装包。桌面 ZIP 不带语音服务和配置。APK 沿用原应用 ID，手动覆盖安装会替换原应用。
+
+两份 GLB 分别运行 `node tools/check_vrm_motion.mjs <GLB> --dynamics --emphasis --face --turns --gaze --lap --hem --digits --stance --arms --fingers --expression --physics`，保留模型路径、`--dynamics --emphasis` 并将 `--face` 起的参数换为 `--overlays` 再测。再运行 `node tools/check_whale_exit.mjs <GLB>`。两端基础和叠加采样分别为 3,704 与 4,670 个，未触发门限。起身检查通过。
+
+可选头显测试须在已安装对应候选 APK 和调试测试 APK、屏幕唤醒且服务断开的测试设备上单独运行。用 `adb -s $serial shell am instrument -w -e class "$pkg.MotionSmokeTest#whaleCandidate" -e whaleCandidate yes -e requireFrames yes "$pkg.test/androidx.test.runner.AndroidJUnitRunner"`，其中 `$pkg` 为应用 ID。检查 `PortraitPreview` 输出，确认没有跳过。记录加载日志、自动跪坐到挥手再转倾听、主线程回调间隔 P50/P95 和四次 PSS。日志轮询包含读取开销。首帧可见时间、合成器帧时、峰值内存、头眼跟随、触碰、语音同步和连续打断仍需独立实测。
 
 ## 分版验收
 
