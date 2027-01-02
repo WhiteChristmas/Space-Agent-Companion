@@ -8,8 +8,8 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v24.54/whale-v24.54.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
-| 评审输出 | `build/portraits/v24.54/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
+| 当前评审母版 | `art-local/whale/v24.55/whale-v24.55.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 评审输出 | `build/portraits/v24.55/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -286,6 +286,22 @@ $model = 'build/portraits/v24.54/whale-v24.54.glb'
 | 材质与双端性能 | 桌面预览绘制调用仍为 25，渲染器纹理计数从 26 增至 33。尚无此版头显帧时 | 同设备、尺寸、灯光和动作对比旧版与候选。近看眼睑、发梢、蕾丝边和布料明暗，记录加载时间、帧时中位数及 P95、峰值内存和双眼闪烁 |
 
 本地对照用 `views.png`、`model-angle.png` 和 `check.png`。现有跪坐侧图裁掉部分前摆，下一次拍摄需保留完整裙边、尾巴和地面。评审记录附模型摘要、机位、动作、异常帧和修前修后对照，区分目测、脚本检测和真机结果。执行顺序见[任务书](TASKS.md#whale-next)。
+
+### V24.55 前摆轮廓
+
+从 V24.54 母版另存，外裙和内衬共用随高度、横向距离和前后位置衰减的位移。已有母版时跳过 create。导出后按 V24.5 的两条动作检查命令复测。
+
+```powershell
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.55 create
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.55 probe
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v24.55 candidate
+$model = 'build/portraits/v24.55/whale-v24.55.glb'
+& $blender -b --factory-startup --python-exit-code 1 -P tools/whale_seated_views.py -- $model
+```
+
+同目录的 `seated-review/` 保存正面、侧面和后侧面灰模及 `bounds.json`。取跪坐中点，在中线左右各 65 毫米内，比较离地低于 50 毫米和 60–85 毫米两带的最前点。两者前后距离从 17.72 降至 7.83 毫米。本版检查范围为 0–10 毫米，负值表示下沿退到包边后方。对比不同版本先核对文件摘要和每像素毫米数。
+
+两版侧视图在腰带下方均可看到透明缝隙。此处与腰部内层的 20 对连接点分属不同检查范围。静态轮廓不能判断起身时的布料穿插。
 
 ## 分版验收
 

@@ -14,12 +14,13 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53", "v24.54")
+VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53", "v24.54", "v24.55")
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-CONTACTS = VERSION == "v24.54"
+ROUND_HEM = VERSION == "v24.55"
+CONTACTS = ROUND_HEM or VERSION == "v24.54"
 RESHAPE = CONTACTS or VERSION == "v24.53"
 DRESSED = RESHAPE or VERSION == "v24.52"
-CLEARANCE = VERSION in ("v24.51", "v24.52", "v24.53", "v24.54")
+CLEARANCE = DRESSED or VERSION == "v24.51"
 FIT = CLEARANCE or VERSION == "v24.5"
 SOURCE = "v24.42" if FIT else "v24.32"
 REFINE_FOLD = VERSION != "v24.4"
@@ -525,10 +526,35 @@ def carrying_angle(o, side, angle):
     driver.expression = "0.16*smoothstep(0.99,1.38,asin(clamp(-2*(w*x+y*z),-1,1)))"
 
 
+def round_front():
+    """Roll the leading edge under using one smooth field across both materials."""
+    def smooth(t):
+        t = min(1, max(0, t))
+        return t * t * (3 - 2 * t)
+
+    for label in PIECES[SKIRT].values():
+        mesh = bpy.data.objects[label].data
+        for v in mesh.vertices:
+            x, y, z = v.co
+            # Leave side pleats and the waist fixed. The lowest lace turns
+            # further inward than the binding, following the knee in profile.
+            front = smooth((-y - 0.46) / 0.12)
+            center = smooth(1 - abs(x) / 0.19)
+            turn = smooth((0.32 - z) / 0.15)
+            v.co.y += 0.034 * center * front * turn
+        mesh.update()
+
+
 def create():
     path = master(VERSION)
     if path.exists():
         raise FileExistsError(path)
+    if ROUND_HEM:
+        bpy.ops.wm.open_mainfile(filepath=str(master("v24.54")), load_ui=False)
+        round_front()
+        path.parent.mkdir(exist_ok=True, parents=True)
+        bpy.ops.wm.save_as_mainfile(filepath=str(path))
+        return
     bpy.ops.wm.open_mainfile(filepath=str(master(SOURCE)), load_ui=False)
     data, faces = assemble()
     src = Portrait(SOURCE)
@@ -800,9 +826,14 @@ def candidate(probe=False):
     assert bpy.context.scene["parent_digest"] == src.digest
     body = inspect(bpy.data.objects[BASE])
     if probe:
+        before = transfer(Portrait(SOURCE)) if ROUND_HEM else {}
+        if ROUND_HEM:
+            assert before["Outer skirt"] > 0 and before["Lining"] > 0
         bpy.data.objects["Outer skirt"].data.vertices[0].co.x += 0.001
         test = transfer(src)
-        assert test.pop("Outer skirt") == 1
+        assert test.pop("Outer skirt") == before.get("Outer skirt", 0) + 1
+        if ROUND_HEM:
+            assert test.pop("Lining") == before["Lining"]
         if CONTACTS:
             assert test.pop("Visible skin") > 0
             assert test.pop("Legs and stockings") == 18

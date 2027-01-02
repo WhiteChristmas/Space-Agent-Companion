@@ -133,6 +133,10 @@ for(const m of j.meshes)for(const p of m.primitives){
 }
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
+const study=j.asset.extras.remaster
+const roundedHem=study==="Whale portrait study 24.55"
+const kneeFold=roundedHem||study==="Whale portrait study 24.54"
+const fittedFeet=kneeFold||["24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53"].some(v=>study==="Whale portrait study "+v)
 // Use the node as well as the material: the tail root shares skirt fabric.
 function waistClearance(){
   const surface=(nodeName,material,min=.90,max=1.25)=>{
@@ -156,7 +160,7 @@ function waistClearance(){
     }
   }
   const waist=surface("Body","Whale waist foundation")
-  const foot=["24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53","24.54"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v)
+  const foot=fittedFeet
     ? surface("Body","WhaleStockingsBriefs",-.01,.16):null
   const shoe=foot&&surface("Body","Material_lower_body",-.01,.16)
   const garment=[
@@ -174,7 +178,7 @@ function waistClearance(){
     }
   }
 }
-const checkWaist=["24.2","24.21","24.3","24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53","24.54"].some(v=>j.asset.extras.remaster==="Whale portrait study "+v) ? waistClearance() : null
+const checkWaist=fittedFeet||["24.2","24.21","24.3"].some(v=>study==="Whale portrait study "+v) ? waistClearance() : null
 const foundation=Boolean(checkWaist)||j.asset.extras.remaster==="Whale portrait study 24.1"
 const seams=foundation||["Whale portrait study 23","Whale portrait study 24"].includes(j.asset.extras.remaster)
   ? prepareSeams() : null
@@ -369,10 +373,21 @@ function worldRollDeg(key){
 function checkHem(){
   const gaps={front:Infinity,back:Infinity,left:Infinity,right:Infinity}
   const point=new T.Vector3()
+  let tip=-Infinity,edge=-Infinity
   for(const i of groups.skirt){
     const {x,y,z}=point.fromBufferAttribute(attr,i)
     const region=z>.65?"front":z<-.15?"back":x>0?"left":"right"
     gaps[region]=Math.min(gaps[region],y*1000)
+    // Same center section as whale_seated_views.py, in glTF's Y-up axes.
+    if(Math.abs(x)<.065&&z>.7){
+      if(y<.05)tip=Math.max(tip,z)
+      if(y>=.06&&y<=.085)edge=Math.max(edge,z)
+    }
+  }
+  if(roundedHem){
+    const projection=(tip-edge)*1000
+    console.log("Seated center hem projection (mm)",projection)
+    assert.ok(projection>=0&&projection<=10,"Front hem turned under or too pointed")
   }
   console.log("Seated hem gaps (mm)",gaps)
   for(const [region,gap] of Object.entries(gaps))
@@ -770,7 +785,7 @@ for(const clip of clips){
   const kneeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Body"&&
     j.meshes[j.nodes[c.target.node].mesh].extras?.targetNames?.[0]==="KneeFold")
   const foldKeys=kneeTrack&&arrays[clip.samplers[kneeTrack.sampler].output]
-  if(clip.name==="sitSeiza"&&j.asset.extras.remaster==="Whale portrait study 24.54"){
+  if(clip.name==="sitSeiza"&&kneeFold){
     assert.equal(foldKeys?.length,count)
     assert.ok(foldKeys[0]===0&&foldKeys.at(-1)===0&&Math.max(...foldKeys)>.99)
   }
