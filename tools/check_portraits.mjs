@@ -32,6 +32,12 @@ for(const role of trial?["whale"]:["whale","dragon"]){
           .map(c => doc.nodes[c.target.node].name)
         for (const name of grip) assert.ok(name.endsWith(".R") && rotations.includes(name), name)
       }
+      if (version >= 53) {
+        const {fold, hem, tail} = doc.asset.extras.clothRefinement
+        assert.ok(fold.outer > 0 && fold.lining > 0 && fold.maxShiftMm < .035)
+        assert.ok(hem.samples > 0 && hem.added === 0)
+        assert.ok(tail.vertices > 0 && tail.peakMm < 24)
+      }
       assert.equal(doc.asset.extras.remaster,"Whale portrait study "+trial.slice(3))
       assert.equal(doc.asset.extras.whaleDelivery,30)
       assert.equal(doc.asset.extras.profile,target)

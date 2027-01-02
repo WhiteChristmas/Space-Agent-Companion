@@ -45,6 +45,7 @@ PASSES = {
     "v49": "whale_locks49",
     "v50": "whale_gather50",
     "v52": "whale_grip52",
+    "v53": "whale_cloth53",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",

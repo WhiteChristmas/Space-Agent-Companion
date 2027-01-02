@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v50/whale-v50.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 当前评审母版 | `art-local/whale/v53/whale-v53.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
-| 双端评审包 | `build/portraits/v51/` | [V51 头显播放候选](#whale-v51)、测量记录与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v53/` | [V53 双端候选](#whale-v53)、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -665,10 +665,50 @@ node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb
 
 本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
 
+<a id="whale-v53"></a>
+### V52 至 V53 · 握持和裙摆
+
+**当前候选**　[测量与局限](docs/WHALE_52_53.md)。V51 只调整头显交付，所以 Blender 母版从 V50 到 V52 再到 V53。保留十个右臂和手指关节的旋转曲线、独立的握持标记、问候与坐姿各自的形态键。源工程与试装包留在本机，稳定模型保持 V19。
+
+使用 Blender 5.3、Node.js 与已有 V50 母版按顺序执行。改动造型步骤前将旧母版另存，避免覆盖手工调整。头显的标准通道复查副本只供离线检查。
+
+```powershell
+foreach ($v in 52,53) {
+    $dir = "build/portraits/v$v"
+    if (!(Test-Path "art-local/whale/v$v/whale-v$v.blend")) {
+        blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" create
+        if ($LASTEXITCODE) { throw "create V$v" }
+    }
+    foreach ($op in "probe","candidate") {
+        blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" $op
+        if ($LASTEXITCODE) { throw "$op V$v" }
+    }
+    node tools/whale_delivery.mjs "--v$v"
+    if ($LASTEXITCODE) { throw "delivery V$v" }
+    $h = "$dir/headset"
+    node --input-type=module -e "import {readFileSync,writeFileSync} from 'node:fs'; import {reviewGlb} from './tools/whale_pico_channels.mjs';writeFileSync('$h/review-standard.glb',reviewGlb(readFileSync('$h/whale-portrait.glb')))"
+    if ($LASTEXITCODE) { throw "restore V$v" }
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_52.py -- "--v$v" "$h/review-standard.glb" "$dir/desktop/whale-desktop.glb"
+    if ($LASTEXITCODE) { throw "verify V$v" }
+    foreach ($target in "headset","desktop") {
+        $d = "$dir/$target"
+        $model = if ($target -eq "headset") { "$d/whale-portrait.glb" } else { "$d/whale-desktop.glb" }
+        node tools/check_vrm_motion.mjs $model --overlays --sleeves --dynamics --emphasis --grip
+        if ($LASTEXITCODE) { throw "grip $target V$v" }
+        node tools/check_whale_interruptions.mjs $model --json --html "$d/interruptions.html" > "$d/interruptions.json"
+        if ($LASTEXITCODE) { throw "interruptions $target V$v" }
+        blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- "v$v" $target
+        if ($LASTEXITCODE) { throw "tail $target V$v" }
+    }
+}
+```
+
+基础、连续追视、无附加物理三组继续沿用下方 V40 的检查。可将 `$env:WHALE_DESKTOP_GLB` 指向本机 `desktop/whale-desktop.glb`，再运行 `node --test 'desktop/*.test.mjs'`。制作候选试装包见[同机验收](docs/WHALE_ACCEPTANCE.md)。头显动作测试沿用 [V51 步骤](docs/WHALE_PICO51.md)，将 `-e whaleVersion` 设置为实际安装的候选。
+
 <a id="whale-v51"></a>
 ### V51 · 头显播放
 
-**当前候选**　复用下方 V50 母版和原始 GLB。头显独立播放形态和接地阴影，桌面保留标准动画。对照导出命令、Blender 离线回读方式与真机测量见 [V51 播放记录](docs/WHALE_PICO51.md)。导入 Blender 前需恢复头显文件中独立保存的动画通道。后续修改造型时从 V50 母版另存，保持当前双端交付方式。
+**历史候选**　复用下方 V50 母版和原始 GLB。头显独立播放形态和接地阴影，桌面保留标准动画。对照导出命令、Blender 离线回读方式与真机测量见 [V51 播放记录](docs/WHALE_PICO51.md)。导入 Blender 前需恢复头显文件中独立保存的动画通道。后续修改造型时从 V50 母版另存，保持当前双端交付方式。
 
 <a id="whale-v50"></a>
 ### V46 至 V50 · 侧发、口型和提裙问候

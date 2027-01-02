@@ -2,7 +2,9 @@
 
 import json
 from pathlib import Path
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 import bpy
 import numpy as np
@@ -211,7 +213,21 @@ if __name__ == "__main__":
     model = {"desktop": "whale-desktop.glb", "headset": "whale-portrait.glb"}[target]
     folder = Path(__file__).resolve().parents[1] / "build/portraits" / version / target
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(folder / model))
+    if target == "headset" and rank >= versions.index("51"):
+        # Blender does not play extras.picoChannels. Always regenerate the review
+        # copy from the selected delivery, rather than trusting a previous export.
+        with TemporaryDirectory(dir=folder) as temp:
+            standard = Path(temp) / "review.glb"
+            subprocess.run([
+                "node", "--input-type=module", "-e",
+                "import {readFileSync, writeFileSync} from 'node:fs';"
+                "import {reviewGlb} from './whale_pico_channels.mjs';"
+                "writeFileSync(process.argv[2], reviewGlb(readFileSync(process.argv[1])))",
+                str(folder / model), str(standard),
+            ], cwd=Path(__file__).resolve().parent, check=True)
+            bpy.ops.import_scene.gltf(filepath=str(standard))
+    else:
+        bpy.ops.import_scene.gltf(filepath=str(folder / model))
     data = check_actions()
     assert len(data) == 44 and data["sitSeiza"]["samples"] == 481
     (folder / "tail-contacts.json").write_text(json.dumps(data, indent=2), encoding="utf8")
