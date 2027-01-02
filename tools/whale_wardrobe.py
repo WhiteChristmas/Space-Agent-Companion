@@ -26,6 +26,7 @@ PASSES = {
     "v30.41": "whale_greeting",
     "v30.5": "whale_daily",
     "v30.6": "whale_kneeling",
+    "v31": "whale_silhouette",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
@@ -656,6 +657,7 @@ def create():
 
 
 def transfer(src):
+    from whale_silhouette import wardrobe_offset
     from whale_tailor import rotate_normals
 
     edits = {}
@@ -663,9 +665,10 @@ def transfer(src):
         for slot, label in labels.items():
             obj = bpy.data.objects[label]
             assert obj.find_armature() == bpy.data.objects[BASE].find_armature()
+            correction = wardrobe_offset(obj)
             assert obj.matrix_basis.is_identity and (
                 not obj.data.shape_keys or (CONTACTS and label == "Legs and stockings")
-                or (DRAPE and node == SKIRT)
+                or (DRAPE and node == SKIRT) or correction is not None
             ), label
             part = primitive(src, node, slot)
             ids, indices = mapping(src, part, obj)
@@ -675,6 +678,8 @@ def transfer(src):
             count = 0
             for v, i in zip(obj.data.vertices, ids):
                 delta = v.co - obj.data.attributes["source_rest"].data[v.index].vector
+                if correction is not None:
+                    delta += correction[v.index]
                 if delta.length > 1e-7:
                     updated[i] = tuple(
                         Vector(points[i]) + Vector((delta.x, delta.z, -delta.y))
@@ -702,6 +707,12 @@ def body_intersections(mesh):
 
 
 def check_clips(o):
+    from whale_drape import APRON, preview_weights
+
+    skirt_keys = bpy.data.objects["Outer skirt"].data.shape_keys
+    apron = skirt_keys and skirt_keys.key_blocks.get(APRON)
+    if apron:
+        amount = apron.value
     # Detect accidental activation on the authored actions before clearing animation.
     rig = o.find_armature()
     anim = rig.animation_data
@@ -721,6 +732,8 @@ def check_clips(o):
         anim.action_slot = action.slots[slot]
         start, end = action.frame_range
         for frame in [*range(int(start), int(end) + 1, 4), end]:
+            if apron:
+                preview_weights(action.name, frame, amount)
             bpy.context.scene.frame_set(int(frame), subframe=frame - int(frame))
             if CONTACTS and action.name in {"idle", "bow", "wave", "sitSeiza"}:
                 posed = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
@@ -750,6 +763,8 @@ def check_clips(o):
                         j,
                     )
         checked.add(action.name)
+    if apron:
+        preview_weights("idle", 0, amount)
     print("neutral correction", len(checked), "actions", samples, "samples")
     assert {"idle", "bow", "wave", "sitSeiza"} <= checked
     if DRESSED:
@@ -871,7 +886,17 @@ def candidate(probe=False):
         before = transfer(Portrait(SOURCE)) if ROUND_HEM else {}
         if ROUND_HEM:
             assert before["Outer skirt"] > 0 and before["Lining"] > 0
-        bpy.data.objects["Outer skirt"].data.vertices[0].co.x += 0.001
+        # Vertex zero is on the front panel and already edited in V31.
+        # Exercise an untouched point so this must add exactly one edit.
+        from whale_silhouette import wardrobe_offset
+
+        skirt = bpy.data.objects["Outer skirt"]
+        rest = skirt.data.attributes["source_rest"].data
+        offsets = wardrobe_offset(skirt)
+        vertex = next(v for v in skirt.data.vertices
+                      if (v.co - rest[v.index].vector).length <= 1e-7
+                      and (offsets is None or offsets[v.index].length == 0))
+        vertex.co.x += 0.001
         test = transfer(src)
         assert test.pop("Outer skirt") == before.get("Outer skirt", 0) + 1
         if ROUND_HEM:

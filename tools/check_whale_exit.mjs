@@ -36,12 +36,14 @@ function sample(t){
   scene.updateMatrixWorld(true)
   return meshes.map(({obj,key})=>{
     const weight=key?obj.morphTargetInfluences[obj.morphTargetDictionary[key]]:0
+    const slot=obj.morphTargetDictionary?.ApronEase
+    const apron=slot==null?0:obj.morphTargetInfluences[slot]
     if(key!=="KneeFold"){
       const xyz=new Float32Array(obj.geometry.attributes.position.count*3)
       for(let i=0;i<xyz.length;i+=3)obj.getVertexPosition(i/3,v).applyMatrix4(obj.matrixWorld).toArray(xyz,i)
-      return {weight,xyz}
+      return {weight,apron,xyz}
     }
-    return {weight}
+    return {weight,apron}
   })
 }
 
@@ -50,11 +52,13 @@ function exit(at,fps){
   action.paused=true
   let previous=sample(at)
   const first={skirt:0,tail:0},peak={...first}
+  if(json.asset.extras.silhouette)assert.equal(previous.filter(m=>m.apron===1).length,2)
   for(const key of layers)assert.ok(meshes.some((m,i)=>m.key===key&&previous[i].weight>0))
   for(let f=1;f<=Math.ceil(.35*fps);f++){
     const time=seatExitSeconds(at,f/fps)
     const current=sample(time)
-    current.forEach(({xyz,weight},i)=>{
+    current.forEach(({xyz,weight,apron},i)=>{
+      assert.ok(apron>=0&&apron<=previous[i].apron+1e-5,"Reactivated apron while standing up")
       assert.ok(weight>=0&&weight<=previous[i].weight+1e-5,`Reactivated ${meshes[i].key} at ${at}s, ${fps} fps, frame ${f}`)
       if(!xyz)return
       const old=previous[i].xyz,part=meshes[i].skirt?"skirt":"tail"
@@ -66,7 +70,7 @@ function exit(at,fps){
     })
     previous=current
     if(time===0||time===10){
-      assert.ok(current.every(m=>m.weight===0))
+      assert.ok(current.every(m=>m.weight===0&&m.apron===0))
       return {at,fps,first,peak}
     }
   }

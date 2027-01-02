@@ -70,11 +70,7 @@ def visibility(scene, graph, fabric, tail, pairs):
                 exposedByLayer=exposed_layers, byAngle=visible)
 
 
-def inspect_sleeves(scene):
-    """Record existing puff-sleeve contacts separately from the lower skirt checks."""
-    body, = [o for o in scene.objects if o.type == "MESH" and o.data.shape_keys
-             and "KneeFold" in o.data.shape_keys.key_blocks]
-    hair = bpy.data.objects["Hair"]
+def sleeve_faces(body):
     dominant = [body.vertex_groups[max(v.groups, key=lambda g: g.weight).group].name
                 if v.groups else "" for v in body.data.vertices]
     sleeves = {}
@@ -83,6 +79,15 @@ def inspect_sleeves(scene):
                          and any(dominant[i].startswith("upper_arm") and dominant[i].endswith("." + side)
                                  for i in f.vertices)}
         assert sleeves[side]
+    return sleeves
+
+
+def inspect_sleeves(scene):
+    """Record existing puff-sleeve contacts separately from the lower skirt checks."""
+    body, = [o for o in scene.objects if o.type == "MESH" and o.data.shape_keys
+             and "KneeFold" in o.data.shape_keys.key_blocks]
+    hair = bpy.data.objects["Hair"]
+    sleeves = sleeve_faces(body)
     clothing, locks = surface(body), surface(hair)
     result = {}
     for frame in (0, 32, 46, 50, 64, 92, 120, 148, 176, 190, 194, 208, 240):

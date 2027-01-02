@@ -5,6 +5,7 @@ import {PreviewSpeech,previewVowels} from "../desktop/whaleBehavior.mjs"
 // These are regression limits, not measurements of a drawing or a headset.
 const legacy=[[1424,25],[1436,42],[1448,54],[1460,63],[1472,67]]
 const tapered=[[1424,18],[1436,36.4],[1448,50],[1460,61],[1472,66.3]]
+const sculpted=[[1424,20],[1436,36.7],[1448,51.9],[1460,62.4],[1472,66.7]]
 
 // Both irises share an atlas. Select the centre and eight points on the
 // inner colour ring independently on each disc, before skinning.
@@ -100,7 +101,12 @@ export function checkLips(pos,blink,vowels){
 
 export function checkProfile(doc,arrays,includeSpeech=false){
   const version=Number(doc.asset?.extras?.remaster?.split(" ").at(-1))
-  const sections=version>=13?tapered:legacy
+  // The two archived V31 experiments carry a draft tag and the earlier outline.
+  const weight=doc.asset?.extras?.silhouette?.jawWeight??1
+  assert.ok(weight>=0&&weight<=1,"Invalid jaw weight")
+  const sections=version>=31&&!doc.asset.extras.draft
+    ?sculpted.map(([h,x],i)=>[h,tapered[i][1]+weight*(x-tapered[i][1])])
+    :version>=13?tapered:legacy
   const mesh=doc.meshes[doc.nodes.find(n=>n.name==="Head").mesh]
   const names=mesh.extras.targetNames
   const skin=mesh.primitives.find(p=>doc.materials[p.material].name==="WhaleFace")

@@ -78,21 +78,28 @@ def create():
     bpy.ops.wm.save_as_mainfile(filepath=str(dest))
 
 
-def bake(src, variant):
+def bake(src, variant, key_name=None):
     report = {}
     for name, ob, part, offset in pieces(src):
         if name != variant:
             continue
         keys = ob.data.shape_keys.key_blocks
+        key = keys[key_name or name]
+        factor = (0 if key.mute else key.value) if key_name else 1
+        if key_name:
+            report["jawWeight"] = factor
         attrs = part["attributes"]
         points = src.read(attrs["POSITION"], "3f")
         updated, distances = [], []
         for i, (x, y, z) in enumerate(points):
-            dx, dy, dz = delta = keys[name].data[i+offset].co - keys[0].data[i+offset].co
+            delta = key.data[i+offset].co - keys[0].data[i+offset].co
+            delta *= factor
+            dx, dy, dz = delta
             updated.append((x + dx, y + dz, z - dy))
             if delta.length > 1e-7:
                 distances.append(delta.length * 1000)
-        assert distances and max(distances) < 11
+        maximum = max(distances, default=0)
+        assert (distances or factor == 0) and maximum < 11
         indices = src.read(part["indices"], "H")
         src.replace(attrs["POSITION"], "3f", updated)
         if "NORMAL" in attrs:
@@ -100,7 +107,7 @@ def bake(src, variant):
             rotate_normals(points, updated, indices, normals)
             src.replace(attrs["NORMAL"], "3f", normals)
         material = src.doc["materials"][part["material"]]["name"]
-        report[material] = dict(edited=len(distances), maxMm=round(max(distances), 3))
+        report[material] = dict(edited=len(distances), maxMm=round(maximum, 3))
         if material == "WhaleFace":
             # The independently animated lip patch shares seam positions with
             # the face. Even a small shift there opens a crack near the smile.

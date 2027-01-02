@@ -28,7 +28,8 @@ def fit():
 def bake(src):
     # whale_drape.bake already writes both pieces to the existing shape key.
     skirt = next(n for n in src.doc["nodes"] if n["name"] == "Spring_59_skirt")
-    assert src.doc["meshes"][skirt["mesh"]]["extras"]["targetNames"] == [KEY]
+    targets = src.doc["meshes"][skirt["mesh"]]["extras"]["targetNames"]
+    assert targets in ([KEY], [KEY, "ApronEase"])
 
 
 def rear_coverage(tree):

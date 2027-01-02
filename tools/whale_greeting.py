@@ -93,7 +93,7 @@ def iris_node():
     return node
 
 
-def paint_iris():
+def paint_iris(*, violet=False):
     # Paint in disc space. The mesh, skin weights and gaze controls stay intact.
     # Blender's image origin is at the lower left, glTF's is at the upper left.
     u = (np.arange(256) + .5 - 128) / 116
@@ -112,11 +112,11 @@ def paint_iris():
 
     # Indigo under the lid, a narrow blue rim and aqua bounce below the pupil.
     low = ease(-.36, .72, y)
-    color = mix([42, 29, 66], [99, 176, 224], low)
+    color = mix([43, 30, 76], [109, 151, 219], low) if violet else mix([42, 29, 66], [99, 176, 224], low)
     color = mix(color, [162, 145, 229], .30 * np.exp(-((r-.67)/.16)**2))
-    color = mix(color, [183, 246, 255], ease(.18, .67, y) * .92)
+    color = mix(color, [163, 217, 249] if violet else [183, 246, 255], ease(.18, .67, y) * .92)
     color = mix(color, [53, 44, 100], ease(.81, .99, r) * (1 - .55*low))
-    pupil = spot(.00, -.061, .255, .415)
+    pupil = spot(.00, -.061, .295 if violet else .255, .415)
     color = mix(color, [40, 26, 68], (1-ease(.84, 1.07, pupil)) * (1-.38*low))
     color = mix(color, [236, 255, 255], .82*np.exp(-spot(.10, .62, .24, .27)**2))
     # Keep two readable glints at full-body viewing distance.

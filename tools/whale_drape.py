@@ -10,8 +10,14 @@ from whale_contacts import append_float
 from whale_tailor import rotate_normals
 
 KEY = "SeatedDrape"
+APRON = "V31 Standing apron"
 NODE = "Spring_59_skirt"
 START, SETTLED, END = 52, 64, 240
+
+
+def offsets(key):
+    factor = 0 if key.mute else key.value
+    return [(v.co - base.co) * factor for v, base in zip(key.data, key.relative_key.data, strict=True)]
 
 
 def is_skirt(obj):
@@ -255,6 +261,21 @@ def settle_weight(phase, lead):
     return smooth(t + lead * t * (1 - t))
 
 
+def apron_weight(phase):
+    return smooth((phase - 10) / 34)
+
+
+def preview_weights(action, frame, amount):
+    # The master stores the shortened apron as an editable key. The GLB
+    # starts short and animates the complementary offset back to full length.
+    phase = min(frame, END - frame) if action == "sitSeiza" else 0
+    outer = bpy.data.objects["Outer skirt"].data.shape_keys.key_blocks
+    outer[APRON].value = amount * (1 - apron_weight(phase))
+    drape = settle_weight(phase, bpy.context.scene.get("seated_drape_lead", 0.0))
+    for name in ("Outer skirt", "Lining"):
+        bpy.data.objects[name].data.shape_keys.key_blocks[KEY].value = drape
+
+
 def bake(src, mapping):
     doc = src.doc
     node = next(i for i, n in enumerate(doc["nodes"]) if n.get("name") == NODE)
@@ -262,11 +283,16 @@ def bake(src, mapping):
     assert len(mesh["primitives"]) == 2 and not mesh.get("weights")
     mesh["weights"] = [0.0]
     mesh.setdefault("extras", {})["targetNames"] = [KEY]
+    ease_apron = APRON in bpy.data.objects["Outer skirt"].data.shape_keys.key_blocks
+    if ease_apron:
+        mesh["weights"].append(0.0)
+        mesh["extras"]["targetNames"].append("ApronEase")
     for part, label in zip(mesh["primitives"], ("Outer skirt", "Lining")):
         obj = bpy.data.objects[label]
         ids, indices = mapping(src, part, obj)
         keys = obj.data.shape_keys.key_blocks
-        assert list(keys.keys()) == ["Basis", KEY] and not part.get("targets")
+        shorten = ease_apron and label == "Outer skirt"
+        assert list(keys.keys()) == ["Basis", KEY] + ([APRON] if shorten else []) and not part.get("targets")
         # Read the actual V24.56 edits staged by transfer(), including the seam.
         def staged(name):
             view = doc["accessors"][part["attributes"][name]]["bufferView"]
@@ -277,12 +303,31 @@ def bake(src, mapping):
         for i, target in enumerate(ids):
             x, y, z = keys[KEY].data[i].co - keys["Basis"].data[i].co
             delta[target] = x, z, -y
+        if ease_apron:
+            # Unfold the shortened standing apron before applying the original
+            # knee correction. The lining shares the channel but never moves.
+            release = np.zeros_like(delta)
+            if shorten:
+                for target, (x, y, z) in zip(ids, offsets(keys[APRON]), strict=True):
+                    release[target] = -x, -z, y
+                assert not np.any(release[src.extras["liningAnchors"]])
+            neutral = np.array(rest) + release
+            baseline = normals.copy()
+            if shorten:
+                rotate_normals(rest, neutral, indices, baseline)
+            unfold = {
+                "POSITION": append_float(src, release, "VEC3"),
+                "NORMAL": append_float(src, np.subtract(baseline, normals), "VEC3"),
+            }
+            rest, normals = neutral, baseline
         updated = normals.copy()
         rotate_normals(rest, np.array(rest) + delta, indices, updated)
         part["targets"] = [{
             "POSITION": append_float(src, delta, "VEC3"),
             "NORMAL": append_float(src, np.subtract(updated, normals), "VEC3"),
         }]
+        if ease_apron:
+            part["targets"].append(unfold)
     clip = next(c for c in doc["animations"] if c["name"] == "sitSeiza")
     time = clip["samplers"][0]["input"]
     seconds = np.array([v for v, in src.read(time, "f")])
@@ -290,7 +335,10 @@ def bake(src, mapping):
     # Let the cloth keep settling for six frames after the hips stop at 58.
     phase = np.minimum(seconds, seconds[-1] - seconds) * 24
     amount = settle_weight(phase, bpy.context.scene.get("seated_drape_lead", 0.0))
-    out = append_float(src, amount[:, None], "SCALAR")
+    weights = amount[:, None]
+    if ease_apron:
+        weights = np.column_stack((amount, apron_weight(phase)))
+    out = append_float(src, weights.reshape(-1, 1), "SCALAR")
     clip["channels"].append({
         "sampler": len(clip["samplers"]), "target": {"node": node, "path": "weights"}
     })

@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v30.6/whale-v30.6.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 当前评审母版 | `art-local/whale/v31/whale-v31.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
-| 双端评审包 | `build/portraits/v30.6/` | 完整几何候选、测量记录与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v31/` | 完整几何候选、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -570,6 +570,51 @@ python tools/whale_trial.py --version 30.6
 | 长发与泡袖 | 跪坐第 92 帧左袖 10 / 54、第 148 帧右袖 10 / 17 个交线中点可见 | V31 调肩颈和发束时复查，V32 收肘后重测 |
 
 本机 `build/portraits/v30.6/` 另存 `weight.png`、`views.png`、`rear.png`、`tiers.png` 与 `motion.html`。回放页用两版电脑 GLB 和各自的起身速度，可旋转、慢放、定位离地最大帧并模拟第 2.5 秒打断。截图与回放未开启实时布料，头显模型对照图也由电脑渲染。上述命令不生成截图或回放页。独立试装包未安装。
+
+<a id="whale-silhouette"></a>
+### V31 脸、颈肩、长发与围裙
+
+从 V30.6 母版另存，沿用该版的 Blender、Node.js 和本机素材。已有 V31 工程时跳过 `create`。保留 V30.6 两端 GLB 作基线。母版、本机试装包和所有评审图仅留在本机。
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v31 create
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v31 probe
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v31 candidate
+node tools/whale_delivery.mjs --v31
+node tools/check_portraits.mjs --v31
+blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_silhouette.py -- build/portraits/v30.6/desktop/whale-desktop.glb --dense
+foreach ($target in 'desktop','headset') {
+    $file = if ($target -eq 'desktop') { 'whale-desktop.glb' } else { 'whale-portrait.glb' }
+    $parent = "build/portraits/v30.6/$target/$file"
+    $model = "build/portraits/v31/$target/$file"
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_silhouette.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_silhouette.py -- $model --dense
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_smile.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_seated.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v31 $target
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_transitions.py -- $model
+    node tools/check_whale_swing.mjs $parent $model
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --lap --hem --digits --stance --arms --fingers --expression --physics
+    node tools/check_vrm_motion.mjs $model --lap --hem --digits
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+    node tools/check_whale_exit.mjs $model
+}
+python tools/whale_trial.py --version 31
+```
+
+[造型修正](tools/whale_silhouette.py)为脸和描边、长发、领口与领结、站姿围裙增加可调形态键。在副本中将相应键静音或调至 0 可回看原形，领口与领结要一起调整 `Bodice and sleeves`、`Cuff trim` 两个对象。虹膜颜色由画布控制。导出时合并静态修正，保留原 23 个脸部形态。脸部修改 423 个顶点，描边修改 422 个顶点，最大位移分别为 2.559 和 2.621 毫米。静音复测时两组位移为零，48 个唇缝点保持原位。
+
+**围裙的站姿和坐姿。** 母版的 `V31 Standing apron` 表示缩短量。导出的外裙在站姿已缩短，`ApronEase` 表示恢复的长度，里布对应位移为零。第 10–44 帧恢复全长，第 52–64 帧使用原 `SeatedDrape` 支撑膝前和后摆。起身时顺序反转。试衣检查共用这两条曲线。[轨道检查](tools/whale_seated_tracks.mjs)按每帧的目标数读取权重，兼容原单轨模型，检查顺序、对称、范围及两轨之间的插值区间。
+
+| 复测范围 | V31 双端各自结果 |
+|---|---|
+| 表情和视线 | 23 个形态及 99 组说话眨眼通过，900 个睁眼检查未见虹膜或眼白漏边。问候 32、说话 33、组合 484 个样本未见下齿穿出 |
+| [发束与泡袖](tools/check_whale_silhouette.py) | 快速检查输出 `silhouette-review.json`。加 `--dense` 使用与鲸尾检查相同的帧，输出 `silhouette-dense.json`。相交从 3,041 / 3,161 降到 198 / 3,161。跪坐 481 个姿态无相交。[8 段动作仍需处理](docs/WHALE_PLAN.md#design) |
+| 围裙与主裙 | 静止网格中，围裙下缘从离地 575.55 毫米改到 638.55 毫米。起坐两端每半帧和同姿势的全长围裙比较，共 178 个采样，未新增跨层相交。围裙内部新增 257 对三角面接触，包含花边搭接，需近看 |
+| 跪坐和打断 | 481 个姿态未见鞋与裙面相交，后摆透空 745 / 10,268、围裙侧缘 0 / 2,112。30、72 帧/秒分别在 6 处打断，裙摆与围裙均回到站姿 |
+| 回归 | 开关实时布料各 3,704 个样本，动作叠加 4,670 个样本。鲸尾下裙检查 3,161 个样本和 160 个切换样本通过。尾根搭接和挥手第 4 帧左飘带仍需复核 |
+
+本机 `build/portraits/v31/` 另存原画与两版对照 `reference.png`、`reference-face.png`，多角度 `angles.png`、`standing.png`，表情 `expressions.png`，发袖与飘带 `sleeves.png`，双端模型 `pairs.png`。打开 `review.html` 可同步旋转、缩放、逐帧及慢放两版桌面模型。`V31-silhouette.mp4` 为 18 秒问候、转面和起坐回放。以上评审素材单独制作，未启用实时布料。头显模型对照图由电脑渲染。尚未佩戴验证实际画质、双轨播放和开销。
 
 ## 分版验收
 

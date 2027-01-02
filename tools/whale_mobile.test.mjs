@@ -10,6 +10,8 @@ test("trial flags select distinct candidates including the kneeling revision", (
   // Instrumentation reports numeric versions, so "30.60" and "30.6" would collide.
   assert.ok(deliveryVersions.every(version=>Number.isFinite(Number(version))&&String(Number(version))===version))
   assert.ok(deliveryFlags.includes("--v30.6"))
+  assert.ok(deliveryFlags.includes("--v31"))
+  assert.ok(groundedStudies.has("Whale portrait study 31"))
   assert.ok(groundedStudies.has("Whale portrait study 30.6"))
   assert.ok(!groundedStudies.has("Whale portrait study 30.5"))
 })

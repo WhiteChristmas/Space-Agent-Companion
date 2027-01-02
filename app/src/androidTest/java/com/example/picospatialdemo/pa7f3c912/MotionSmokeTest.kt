@@ -91,9 +91,8 @@ class MotionSmokeTest {
     @Test fun whaleCandidate() {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("whaleCandidate") == "yes")
         val expected = InstrumentationRegistry.getArguments().getString("whaleVersion", "30")
-        require(expected in setOf("19", "30", "30.2", "30.3", "30.31", "30.4", "30.41", "30.5", "30.6")) {
-            "Expected whaleVersion 19, 30, 30.2, 30.3, 30.31, 30.4, 30.41, 30.5 or 30.6"
-        }
+        val versions = setOf("19", "30", "30.2", "30.3", "30.31", "30.4", "30.41", "30.5", "30.6", "31")
+        require(expected in versions) { "Expected whaleVersion in $versions" }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
         val asset = "whale-portrait.glb"

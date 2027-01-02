@@ -52,6 +52,13 @@ def surface(obj):
     return tree
 
 
+def action_frames(action, half_steps=False):
+    start, end = action.frame_range
+    assert start == 0 and end > 0
+    step = .5 if half_steps or action.name in ("sitSeiza", "bow") else 1.
+    return [*np.arange(start, end, step), end]
+
+
 def check_actions(names=None, *, half_steps=False):
     scene = bpy.context.scene
     assert scene.render.fps / scene.render.fps_base == 24
@@ -94,9 +101,7 @@ def check_actions(names=None, *, half_steps=False):
             else:
                 for key in list(layer.key_blocks)[1:]:
                     key.value = 0
-        start, end = action.frame_range
-        assert start == 0 and end > 0
-        frames = list(np.arange(0, end, 0.5 if half_steps or seated or action.name == "bow" else 1.0)) + [end]
+        frames = action_frames(action, half_steps)
         stats = dict(samples=len(frames), lowerFrames=[], flukeFrames=[], detachedFrames=[])
         if action.name == "bow" or half_steps:
             stats["obstacleFrames"] = []

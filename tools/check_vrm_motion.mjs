@@ -1,5 +1,6 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
 import {deliveryVersions,groundedStudies} from "./whale_mobile.mjs"
+import {skirtWeights} from "./whale_seated_tracks.mjs"
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
 import {checkProfile,irisProbes} from "./whale_profile.mjs"
 import {checkGaze} from "./whale_gaze.mjs"
@@ -116,13 +117,19 @@ for(const m of j.meshes)for(const p of m.primitives){
   const knee=fold<0?null:arrays[p.targets[fold].POSITION]
   const settle=m.extras?.targetNames?.indexOf("SeatedDrape")??-1
   const drape=settle<0?null:arrays[p.targets[settle].POSITION]
+  const unwind=m.extras?.targetNames?.indexOf("ApronEase")??-1
+  const apron=unwind<0?null:arrays[p.targets[unwind].POSITION]
+  if(apron){
+    assert.ok(drape&&apron.length===pos.length)
+    assert.equal(arrays[p.targets[unwind].NORMAL].length,pos.length)
+  }
   const lift=m.extras?.targetNames?.indexOf("TailLift")??-1
   const tail=lift<0?null:arrays[p.targets[lift].POSITION]
   if(drape||tail){
     assert.equal((drape??tail).length,pos.length)
     assert.equal(arrays[p.targets[drape?settle:lift].NORMAL].length,pos.length)
   }
-  meshes.push({pos,joint,w,offset,primitive:p,knee,drape,tail})
+  meshes.push({pos,joint,w,offset,primitive:p,knee,drape,apron,tail})
   const labels=Array.from({length:pos.length/3},(_,i)=>{
     let k=i*4
     for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
@@ -293,14 +300,16 @@ function prepareSeams(){
   }
 }
 const trees={}
-function update(fold=0,settle=0,lift=0){
+function update(fold=0,settle=0,lift=0,unfold=0){
   roots.forEach(o=>o.updateMatrixWorld(true))
   skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
-  for(const {pos,joint,w,offset,knee,drape,tail} of meshes){
+  for(const {pos,joint,w,offset,knee,drape,apron,tail} of meshes){
     const delta=drape??tail??knee,amount=drape?settle:tail?lift:fold
     for(let i=0,k=0;i<pos.length;i+=3,k+=4){
-      const x=pos[i]+(delta?amount*delta[i]:0),o=i+offset*3
-      const y=pos[i+1]+(delta?amount*delta[i+1]:0),z=pos[i+2]+(delta?amount*delta[i+2]:0)
+      const o=i+offset*3
+      const x=pos[i]+(delta?amount*delta[i]:0)+(apron?unfold*apron[i]:0)
+      const y=pos[i+1]+(delta?amount*delta[i+1]:0)+(apron?unfold*apron[i+1]:0)
+      const z=pos[i+2]+(delta?amount*delta[i+2]:0)+(apron?unfold*apron[i+2]:0)
       let X=0,Y=0,Z=0
       for(let a=k;a<k+4;a++){
         if(!w[a])continue
@@ -827,7 +836,9 @@ for(const clip of clips){
     j.meshes[j.nodes[c.target.node].mesh].extras?.targetNames?.[0]==="KneeFold")
   const foldKeys=kneeTrack&&arrays[clip.samplers[kneeTrack.sampler].output]
   const drapeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Spring_59_skirt")
-  const drapeKeys=drapeTrack&&arrays[clip.samplers[drapeTrack.sampler].output]
+  const {drape:drapeKeys,apron:apronKeys}=drapeTrack?skirtWeights(
+    j.meshes[j.nodes[drapeTrack.target.node].mesh].extras.targetNames,
+    arrays[clip.samplers[drapeTrack.sampler].output],count):{}
   const tailTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Spring_60_whale_tail")
   const tailKeys=tailTrack&&arrays[clip.samplers[tailTrack.sampler].output]
   if(liftedTail&&clip.name==="sitSeiza"){
@@ -839,8 +850,7 @@ for(const clip of clips){
   if(seatedDrape&&clip.name==="sitSeiza"){
     assert.equal(meshes.filter(m=>m.drape).length,2)
     assert.equal(drapeKeys?.length,count)
-    assert.ok(drapeKeys.every((v,i)=>v>=0&&v<=1&&Math.abs(v-drapeKeys[count-1-i])<1e-5))
-    assert.ok(drapeKeys[0]===0&&drapeKeys.at(-1)===0&&Math.max(...drapeKeys)===1)
+    if(j.asset.extras.silhouette)assert.ok(apronKeys&&meshes.filter(m=>m.apron).length===2)
   }else if(seatedDrape)assert.ok(!drapeTrack,"Unexpected drape outside sitSeiza")
   if(clip.name==="sitSeiza"&&kneeFold){
     assert.equal(foldKeys?.length,count)
@@ -893,7 +903,7 @@ for(const clip of clips){
     if(emphasis&&speaking.includes(clip.name))
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
     const sampleKey=keys=>keys?weight*(keys[frame]+(mix?(keys[frame+1]-keys[frame])*mix:0)):0
-    update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys))
+    update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys),sampleKey(apronKeys))
     seams?.sample(clip.name,f)
     checkWaist?.(clip.name,f)
     total++

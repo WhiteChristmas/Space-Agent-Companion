@@ -24,6 +24,16 @@ for(const role of trial?["whale"]:["whale","dragon"]){
       assert.equal(doc.asset.extras.whaleDelivery,30)
       assert.equal(doc.asset.extras.profile,target)
       assert.equal(doc.asset.extras.vrm,true)
+      if(Number(trial.slice(3))>=31){
+        const {silhouette}=doc.asset.extras
+        assert.equal(silhouette.WhaleFace.fixedLipSeam,48)
+        assert.ok(silhouette.jawWeight>=0&&silhouette.jawWeight<=1)
+        const skirt=doc.meshes.find(m=>m.extras?.targetNames?.includes("SeatedDrape"))
+        assert.deepEqual(skirt.extras.targetNames,["SeatedDrape","ApronEase"])
+        assert.deepEqual(skirt.weights,[0,0])
+        assert.equal(skirt.primitives.length,2)
+        for(const part of skirt.primitives)assert.equal(part.targets.length,2)
+      }
     }
     if(role==="whale"&&doc.asset?.extras?.vrm===true){
       const bytes=i=>{
