@@ -39,25 +39,9 @@ def bake(src):
 
 
 def verify():
-    from check_whale_tail import check_actions
-    from whale_drape import imported_skirt
-    from whale_tail_clearance import KEY
+    from check_whale_tail import verify_actions
 
-    # Other authoring checks expect the re-imported scene to remain in seiza.
-    scene = bpy.context.scene
-    frame = scene.frame_current_final
-    tail, = [o for o in scene.objects if o.type == "MESH" and o.data.shape_keys
-             and KEY in o.data.shape_keys.key_blocks]
-    tracks = [obj.animation_data for obj in (
-        tail.find_armature(), tail.data.shape_keys, imported_skirt().data.shape_keys,
-    )]
-    saved = [(t.action, t.action_slot, t.use_nla) for t in tracks]
-    try:
-        result = check_actions({"bow"})["bow"]
-    finally:
-        for track, state in zip(tracks, saved):
-            track.action, track.action_slot, track.use_nla = state
-        scene.frame_set(int(frame), subframe=frame % 1)
+    result = verify_actions({"bow"})["bow"]
     for key in ("lowerFrames", "flukeFrames", "detachedFrames", "obstacleFrames"):
         assert not result[key], ("bow", key, result[key][:5])
     return result

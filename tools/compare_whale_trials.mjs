@@ -39,7 +39,7 @@ function measurement(output, version) {
 }
 
 export function compareTrials(stable, candidate, version=30) {
-  assert.ok([30,30.2,30.3,30.31].includes(version), "Expected candidate 30, 30.2, 30.3 or 30.31")
+  assert.ok([30,30.2,30.3,30.31,30.4].includes(version), "Expected candidate 30, 30.2, 30.3, 30.31 or 30.4")
   const a = measurement(stable, 19), b = measurement(candidate, version)
   return fields.map(metric => ({
     metric, V19:a[metric], ["V"+version]:b[metric], delta:Number((b[metric] - a[metric]).toFixed(3))
@@ -48,7 +48,7 @@ export function compareTrials(stable, candidate, version=30) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
-  const version = ["--v30.2","--v30.3","--v30.31"].includes(args[2]) ? Number(args[2].slice(3)) : 30
-  assert.equal(args.length, version===30 ? 2 : 3, "Usage: node tools/compare_whale_trials.mjs V19.txt candidate.txt [--v30.2 | --v30.3 | --v30.31]")
+  const version = ["--v30.2","--v30.3","--v30.31","--v30.4"].includes(args[2]) ? Number(args[2].slice(3)) : 30
+  assert.equal(args.length, version===30 ? 2 : 3, "Usage: node tools/compare_whale_trials.mjs V19.txt candidate.txt [--v30.2 | --v30.3 | --v30.31 | --v30.4]")
   console.table(compareTrials(readFileSync(args[0],"utf8"),readFileSync(args[1],"utf8"),version))
 }

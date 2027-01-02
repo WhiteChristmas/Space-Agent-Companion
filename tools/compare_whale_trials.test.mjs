@@ -39,6 +39,12 @@ test("source geometry has separate measurements from the reduced bow candidate",
   assert.equal(compareTrials(run(19),run(30.31),30.31)[0]["V30.31"],901)
 })
 
+test("tail clearance trials distinguish V30.4 from its full geometry reference", () => {
+  assert.throws(()=>compareTrials(run(19),run(30.31),30.4))
+  assert.throws(()=>compareTrials(run(19),run(30.4),30.31))
+  assert.equal(compareTrials(run(19),run(30.4),30.4)[0]["V30.4"],901)
+})
+
 test("bow candidate measurements must not be paired with the rear hem candidate", () => {
   assert.throws(()=>compareTrials(run(19),run(30.2),30.3))
   assert.throws(()=>compareTrials(run(19),run(30.3),30.2))
