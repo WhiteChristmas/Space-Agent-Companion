@@ -91,7 +91,7 @@ class MotionSmokeTest {
     @Test fun whaleCandidate() {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("whaleCandidate") == "yes")
         val expected = InstrumentationRegistry.getArguments().getString("whaleVersion", "30")
-        val versions = setOf("19", "30", "30.2", "30.3", "30.31", "30.4", "30.41", "30.5", "30.6", "31", "31.1")
+        val versions = setOf("19", "30", "30.2", "30.3", "30.31", "30.4", "30.41", "30.5", "30.6", "31", "31.1", "31.2")
         require(expected in versions) { "Expected whaleVersion in $versions" }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
@@ -156,7 +156,7 @@ class MotionSmokeTest {
             val after = Debug.getPss()
             assertEquals(ConnectionPhase.DISCONNECTED, vm.uiState.value.phase)
             assertEquals(PetMove.listen, vm.uiState.value.preview?.move)
-            // Read only the JSON chunk after sampling to avoid warming the asset cache.
+            // Read the identity after sampling so the probe does not warm the asset cache.
             val version = DataInputStream(app.assets.open(asset)).use { stream ->
                 val header = ByteArray(20).also { stream.readFully(it) }
                 val length = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(12)
@@ -175,13 +175,26 @@ class MotionSmokeTest {
                     extras.getInt("whaleDelivery")
                 }
             }
-            assertEquals("Unexpected whale delivery", expected.substringBefore('.').toInt(), version)
+            // whaleDelivery identifies the dual-profile format. remaster above
+            // identifies the actual model, including fractional revisions.
+            assertEquals("Unexpected whale delivery", if (expected == "19") 19 else 30, version)
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            app.assets.open(asset).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+            val sha = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
             Log.i("PortraitPreview", "whaleCandidate version=$expected loadObservedMs=${loaded - start} " +
                 "idleObservedMs=${first - start} seatToWaveObservedMs=$wave waveToListenObservedMs=$listen " +
                 "pssBeforeKiB=$before pssReadyKiB=$ready pssSeatedKiB=$seated pssAfterKiB=$after")
             // Return one measurement with the current test result. Avoid collecting
             // historic logcat output or pairing timing and memory from different runs.
             report.put("version", expected.toDouble())
+                .put("portraitSha256", sha).put("trialId", token.substringAfter('-'))
                 .put("loadObservedMs", loaded - start).put("idleObservedMs", first - start)
                 .put("seatToWaveObservedMs", wave).put("waveToListenObservedMs", listen)
                 .put("pssBeforeKiB", before).put("pssReadyKiB", ready)

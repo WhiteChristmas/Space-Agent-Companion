@@ -13,6 +13,7 @@ JAW = "V31 Cheek and chin"
 COLLAR = "V31 Collar and bow"
 HAIR = "V31 Shoulder clearance and curls"
 CURL = "V31.1 Side curls and nape"
+SWEEP = "V31.2 Turn clearance"
 GARMENTS = {"Bodice and sleeves": COLLAR, "Cuff trim": COLLAR, "Outer skirt": APRON}
 
 
@@ -124,9 +125,10 @@ def bake(src):
     assert report["WhaleFace"]["fixedLipSeam"] == 48
     mesh = bpy.data.objects["Hair"].data
     changes = offsets(mesh.shape_keys.key_blocks[HAIR])
-    if CURL in mesh.shape_keys.key_blocks:
-        curls = offsets(mesh.shape_keys.key_blocks[CURL])
-        changes = [a + b for a, b in zip(changes, curls, strict=True)]
+    for name in (CURL, SWEEP):
+        if name in mesh.shape_keys.key_blocks:
+            extra = offsets(mesh.shape_keys.key_blocks[name])
+            changes = [a + b for a, b in zip(changes, extra, strict=True)]
     node = next(n for n in src.doc["nodes"] if n["name"] == "Hair")
     offset = 0
     for part in src.doc["meshes"][node["mesh"]]["primitives"]:

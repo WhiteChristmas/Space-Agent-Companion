@@ -12,6 +12,11 @@ test("trial flags select distinct candidates including the kneeling revision", (
   assert.ok(deliveryFlags.includes("--v30.6"))
   assert.ok(deliveryFlags.includes("--v31"))
   assert.ok(deliveryFlags.includes("--v31.1"))
+  for (const version of deliveryVersions.slice(deliveryVersions.indexOf("31.2"))) {
+    assert.ok(deliveryFlags.includes("--v"+version))
+    assert.ok(groundedStudies.has("Whale portrait study "+version))
+    assert.equal(legacyWhaleLod(version),false)
+  }
   assert.ok(groundedStudies.has("Whale portrait study 31.1"))
   assert.ok(groundedStudies.has("Whale portrait study 31"))
   assert.ok(groundedStudies.has("Whale portrait study 30.6"))
