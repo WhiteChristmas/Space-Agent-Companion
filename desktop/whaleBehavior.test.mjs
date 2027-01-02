@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { whaleRest, whaleTouch, glance, PreviewSpeech, WhaleMotionLibrary, speakingClip } from "./whaleBehavior.mjs"
+import { whaleRest, whaleTouch, glance, PreviewSpeech, WhaleMotionLibrary, speakingClip, seatExitSeconds } from "./whaleBehavior.mjs"
 
 test("whale routines preserve speech, filter missing clips and never schedule control tracks",()=>{
   const library=new WhaleMotionLibrary(new Set(["talk","chat","explain","idle","sitSeiza","jawLevel","work","report"]))
@@ -30,6 +30,28 @@ test("rest skips missing clips and preserves the sequence across sitting",()=>{
     ["sitSeiza","slowBlink","doubleWave","airHeart","sitSeiza","yawn","slowBlink"])
   assert.equal(whaleRest(new Set(["yawn"]),0),"yawn")
   assert.equal(whaleRest(new Set(["idle"]),1),null)
+})
+test("interrupted sits start at the actual pose and follow the nearer arc within 350 ms",()=>{
+  for(let halfFrame=0;halfFrame<=480;halfFrame++){
+    const at=halfFrame/48
+    const direction=at<5?-1:1
+    let previous=seatExitSeconds(at,0)
+    assert.equal(previous,at)
+    for(let ms=1;ms<=350;ms++){
+      const t=seatExitSeconds(at,ms/1000)
+      const step=direction*(t-previous)
+      assert.ok(t>=0&&t<=10&&step>=0&&step<=.040001)
+      previous=t
+    }
+    assert.equal(previous,at<5?0:10)
+  }
+  // The drape is still settling at 2.5 s. It must rewind with the knees.
+  const reverse=seatExitSeconds(2.5,1/30),forward=seatExitSeconds(7.5,1/30)
+  assert.ok(reverse>2.48&&reverse<2.5&&forward>7.5&&forward<7.52)
+  assert.ok(seatExitSeconds(5,1/72)<5.03)
+  // Both directions slow to 7x during the largest hip displacement.
+  assert.ok(Math.abs(seatExitSeconds(2,.1)-1.72)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(8,.1)-8.28)<1e-6)
 })
 test("head shoulders and hands react on both sides without capturing the hem",()=>{
   for(const side of [-1,1]){

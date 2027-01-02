@@ -36,6 +36,29 @@ export function whaleRest(clips,round){
   const index=clips.has("sitSeiza")?round-1-Math.floor(round/4):round
   return available[index%available.length]
 }
+// Match PlayPet.kt. Travel to the nearer standing endpoint of the 10 s clip.
+// [seconds from upright, playback speed] measured against skirt and tail travel.
+// Slow down through the largest hip drop. The longest exit takes 346 ms.
+const holdSpeed=40
+const exitPhases=[[2.5,holdSpeed],[2.15,11],[1.25,7],[.8,9],[.5,12],[0,24]]
+export function seatExitSeconds(at,elapsed){
+  let distance=Math.max(0,Math.min(at,10-at))
+  // A cubic start costs 2/3 of its duration. Reinvest skipped hold time in it.
+  const ramp=Math.min(.09,.04+1.5*(5-distance)/holdSpeed)
+  const t=Math.max(0,elapsed)
+  let left=t<ramp?t*t*t/(3*ramp*ramp):t-2*ramp/3
+  for(const [edge,speed] of exitPhases){
+    if(distance<=edge)continue
+    const span=(distance-edge)/speed
+    if(left<span){
+      distance-=left*speed
+      break
+    }
+    distance=edge
+    left-=span
+  }
+  return at<5?distance:10-distance
+}
 export function whaleTouch(x,y,repeat=0){
   const i=Math.max(0,Math.floor(repeat||0))%3
   if(y>=-.48&&y<=-.25&&Math.abs(x)<=.13)return ["wink","pat","laugh"][i]

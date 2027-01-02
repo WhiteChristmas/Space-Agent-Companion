@@ -61,12 +61,32 @@ private data class BodyRequest(
     val act: Act, val action: String?, val step: Long, val idle: IdleStyle?, val pending: Long?,
 )
 
-// Seek along the authored leg arc. Direct pose blending sinks both shoes below
-// the floor. Skip the stationary middle of the ten-second seated clip.
+// Match desktop/whaleBehavior.mjs. The seated hold still moves the tail, hair and
+// cloth. Follow the nearer standing endpoint without skipping any time range.
+// [seconds from upright, playback speed] slows the largest hip drop and keeps
+// the longest path within 346 ms.
+private const val HOLD_SPEED = 40f
+private val exitPhases = listOf(
+    2.5f to HOLD_SPEED, 2.15f to 11f, 1.25f to 7f, .8f to 9f, .5f to 12f, 0f to 24f,
+)
+
 internal fun seatExitSeconds(at: Float, elapsed: Float): Float {
-    val travel = elapsed.coerceAtLeast(0f) * 8f
-    return if (at < 2.5f) (at - travel).coerceAtLeast(0f)
-    else (at.coerceAtLeast(7.2f) + travel).coerceAtMost(10f)
+    var distance = minOf(at, 10f - at).coerceAtLeast(0f)
+    // A cubic start costs 2/3 of its duration. Reinvest skipped hold time in it.
+    val ramp = minOf(.09f, .04f + 1.5f * (5f - distance) / HOLD_SPEED)
+    val t = elapsed.coerceAtLeast(0f)
+    var left = if (t < ramp) t * t * t / (3f * ramp * ramp) else t - 2f * ramp / 3f
+    for ((edge, speed) in exitPhases) {
+        if (distance <= edge) continue
+        val span = (distance - edge) / speed
+        if (left < span) {
+            distance -= left * speed
+            break
+        }
+        distance = edge
+        left -= span
+    }
+    return if (at < 5f) distance else 10f - distance
 }
 
 @Composable

@@ -1,4 +1,4 @@
-import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels,WhaleMotionLibrary,speakingClip} from "./whaleBehavior.mjs"
+import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels,WhaleMotionLibrary,speakingClip,seatExitSeconds} from "./whaleBehavior.mjs"
 import {GazeExpressionController} from "./gazeController.mjs"
 import {WhaleDynamics} from "./dynamics.mjs"
 import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
@@ -198,7 +198,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
       if(blinker)blinker.time=blinkVal
       if(seatExit){
         const exit=seatExit
-        active.time=exit.reverse?Math.max(0,active.time-8*dt):Math.min(10,active.time+8*dt)
+        exit.elapsed+=dt
+        active.time=seatExitSeconds(exit.at,exit.elapsed)
         if(active.time===0||active.time===10){
           seatExit=null
           act.current(exit.name,exit.once)
@@ -369,11 +370,12 @@ export function Avatar({pet,modelFile,onPortrait}) {
         // Keep the latest request while the legs follow the original arc to standing.
         if(active?.getClip().name==="sitSeiza"&&active.time>0&&active.time<10&&name!=="sitSeiza"){
           active.paused=true
-          const reverse=active.time<2.5
-          if(!reverse)active.time=Math.max(active.time,7.2)
-          seatExit={name,once,reverse}
+          seatExit??={at:active.time,elapsed:0}
+          seatExit.name=name
+          seatExit.once=once
           return
         }
+        seatExit=null
         if(canSit&&name==="idle"&&!once){
           const schedule=()=>{
             if(grip){seatTimer=setTimeout(schedule,800);return}

@@ -127,18 +127,27 @@ class StagePresenceTest {
     }
 
     @Test fun seatExitUsesAuthoredArcsAndFinishesWithin350ms() {
-        for (frame in 0..240) {
-            val at = frame / 24f
-            val path = (0..35).map { seatExitSeconds(at, it / 100f) }
-            assertTrue(path.all { it in 0f..2.5f || it in 7.2f..10f })
-            if (at < 2.5f) {
-                assertTrue(path.zipWithNext().all { (a, b) -> a >= b })
-                assertEquals(0f, path.last(), .0001f)
-            } else {
-                assertTrue(path.zipWithNext().all { (a, b) -> a <= b })
-                assertEquals(10f, path.last(), .0001f)
+        for (halfFrame in 0..480) {
+            val at = halfFrame / 48f
+            val direction = if (at < 5f) -1f else 1f
+            var previous = seatExitSeconds(at, 0f)
+            assertEquals(at, previous, .000001f)
+            for (ms in 1..350) {
+                val time = seatExitSeconds(at, ms / 1000f)
+                val step = direction * (time - previous)
+                assertTrue(time in 0f..10f && step in 0f..0.040001f)
+                previous = time
             }
+            assertEquals(if (at < 5f) 0f else 10f, previous, 0f)
         }
+        // The drape is still settling at 2.5 s. It must rewind with the knees.
+        val reverse = seatExitSeconds(2.5f, 1f / 30f)
+        val forward = seatExitSeconds(7.5f, 1f / 30f)
+        assertTrue(reverse > 2.48f && reverse < 2.5f && forward > 7.5f && forward < 7.52f)
+        assertTrue(seatExitSeconds(5f, 1f / 72f) < 5.03f)
+        // Both directions slow to 7x during the largest hip displacement.
+        assertEquals(1.72f, seatExitSeconds(2f, .1f), .000001f)
+        assertEquals(8.28f, seatExitSeconds(8f, .1f), .000001f)
     }
 
     @Test fun seatedRestRequiresTheWhaleClipAndYieldsToQuietMode() {
