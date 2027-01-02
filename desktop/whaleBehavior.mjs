@@ -65,19 +65,20 @@ export function whaleRest(clips,round){
 }
 // Match PlayPet.kt. Travel to the nearer standing endpoint of the 10 s clip.
 // [seconds from upright, playback speed] measured against skirt and tail travel.
-// Spend more time transferring weight, then speed up near standing (<=346 ms).
+// Slow down through the wrist turn, then ease the shoulders into standing.
 const holdSpeed=40
 const exitPhases=[
-  [2.5,holdSpeed],[2.4,11],[2.2,22],[2.08,16],[2,8],[1.95,7],[1.42,6],
-  [1.25,7.5],[.78,8.4],[.5,11.5],[.36,20],[0,32]
+  [2.5,holdSpeed],[2.2,33],[2.08,13],[2,7.1],[1.84,5],[1.66,6.3],[1.42,6.2],
+  [1.25,8.4],[.98,9],[.78,8.6],[.5,8],[.36,19],[0,36]
 ]
 export function seatExitSeconds(at,elapsed){
   let distance=Math.max(0,Math.min(at,10-at))
-  // A cubic start costs 2/3 of its duration. Reinvest skipped hold time in it.
-  // Rejoin the same ankle transfer from any point of the settled hold.
-  const ramp=Math.min(.09+.05*Math.max(0,distance-2),.04+1.5*(5-distance)/holdSpeed)
+  // Spend skipped hold time on a softer start. A cubic velocity ramp loses
+  // 3/4 of its duration, so all seated starts rejoin the same arc by 134 ms.
+  const delay=Math.min(.06+.06*Math.max(0,distance-2),2/75+(5-distance)/holdSpeed)
+  const ramp=4*delay/3
   const t=Math.max(0,elapsed)
-  let left=t<ramp?t*t*t/(3*ramp*ramp):t-2*ramp/3
+  let left=t<ramp?t*t*t*t/(4*ramp*ramp*ramp):t-delay
   for(const [edge,speed] of exitPhases){
     if(distance<=edge)continue
     const span=(distance-edge)/speed

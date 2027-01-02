@@ -13,7 +13,7 @@ import {loadPlayback} from "./whale_playback.mjs"
 
 const sequences=[
   {name:"抬手",at:.4},{name:"停留",at:1.2},{name:"收手",at:2},
-  ...[3,5,7].map(at=>({name:"跪坐 "+at+" 秒",seat:true,at}))
+  ...[2.5,2.55,2.75,3,4,5,6,7,7.25,7.45,7.5].map(at=>({name:"跪坐 "+at+" 秒",seat:true,at}))
 ]
 const modes=["combined","fade","inertia"]
 const deps={T,clone,WhaleDynamics,GazeExpressionController,behavior}
@@ -40,8 +40,8 @@ function player({T,clone,WhaleDynamics,GazeExpressionController,behavior},glb,se
     layer.paused=true
     return layer
   })
-  const dt=1/hz,frames=t=>Math.round(t*hz)
-  const start=frames(seq.seat?2.2:.6),cut=start+frames(seq.at)
+  const frames=t=>Math.round(t*hz)
+  const start=frames(seq.seat?2.2:.6),cut=start+(seq.seat?Math.ceil(seq.at*hz):frames(seq.at))
   const answer=seq.seat?null:cut+frames(.8)
   const end=(answer??cut)+frames(seq.seat?1.4:1.2)
   let active,exit,frame=0
@@ -73,9 +73,14 @@ function player({T,clone,WhaleDynamics,GazeExpressionController,behavior},glb,se
     return taps.accept(0,-.32,{clip:active.getClip().name,time:active.time,blocked:!!exit})
   }
   function step(){
+    // Put the fractional step at the start of the sit. This keeps the
+    // interrupted frame and both neighbours exactly 1/hz apart at 2.55 s.
+    const dt=seq.seat&&frame===start?seq.at-(cut-start-1)/hz:1/hz
     if(frame===start)act(seq.seat?whaleRest(clips,0):"wave",true)
     if(frame===cut){
       if(seq.seat){
+        if(Math.abs(active.time-seq.at)>1e-9)throw new Error("Missed seated interruption")
+        active.time=seq.at // Remove accumulated rounding at the inclusive touch boundaries.
         const response=touch()
         if(!response)throw new Error("Seated touch rejected")
         act(response,true)
@@ -136,7 +141,7 @@ function measure(glb,seq,hz,mode){
   const p=player(deps,glb,seq,hz,mode)
   const result={name:seq.name,hz,mode,shoulderDegS:0,wristDegS:0,stepMm:0,firstMm:0,
     residualMm:0,ankleMm:0,ankleStepMm:0,requestMm:0,peakFrame:0,
-    reverseMm:0,reverseJoint:null,reverseFrame:null}
+    reverseMm:0,reverseJoint:null,reverseFrame:null,shoulderDropMm:0,shoulderTurnMm:0}
   function peak(key,value){
     assert.ok(Number.isFinite(value),"Invalid "+key)
     result[key]=Math.max(result[key],value)
@@ -166,6 +171,12 @@ function measure(glb,seq,hz,mode){
       if(f<p.cut)continue
       if(ankle)peak("ankleStepMm",delta.length())
       else{
+        if(key.startsWith("shoulder")){
+          // A vertical rebound can coincide with forward travel. Track it
+          // independently of the angle test and of the worst joint's name.
+          peak("shoulderDropMm",-delta.y)
+          peak("shoulderTurnMm",Math.min(prior.delta.y,-delta.y))
+        }
         peak(key.startsWith("hand")?"wristDegS":"shoulderDegS",q.angleTo(prior.q)*180/Math.PI*hz)
         if(delta.length()>result.stepMm)result.peakFrame=f-p.cut
         peak("stepMm",delta.length())
@@ -192,18 +203,21 @@ function measure(glb,seq,hz,mode){
   return result
 }
 
-// Regression budgets for the V32 delivery. The two ablations expose the
+// Regression budgets for the V36 player. The two ablations expose the
 // tradeoff between the first frame and later acceleration, not release gates.
 function check(rows){
   const issues=[]
   for(const row of rows.filter(r=>r.mode==="combined")){
     const seat=row.exitMs!=null,slow=row.hz===30
-    const caps={
-      firstMm:slow?55:20, residualMm:seat?(slow?60:15):(slow?38:10), ankleMm:seat?1:4,
-      stepMm:seat?(slow?250:115):(slow?120:55),
-      shoulderDegS:70,wristDegS:seat?2300:700
+    const caps=seat?{
+      firstMm:slow?24:12,residualMm:slow?40:11,requestMm:5,
+      ankleMm:1,ankleStepMm:slow?60:45,stepMm:slow?194:93,
+      shoulderDegS:70,wristDegS:slow?1675:1810,
+      shoulderDropMm:slow?19:10,shoulderTurnMm:slow?4:2,reverseMm:slow?7:2
+    }:{
+      firstMm:slow?55:20,residualMm:slow?38:10,ankleMm:4,
+      stepMm:slow?120:55,shoulderDegS:70,wristDegS:700
     }
-    if(seat)caps.requestMm=5
     const label=row.name+" "+row.hz+" Hz "
     for(const [key,limit] of Object.entries(caps)){
       if(!(row[key]<=limit))issues.push(label+key+" "+round(row[key])+" > "+limit)

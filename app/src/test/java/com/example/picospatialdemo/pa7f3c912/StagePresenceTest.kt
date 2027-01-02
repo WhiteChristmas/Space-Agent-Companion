@@ -145,15 +145,23 @@ class StagePresenceTest {
         val forward = seatExitSeconds(7.5f, 1f / 30f)
         assertTrue(reverse > 2.48f && reverse < 2.5f && forward > 7.5f && forward < 7.52f)
         assertTrue(seatExitSeconds(5f, 1f / 72f) < 5.03f)
-        // Cross the 7x to 6x boundary and check the weight transfer in both directions.
-        assertEquals(1.752857f, seatExitSeconds(2f, .1f), .000001f)
-        assertEquals(8.247143f, seatExitSeconds(8f, .1f), .000001f)
-        assertEquals(1.66f, seatExitSeconds(1.9f, .1f), .000001f)
-        assertEquals(8.34f, seatExitSeconds(8.1f, .1f), .000001f)
+        // Cross the slower wrist turn at 1.84 s from two partial starts.
+        assertEquals(1.7896f, seatExitSeconds(2f, .1f), .000001f)
+        assertEquals(8.2104f, seatExitSeconds(8f, .1f), .000001f)
+        assertEquals(1.6636f, seatExitSeconds(1.9f, .1f), .000001f)
+        assertEquals(8.3364f, seatExitSeconds(8.1f, .1f), .000001f)
         assertEquals(10f, seatExitSeconds(5f, .346f), 0f)
-        for (time in listOf(.14f, .18f, .22f, .26f, .30f)) {
-            assertEquals(10f - seatExitSeconds(3f, time), seatExitSeconds(5f, time), .00001f)
-            assertEquals(seatExitSeconds(5f, time), seatExitSeconds(7f, time), .00001f)
+    }
+
+    @Test fun settledInterruptionsShareWristAndShoulderTimingsOnBothArcs() {
+        val samples = listOf(
+            .134f to 1.923780f, .2f to 1.531830f, .26f to 1.054476f, .3f to .712248f, .345f to 0f,
+        )
+        for (at in listOf(2.5f, 2.55f, 2.75f, 3f, 4f, 5f, 6f, 7f, 7.25f, 7.45f, 7.5f)) {
+            for ((time, pose) in samples) {
+                val t = seatExitSeconds(at, time)
+                assertEquals(pose, if (at < 5f) t else 10f - t, .00001f)
+            }
         }
     }
 

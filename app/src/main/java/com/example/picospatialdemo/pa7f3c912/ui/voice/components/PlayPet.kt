@@ -69,20 +69,22 @@ private data class BodyRequest(
 
 // Match desktop/whaleBehavior.mjs. The seated hold still moves the tail, hair and
 // cloth. Follow the nearer standing endpoint without skipping any time range.
-// [seconds from upright, playback speed] spends more time transferring
-// weight, then speeds up near standing (<=346 ms).
+// [seconds from upright, playback speed] slows the wrist turn, then eases
+// the shoulders into standing.
 private const val HOLD_SPEED = 40f
 private val exitPhases = listOf(
-    2.5f to HOLD_SPEED, 2.4f to 11f, 2.2f to 22f, 2.08f to 16f, 2f to 8f, 1.95f to 7f, 1.42f to 6f,
-    1.25f to 7.5f, .78f to 8.4f, .5f to 11.5f, .36f to 20f, 0f to 32f,
+    2.5f to HOLD_SPEED, 2.2f to 33f, 2.08f to 13f, 2f to 7.1f, 1.84f to 5f, 1.66f to 6.3f, 1.42f to 6.2f,
+    1.25f to 8.4f, .98f to 9f, .78f to 8.6f, .5f to 8f, .36f to 19f, 0f to 36f,
 )
 
 internal fun seatExitSeconds(at: Float, elapsed: Float): Float {
     var distance = minOf(at, 10f - at).coerceAtLeast(0f)
-    // A cubic start costs 2/3 of its duration. Reinvest skipped hold time in it.
-    val ramp = minOf(.09f + .05f * maxOf(0f, distance - 2f), .04f + 1.5f * (5f - distance) / HOLD_SPEED)
+    // A cubic velocity ramp loses 3/4 of its duration. Spend skipped hold
+    // time on a softer start, then rejoin the same arc by 134 ms.
+    val delay = minOf(.06f + .06f * maxOf(0f, distance - 2f), 2f / 75f + (5f - distance) / HOLD_SPEED)
+    val ramp = 4f * delay / 3f
     val t = elapsed.coerceAtLeast(0f)
-    var left = if (t < ramp) t * t * t / (3f * ramp * ramp) else t - 2f * ramp / 3f
+    var left = if (t < ramp) t * t * t * t / (4f * ramp * ramp * ramp) else t - delay
     for ((edge, speed) in exitPhases) {
         if (distance <= edge) continue
         val span = (distance - edge) / speed
