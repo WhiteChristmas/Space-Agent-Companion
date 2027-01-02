@@ -1,6 +1,7 @@
-"""Build an editable V24.4 fitting body and independent, skinned garment pieces."""
+"""Build versioned Blender masters and validate the dressed runtime exports."""
 
 import json
+from importlib import import_module
 from math import atan2, cos, sin, tau
 from pathlib import Path
 import sys
@@ -14,12 +15,16 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
+PASSES = {
+    "v25": "whale_upper_rig",
+}
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
     "v24.54", "v24.55", "v24.56", "v24.57", "v24.58", "v24.60",
+    *PASSES,
 )
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-TAIL = VERSION == "v24.60"
+TAIL = VERSION in PASSES or VERSION == "v24.60"
 PLEAT = TAIL or VERSION == "v24.58"
 DRAPE = PLEAT or VERSION == "v24.57"
 BELT = DRAPE or VERSION == "v24.56"
@@ -559,7 +564,9 @@ def create():
     if ROUND_HEM:
         parent = VERSIONS[VERSIONS.index(VERSION) - 1]
         bpy.ops.wm.open_mainfile(filepath=str(master(parent)), load_ui=False)
-        if TAIL:
+        if VERSION in PASSES:
+            import_module(PASSES[VERSION]).fit()
+        elif TAIL:
             import whale_tail_clearance
 
             whale_tail_clearance.fit()
@@ -886,6 +893,15 @@ def candidate(probe=False):
         import whale_tail_clearance
 
         whale_tail_clearance.bake(src)
+    passes = {}
+    for version, module in PASSES.items():
+        if VERSION not in PASSES:
+            break
+        stage = import_module(module)
+        stage.bake(src)
+        passes[version] = stage
+        if version == VERSION:
+            break
 
     def verify(obj):
         check = whale_belt.validate_band(band) if BELT else None
@@ -898,6 +914,8 @@ def candidate(probe=False):
             result["pleat"] = whale_pleat.verify(src.extras["liningAnchors"])
         if TAIL:
             result["tail"] = whale_tail_clearance.verify()
+        for version, stage in passes.items():
+            result[version] = stage.verify()
         return result
 
     src.extras["wardrobe"] = {
