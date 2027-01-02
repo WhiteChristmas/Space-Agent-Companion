@@ -33,6 +33,12 @@ test("V30.2 must be explicitly requested and cannot be confused with V30", () =>
   assert.equal(load.V30,undefined)
 })
 
+test("bow candidate measurements must not be paired with the rear hem candidate", () => {
+  assert.throws(()=>compareTrials(run(19),run(30.2),30.3))
+  assert.throws(()=>compareTrials(run(19),run(30.3),30.2))
+  assert.equal(compareTrials(run(19),run(30.3),30.3)[0]["V30.3"],901)
+})
+
 test("reversed, skipped, failed, partial and concatenated trials cannot look like a valid pair", () => {
   const b = run(30)
   for (const invalid of [run(19), b.replace("CODE: 0","CODE: -3"), b.replace("CODE: 0","CODE: -2"),

@@ -5,9 +5,9 @@ import {mkdirSync,readFileSync,writeFileSync} from "node:fs"
 import {execFileSync} from "node:child_process"
 import {mobileWhale,pack} from "./whale_mobile.mjs"
 
-assert.ok(process.argv.length===2 || (process.argv.length===3 && process.argv[2]==="--v30.2"),
-  "Usage: node tools/whale_delivery.mjs [--v30.2]")
-const version = process.argv[2] ? "30.2" : "30"
+assert.ok(process.argv.length===2 || (process.argv.length===3 && ["--v30.2","--v30.3"].includes(process.argv[2])),
+  "Usage: node tools/whale_delivery.mjs [--v30.2 | --v30.3]")
+const version = process.argv[2]?.slice(3) ?? "30"
 const sourceVersion = version==="30" ? "29" : version
 const root = "build/portraits/v"+version
 const digest = data => createHash("sha256").update(data).digest("hex")

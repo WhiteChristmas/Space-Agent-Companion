@@ -21,6 +21,7 @@ PASSES = {
     "v27": "whale_acting",
     "v29": "whale_finish",
     "v30.2": "whale_rear_hem",
+    "v30.3": "whale_bow",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",

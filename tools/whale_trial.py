@@ -129,7 +129,7 @@ def package_clients(project, output, hashes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", choices=("30", "30.2"), default="30")
+    parser.add_argument("--version", choices=("30", "30.2", "30.3"), default="30")
     version = parser.parse_args().version
     folder = ROOT / "build/portraits" / ("v" + version)
     subprocess.run(["node", "tools/check_portraits.mjs", "--v" + version], cwd=ROOT, check=True)

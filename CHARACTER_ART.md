@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v30.2/whale-v30.2.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
-| 评审输出 | `build/portraits/v30.2/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
-| 双端评审包 | `build/portraits/v30.2/` | 私有双档 GLB、试装包、近景和动作回放 |
+| 当前评审母版 | `art-local/whale/v30.3/whale-v30.3.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 评审输出 | `build/portraits/v30.3/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
+| 双端评审包 | `build/portraits/v30.3/` | 私有双档 GLB、试装包、近景和动作回放 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -409,6 +409,21 @@ python tools/whale_trial.py --version 30.2
 ```
 
 产物在 `build/portraits/v30.2/`，沿用 V30 双档预算，旧版和稳定版文件保留。两档各自按 V30 的基础、叠加、起身命令复查。实机对照命令见[开发手册](DEVELOPMENT.md#v19-与-v30-同机对照)。
+
+### V30.3 鞠躬时鲸尾避让
+
+从 V30.2 母版执行 `--v30.3 create`、`probe`、`candidate`。鞠躬沿原关键帧叠加正弦弧，三节尾骨局部俯仰峰值依次为 23°、−8°、−15°，保留首尾姿态。导出和试装步骤沿用 V30.2 命令，将版本参数换为 30.3。头显对照也使用 `-e whaleVersion 30.3` 和 `--v30.3`。
+
+在仓库根目录执行以下离线检查。用 `v30.2` 可测旧档。每份 `tail-contacts.json` 留在对应模型目录。
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v30.3 desktop
+blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v30.3 headset
+```
+
+按 24 帧每秒采样，鞠躬和跪坐额外测半帧，包含片段末尾。每段开始前归零未写关键帧的骨骼，防止上次跪坐的姿态影响下一段。按静止网格三角形中心高度低于 500 毫米划分下裙。这个量用于定位受影响的裙片，不能解释为穿入深度。分开统计外裙和内衬，并按网格连通性区分尾干与两片尾鳍。
+
+鞠躬的最低接触裙片中心从 353.796 提升至 540.197 毫米，峰值接触三角形对从 787 降至 446。上裙仍有尾根穿出处。44 段动作未测出尾鳍与裙面相交。除跪坐、鞠躬之外的下裙接触只记录待修帧，头发和飘带在此脚本中仅检查鞠躬。实际物理叠加与动作切换需另测。
 
 ## 分版验收
 
