@@ -38,6 +38,7 @@ PASSES = {
     "v41": "whale_pinch41",
     "v42": "whale_apron42",
     "v43": "whale_fluke43",
+    "v44": "whale_shape44",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
@@ -914,7 +915,14 @@ def candidate(probe=False):
             assert test.pop("Lining") == before["Lining"]
         if CONTACTS:
             assert test.pop("Visible skin") > 0
-            assert test.pop("Legs and stockings") == 18
+            from whale_contacts import INNER, EDGE
+
+            legs = bpy.data.objects["Legs and stockings"].data
+            profile = legs.attributes.get("V44 contour offset")
+            shaped = {v.index for v in legs.vertices if profile and profile.data[v.index].vector.length > 1e-7}
+            waist = set(INNER + EDGE)
+            assert shaped.isdisjoint(waist)
+            assert test.pop("Legs and stockings") == len(waist) + len(shaped)
         # Later passes may already contain garment edits. Moving one skirt
         # vertex must leave the rest of the authored wardrobe unchanged.
         assert test == {name: count for name, count in before.items()
