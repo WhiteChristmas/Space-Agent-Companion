@@ -16,10 +16,11 @@ from whale_joints import FEET, HANDS, weight_map
 BASE = "V24.4 Fitting body"
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
-    "v24.54", "v24.55", "v24.56", "v24.57", "v24.58",
+    "v24.54", "v24.55", "v24.56", "v24.57", "v24.58", "v24.60",
 )
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-PLEAT = VERSION == "v24.58"
+TAIL = VERSION == "v24.60"
+PLEAT = TAIL or VERSION == "v24.58"
 DRAPE = PLEAT or VERSION == "v24.57"
 BELT = DRAPE or VERSION == "v24.56"
 ROUND_HEM = BELT or VERSION == "v24.55"
@@ -558,7 +559,11 @@ def create():
     if ROUND_HEM:
         parent = VERSIONS[VERSIONS.index(VERSION) - 1]
         bpy.ops.wm.open_mainfile(filepath=str(master(parent)), load_ui=False)
-        if PLEAT:
+        if TAIL:
+            import whale_tail_clearance
+
+            whale_tail_clearance.fit()
+        elif PLEAT:
             import whale_pleat
 
             whale_pleat.fit(Portrait(SOURCE).extras["liningAnchors"])
@@ -877,6 +882,10 @@ def candidate(probe=False):
         import whale_drape
 
         whale_drape.bake(src, mapping)
+    if TAIL:
+        import whale_tail_clearance
+
+        whale_tail_clearance.bake(src)
 
     def verify(obj):
         check = whale_belt.validate_band(band) if BELT else None
@@ -887,6 +896,8 @@ def candidate(probe=False):
             import whale_pleat
 
             result["pleat"] = whale_pleat.verify(src.extras["liningAnchors"])
+        if TAIL:
+            result["tail"] = whale_tail_clearance.verify()
         return result
 
     src.extras["wardrobe"] = {

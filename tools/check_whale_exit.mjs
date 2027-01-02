@@ -24,6 +24,7 @@ const mixer=new AnimationMixer(scene)
 const action=mixer.clipAction(clip).setLoop(LoopOnce,1)
 action.clampWhenFinished=true
 const layers=["KneeFold","SeatedDrape"]
+if(json.meshes.some(m=>m.extras?.targetNames?.includes("TailLift")))layers.push("TailLift")
 const meshes=[]
 scene.traverse(obj=>{
   if(!obj.isSkinnedMesh)return
@@ -32,7 +33,7 @@ scene.traverse(obj=>{
 })
 assert.ok(meshes.some(m=>m.key==="KneeFold"))
 assert.equal(meshes.filter(m=>m.key==="SeatedDrape").length,2)
-assert.equal(meshes.filter(m=>!m.key).length,1)
+assert.equal(meshes.filter(m=>m.obj.name==="Spring_60_whale_tail").length,1)
 
 const v=new Vector3()
 function sample(t){
@@ -41,7 +42,7 @@ function sample(t){
   scene.updateMatrixWorld(true)
   return meshes.map(({obj,key})=>{
     const weight=key?obj.morphTargetInfluences[obj.morphTargetDictionary[key]]:0
-    if(key==="SeatedDrape"||!key){
+    if(key!=="KneeFold"){
       const xyz=new Float32Array(obj.geometry.attributes.position.count*3)
       for(let i=0;i<xyz.length;i+=3)obj.getVertexPosition(i/3,v).applyMatrix4(obj.matrixWorld).toArray(xyz,i)
       return {weight,xyz}
@@ -62,7 +63,7 @@ function exit(at,fps){
     current.forEach(({xyz,weight},i)=>{
       assert.ok(weight>=0&&weight<=previous[i].weight+1e-5,`Reactivated ${meshes[i].key} at ${at}s, ${fps} fps, frame ${f}`)
       if(!xyz)return
-      const old=previous[i].xyz,part=meshes[i].key?"skirt":"tail"
+      const old=previous[i].xyz,part=meshes[i].key==="SeatedDrape"?"skirt":"tail"
       for(let j=0;j<xyz.length;j+=3){
         const mm=1000*Math.hypot(xyz[j]-old[j],xyz[j+1]-old[j+1],xyz[j+2]-old[j+2])
         peak[part]=Math.max(peak[part],mm)

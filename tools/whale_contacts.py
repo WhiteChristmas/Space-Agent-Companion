@@ -335,8 +335,9 @@ def verify(body, check_band=None):
     fold = keys.key_blocks["KneeFold"]
     layers = [(keys, fold)]
     for layer in bpy.data.shape_keys:
-        if "SeatedDrape" in layer.key_blocks:
-            layers.append((layer, layer.key_blocks["SeatedDrape"]))
+        for name in ("SeatedDrape", "TailLift"):
+            if name in layer.key_blocks:
+                layers.append((layer, layer.key_blocks[name]))
 
     def region(p):
         x, _y, z = p.center

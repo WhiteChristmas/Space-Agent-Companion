@@ -115,11 +115,13 @@ for(const m of j.meshes)for(const p of m.primitives){
   const knee=fold<0?null:arrays[p.targets[fold].POSITION]
   const settle=m.extras?.targetNames?.indexOf("SeatedDrape")??-1
   const drape=settle<0?null:arrays[p.targets[settle].POSITION]
-  if(drape){
-    assert.equal(drape.length,pos.length)
-    assert.equal(arrays[p.targets[settle].NORMAL].length,pos.length)
+  const lift=m.extras?.targetNames?.indexOf("TailLift")??-1
+  const tail=lift<0?null:arrays[p.targets[lift].POSITION]
+  if(drape||tail){
+    assert.equal((drape??tail).length,pos.length)
+    assert.equal(arrays[p.targets[drape?settle:lift].NORMAL].length,pos.length)
   }
-  meshes.push({pos,joint,w,offset,primitive:p,knee,drape})
+  meshes.push({pos,joint,w,offset,primitive:p,knee,drape,tail})
   const labels=Array.from({length:pos.length/3},(_,i)=>{
     let k=i*4
     for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
@@ -140,7 +142,8 @@ for(const m of j.meshes)for(const p of m.primitives){
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
 const study=j.asset.extras.remaster
-const seatedDrape=["24.57","24.58"].some(v=>study==="Whale portrait study "+v)
+const liftedTail=study==="Whale portrait study 24.60"
+const seatedDrape=liftedTail||["24.57","24.58"].some(v=>study==="Whale portrait study "+v)
 const fittedBelt=seatedDrape||study==="Whale portrait study 24.56"
 const roundedHem=fittedBelt||study==="Whale portrait study 24.55"
 const kneeFold=roundedHem||study==="Whale portrait study 24.54"
@@ -288,11 +291,11 @@ function prepareSeams(){
   }
 }
 const trees={}
-function update(fold=0,settle=0){
+function update(fold=0,settle=0,lift=0){
   roots.forEach(o=>o.updateMatrixWorld(true))
   skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
-  for(const {pos,joint,w,offset,knee,drape} of meshes){
-    const delta=drape??knee,amount=drape?settle:fold
+  for(const {pos,joint,w,offset,knee,drape,tail} of meshes){
+    const delta=drape??tail??knee,amount=drape?settle:tail?lift:fold
     for(let i=0,k=0;i<pos.length;i+=3,k+=4){
       const x=pos[i]+(delta?amount*delta[i]:0),o=i+offset*3
       const y=pos[i+1]+(delta?amount*delta[i+1]:0),z=pos[i+2]+(delta?amount*delta[i+2]:0)
@@ -823,6 +826,14 @@ for(const clip of clips){
   const foldKeys=kneeTrack&&arrays[clip.samplers[kneeTrack.sampler].output]
   const drapeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Spring_59_skirt")
   const drapeKeys=drapeTrack&&arrays[clip.samplers[drapeTrack.sampler].output]
+  const tailTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Spring_60_whale_tail")
+  const tailKeys=tailTrack&&arrays[clip.samplers[tailTrack.sampler].output]
+  if(liftedTail&&clip.name==="sitSeiza"){
+    assert.equal(meshes.filter(m=>m.tail).length,1)
+    assert.equal(tailKeys?.length,count)
+    assert.ok(tailKeys.every((v,i)=>v>=0&&v<=1&&Math.abs(v-tailKeys[count-1-i])<1e-5))
+    assert.ok(tailKeys[0]===0&&tailKeys.at(-1)===0&&Math.max(...tailKeys)===1)
+  }else if(liftedTail)assert.ok(!tailTrack,"Unexpected tail lift outside sitSeiza")
   if(seatedDrape&&clip.name==="sitSeiza"){
     assert.equal(meshes.filter(m=>m.drape).length,2)
     assert.equal(drapeKeys?.length,count)
@@ -879,9 +890,8 @@ for(const clip of clips){
     dynamics?.step(1/60,clip.name)
     if(emphasis&&speaking.includes(clip.name))
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
-    const fold=foldKeys?weight*(foldKeys[frame]+(mix?(foldKeys[frame+1]-foldKeys[frame])*mix:0)):0
-    const settle=drapeKeys?weight*(drapeKeys[frame]+(mix?(drapeKeys[frame+1]-drapeKeys[frame])*mix:0)):0
-    update(fold,settle)
+    const sampleKey=keys=>keys?weight*(keys[frame]+(mix?(keys[frame+1]-keys[frame])*mix:0)):0
+    update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys))
     seams?.sample(clip.name,f)
     checkWaist?.(clip.name,f)
     total++
