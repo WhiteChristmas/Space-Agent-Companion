@@ -1,6 +1,7 @@
 import {whaleRest,whaleTouch,glance,PreviewSpeech,previewVowels,WhaleMotionLibrary,speakingClip,seatExitSeconds} from "./whaleBehavior.mjs"
 import {GazeExpressionController} from "./gazeController.mjs"
 import {WhaleDynamics} from "./dynamics.mjs"
+import {applyWhaleLighting} from "./whaleLighting.mjs"
 import {hitsHem,HemSpring,canPullHem,vrmHemJoints} from "./hem.mjs"
 import React,{useEffect,useRef,useState} from "react"
 import * as THREE from "three"
@@ -284,7 +285,8 @@ export function Avatar({pet,modelFile,onPortrait}) {
               source.depthWrite=false
               source.forceSinglePass=true
             }
-            if(source.name.startsWith("Material_head")||source.name==="Material_skin_unified"||source.name==="DeepSeek_Mouth_LipSkin"){
+            const lit=applyWhaleLighting(source,g.parser.json.asset.extras?.whaleLighting)
+            if(!lit&&(source.name.startsWith("Material_head")||source.name==="Material_skin_unified"||source.name==="DeepSeek_Mouth_LipSkin")){
               // Soft fill on the diffuse layer leaves the specular eye response intact.
               source.onBeforeCompile=shader=>{
                 shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`

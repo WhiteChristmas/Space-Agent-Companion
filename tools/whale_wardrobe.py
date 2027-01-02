@@ -19,6 +19,7 @@ PASSES = {
     "v25": "whale_upper_rig",
     "v26": "whale_balance",
     "v27": "whale_acting",
+    "v29": "whale_finish",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
