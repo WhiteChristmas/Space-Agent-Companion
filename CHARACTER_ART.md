@@ -616,6 +616,55 @@ python tools/whale_trial.py --version 31
 
 本机 `build/portraits/v31/` 另存原画与两版对照 `reference.png`、`reference-face.png`，多角度 `angles.png`、`standing.png`，表情 `expressions.png`，发袖与飘带 `sleeves.png`，双端模型 `pairs.png`。打开 `review.html` 可同步旋转、缩放、逐帧及慢放两版桌面模型。`V31-silhouette.mp4` 为 18 秒问候、转面和起坐回放。以上评审素材单独制作，未启用实时布料。头显模型对照图由电脑渲染。尚未佩戴验证实际画质、双轨播放和开销。
 
+<a id="whale-reach"></a>
+### V31.1 抬手和侧发
+
+沿用 [V31](#whale-silhouette) 的本机环境，保留 V31 母版和两端导出件。已有 `art-local/whale/v31.1/whale-v31.1.blend` 时跳过 `create`。[制作脚本](tools/whale_reach.py)按动作分别调整锁骨、上臂和发根。侧发形态键 `V31.1 Side curls and nape` 可单独关闭。两侧腋下 68 个顶点和弯肘处 675 个顶点各有独立标记，沿用已有骨骼和 UV。
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v31.1 create
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v31.1 probe
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v31.1 candidate
+node tools/whale_delivery.mjs --v31.1
+node tools/check_portraits.mjs --v31.1
+foreach ($target in 'desktop','headset') {
+    $file = if ($target -eq 'desktop') { 'whale-desktop.glb' } else { 'whale-portrait.glb' }
+    $parent = "build/portraits/v31/$target/$file"
+    $model = "build/portraits/v31.1/$target/$file"
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_silhouette.py -- $model --dense
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_silhouette.py -- $model --half-steps
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_smile.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_seated.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v31.1 $target
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_transitions.py -- $model
+    node tools/check_whale_swing.mjs $parent $model
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --lap --hem --digits --stance --arms --fingers --expression --physics
+    node tools/check_vrm_motion.mjs $model --lap --hem --digits
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+    node tools/check_whale_exit.mjs $model
+}
+python tools/whale_trial.py --version 31.1
+```
+
+**离线结果。** 两个 GLB 各保留 134,399 个三角形和 48 段动画。检查 V31 与 V31.1 桌面导出的轨道数据，9 段共修改 18 条旋转曲线，另增 20 条发根旋转曲线，其余 39 段的时间和输出数据相同。新轨道沿用头骨时钟，起止回到绑定姿势，发梢继续使用原有惯性。两端几何和动画一致。
+
+| 检查 | 两端各自结果 |
+|---|---|
+| 发袖 | `--dense` 保留旧采样，198 / 3,161 降至 0。`--half-steps` 将 44 段动作都细分到半帧并包含末端，0 / 5,676，输出 `silhouette-half.json`。两者有重合 |
+| 肩肘 | 肩部最长拉伸 6.16 倍，肘部 2.14 倍，双肘最小半径比 0.868。原限值依次为小于 6.5、小于 2.2、至少 0.85 |
+| 表情和头发 | 23 个脸部形态、99 个说话眨眼组合和 900 个睁眼检查通过。6,588 个虹膜探测点未发现头发遮挡。32 个问候、33 个说话和 484 个叠加采样未发现下齿穿出 |
+| 布料和鲸尾 | 开关惯性各 3,704 个基础采样，鲸尾和下裙 3,161 个采样、4 段切换共 160 个采样通过。30 和 72 帧/秒各测 6 处起身打断。围裙 178 个采样未新增跨层相交，花边搭接和尾根问题保留 |
+
+**以下两组仍会失败。** [连续追视与强制叠加](docs/WHALE_PLAN.md#reach)分别运行，保留非零退出码。`--follow` 让桌面控制器按连续移动的目标驱动胸廓和头部，每段从居中开始。它不代表 PICO 运行时。`--overlays` 保留原有手臂、裙摆等组合检查。加 `--sleeves` 还会检查泡袖和头发，能用于 V31 基线。V31.1 的基础动作已默认检查发袖。
+
+```powershell
+node tools/check_vrm_motion.mjs build/portraits/v31.1/desktop/whale-desktop.glb --follow --dynamics --emphasis
+node tools/check_vrm_motion.mjs build/portraits/v31.1/desktop/whale-desktop.glb --overlays --sleeves --dynamics --emphasis
+node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb --overlays --sleeves --dynamics --emphasis
+```
+
+本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
+
 ## 分版验收
 
 V30.3 之后的计划见[精修方案与验收条件](docs/WHALE_PLAN.md)。[接触分布](docs/WHALE_PLAN.md#baseline)对应 V30.3 两档候选，新增采样与该基线分开统计。完成状态以[任务书](TASKS.md#whale-next)为准。

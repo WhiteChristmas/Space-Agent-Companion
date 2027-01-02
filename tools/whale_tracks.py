@@ -15,7 +15,7 @@ def rotation_curves(rig, action, bone):
     return tracks
 
 
-def write_rotations(src, rig, edits):
+def write_rotations(src, rig, edits, *, new_tracks=()):
     """Keep the original samplers, joint order and all unrelated data intact."""
     scene = bpy.context.scene
     fps = scene.render.fps / scene.render.fps_base
@@ -30,7 +30,15 @@ def write_rotations(src, rig, edits):
             for c in clip["channels"] if c["target"]["path"] == "rotation"
         }
         for bone in bones:
-            node, sampler = tracks[bone]
+            added = bone in new_tracks
+            if added:
+                # Keep the original clock and add only explicitly requested
+                # channels. A misspelled existing track must still fail.
+                assert bone not in tracks
+                node, = [i for i, n in enumerate(nodes) if n.get("name") == bone]
+                sampler = {"input": tracks["head"][1]["input"], "interpolation": "LINEAR"}
+            else:
+                node, sampler = tracks[bone]
             assert sampler.get("interpolation", "LINEAR") == "LINEAR"
             times = src.read(sampler["input"], "f")
             curves = rotation_curves(rig, action, bone)
@@ -49,4 +57,13 @@ def write_rotations(src, rig, edits):
                     rotation.negate()
                 previous = rotation
                 values.append((*rotation[1:], rotation.w))
-            src.replace(sampler["output"], "4f", values)
+            if added:
+                from whale_contacts import append_float
+
+                sampler["output"] = append_float(src, values, "VEC4")
+                clip["channels"].append({
+                    "sampler": len(clip["samplers"]), "target": {"node": node, "path": "rotation"}
+                })
+                clip["samplers"].append(sampler)
+            else:
+                src.replace(sampler["output"], "4f", values)

@@ -108,6 +108,12 @@ for(const x of [256,768]){
 }
 const groups={}
 const meshes=[]
+// Authored motion must clear the puff sleeves. The independent --sleeves
+// switch also applies this gate to older models or forced tracking extremes.
+const overlays=process.argv.includes("--overlays")
+const follow=process.argv.includes("--follow")
+assert.ok(!follow||!overlays,"Use either the desktop gaze controller or the forced overlay sweep")
+const checkSleeves=(!!j.asset.extras.reach&&!overlays)||follow||process.argv.includes("--sleeves")
 for(const m of j.meshes)for(const p of m.primitives){
   if(j.materials[p.material].name==="ContactShadow")continue
   const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes
@@ -130,10 +136,12 @@ for(const m of j.meshes)for(const p of m.primitives){
     assert.equal(arrays[p.targets[drape?settle:lift].NORMAL].length,pos.length)
   }
   meshes.push({pos,joint,w,offset,primitive:p,knee,drape,apron,tail})
+  const sleeves=checkSleeves&&j.materials[p.material].name==="Material_upper_body"
   const labels=Array.from({length:pos.length/3},(_,i)=>{
     let k=i*4
     for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
     const b=names[joint[k]]
+    if(sleeves&&b.startsWith("upper_arm."))return "sleeve"
     if(/^(lower_arm|hand|index_|thumb_|little_|ring_|middle_)/.test(b))return b.slice(-1)
     if(b.startsWith("DS_skirt"))return "skirt"
     if(/leg|foot|toes/.test(b))return "legs"
@@ -143,7 +151,10 @@ for(const m of j.meshes)for(const p of m.primitives){
   })
   for(let i=0;i<idx.length;i+=3){
     const key=labels[idx[i]]
-    if(key&&key===labels[idx[i+1]]&&key===labels[idx[i+2]])
+    // Use the same whole-triangle boundary as Blender's sleeve_faces.
+    if(sleeves&&(key==="sleeve"||labels[idx[i+1]]==="sleeve"||labels[idx[i+2]]==="sleeve"))
+      (groups.sleeve??=[]).push(offset+idx[i],offset+idx[i+1],offset+idx[i+2])
+    else if(key&&key===labels[idx[i+1]]&&key===labels[idx[i+2]])
       (groups[key]??=[]).push(offset+idx[i],offset+idx[i+1],offset+idx[i+2])
   }
 }
@@ -328,10 +339,25 @@ function update(fold=0,settle=0,lift=0,unfold=0){
 }
 const identity=new T.Matrix4()
 const pairs=[["L","R"],["legs","skirt"],...["L","R"].flatMap(s=>["hair","head","body","skirt","legs"].map(k=>[s,k]))]
+if(checkSleeves){
+  assert.ok(groups.sleeve?.length&&groups.hair?.length)
+  pairs.push(["sleeve","hair"])
+}
 const idle=j.animations.find(a=>a.name==="idle")
 const rest=new Map(idle.channels.map(({target:t,sampler:s})=>[
   t.node+":"+t.path,arrays[idle.samplers[s].output]
 ]))
+// Only some gestures animate the lock roots. Blend from bind and release
+// these channels even when a sparse sweep ends before the final key.
+const optionalRoots=new Map()
+for(const name of new Set(Object.values(j.asset.extras.reach??{}).flat())){
+  if(!name.startsWith("DS_hair_"))continue
+  const i=j.nodes.findIndex(n=>n.name===name)
+  const bind=j.nodes[i].rotation??[0,0,0,1]
+  assert.ok(!rest.has(i+":rotation"))
+  rest.set(i+":rotation",bind)
+  optionalRoots.set(nodes[i],bind)
+}
 let total=0,bad=0,floor=Infinity,maxFloorGap=-Infinity
 const clips=j.animations.filter(a=>!["jawLevel","blinkLevel","gazeLevel","gazePitch"].includes(a.name))
 assert.ok(clips.length>=33)
@@ -360,7 +386,7 @@ if(simulate){
   assert.equal(dynamics.points.length,23)
   assert.equal(dynamics.segments.length,20)
 }
-const overlays=process.argv.includes("--overlays")
+const torso=follow?nodes[j.nodes.findIndex(n=>n.name==="chest")]:null
 const checkStance=process.argv.includes("--stance")
 const checkArms=process.argv.includes("--arms")
 const checkFingers=process.argv.includes("--fingers")
@@ -648,13 +674,17 @@ function runArmsCheck(){
     return out
   }
   const posUp=arrays[pUp.attributes.POSITION],posSk=arrays[pSk.attributes.POSITION]
-  const elbowVs=[],wristL=[],wristR=[]
-  for(let i=0;i<posUp.length/3;i++)if(posUp[3*i]>.315&&posUp[3*i]<.365&&posUp[3*i+1]>1.22)elbowVs.push(i)
+  const elbowL=[],elbowR=[],wristL=[],wristR=[]
+  for(let i=0;i<posUp.length/3;i++){
+    const x=posUp[3*i]
+    if(Math.abs(x)>.315&&Math.abs(x)<.365&&posUp[3*i+1]>1.22)(x>0?elbowL:elbowR).push(i)
+  }
   for(let i=0;i<posSk.length/3;i++){
     if(posSk[3*i]>.565&&posSk[3*i]<.595&&posSk[3*i+1]>1.22)wristL.push(i)
     if(posSk[3*i]<-.565&&posSk[3*i]>-.595&&posSk[3*i+1]>1.22)wristR.push(i)
   }
-  const rElb0=ringR(posUp,elbowVs),rWrL0=ringR(posSk,wristL),rWrR0=ringR(posSk,wristR)
+  const rElbL0=ringR(posUp,elbowL),rElbR0=ringR(posUp,elbowR)
+  const rWrL0=ringR(posSk,wristL),rWrR0=ringR(posSk,wristR)
   let maxShStretch=0,maxElbStretch=0,minElbR=Infinity,minWrR=Infinity
   const shLiftByClip={}
   const evalEdge=(p,buf)=>{
@@ -674,7 +704,9 @@ function runArmsCheck(){
     }
   }
   const qInv=new T.Quaternion()
-  for(const cn of ["idle","talk","wave","think","clap","explain","cheer","sitSeiza"]){
+  const armClips=new Set(["idle","talk","wave","think","clap","explain","cheer","sitSeiza",
+    ...Object.keys(j.asset.extras.reach??{})])
+  for(const cn of armClips){
     const c=j.animations.find(a=>a.name===cn)
     const count=arrays[c.samplers[0].input].length
     let maxSh=0
@@ -690,7 +722,7 @@ function runArmsCheck(){
       skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
       const up=skinBuf(pUp),sk=skinBuf(pSk)
       evalEdge(pUp,up);evalEdge(pSk,sk)
-      minElbR=Math.min(minElbR,ringR(up,elbowVs)/rElb0)
+      minElbR=Math.min(minElbR,ringR(up,elbowL)/rElbL0,ringR(up,elbowR)/rElbR0)
       minWrR=Math.min(minWrR,ringR(sk,wristL)/rWrL0,ringR(sk,wristR)/rWrR0)
       for(const sName of ["shoulder.L","shoulder.R"]){
         const si=nodeIdxByName(sName)
@@ -830,7 +862,9 @@ const accents=emphasis?[["spine",.45],["chest",.7],["neck",1.3],["hand.L",3.2]].
 }):[]
 if(emphasis)assert.ok(speaking.every(name=>clips.some(c=>c.name===name)),"Missing speaking clip")
 for(const clip of clips){
-  const count=arrays[clip.samplers[0].input].length
+  for(const [root,bind] of optionalRoots)root.quaternion.fromArray(bind)
+  const times=arrays[clip.samplers[0].input],count=times.length
+  const gaze=follow?new GazeExpressionController():null
   const issues={}
   const kneeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Body"&&
     j.meshes[j.nodes[c.target.node].mesh].extras?.targetNames?.[0]==="KneeFold")
@@ -899,9 +933,19 @@ for(const clip of clips){
       }
     }
     if(test)overlay(test)
-    dynamics?.step(1/60,clip.name)
+    if(!gaze)dynamics?.step(1/60,clip.name)
     if(emphasis&&speaking.includes(clip.name))
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
+    // Trace a continuous pointer path through the desktop controller. Its
+    // limits and easing differ from the discontinuous ±28° stress inputs.
+    if(gaze){
+      const dt=times.at(-1)*step/(count-1)
+      const time=times[frame]+(mix?(times[frame+1]-times[frame])*mix:0)
+      const g=gaze.step(dt,{clip:clip.name,pointing:true,x:Math.sin(2.1*time),y:Math.sin(3.2*time)})
+      torso.quaternion.multiply(q.setFromEuler(new T.Euler(g.bodyPitch,g.bodyYaw,0)))
+      head.quaternion.multiply(q.setFromEuler(new T.Euler(g.headPitch,g.headYaw,g.headRoll)))
+      dynamics?.step(dt,clip.name)
+    }
     const sampleKey=keys=>keys?weight*(keys[frame]+(mix?(keys[frame+1]-keys[frame])*mix:0)):0
     update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys),sampleKey(apronKeys))
     seams?.sample(clip.name,f)

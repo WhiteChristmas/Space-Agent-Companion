@@ -60,7 +60,7 @@ def apron_review(scene):
                 unfoldedMm=round(1000 * float(open_skirt[mask, 2].min()), 2))
 
 
-def sleeve_review(scene, dense):
+def sleeve_review(scene, dense, *, half_steps=False):
     body, = [o for o in scene.objects if o.type == "MESH" and o.data.shape_keys
              and "KneeFold" in o.data.shape_keys.key_blocks]
     clothing, locks = surface(body), surface(bpy.data.objects["Hair"])
@@ -88,8 +88,8 @@ def sleeve_review(scene, dense):
                     for key in list(layer.key_blocks)[1:]:
                         key.value = 0
             times = np.linspace(*action.frame_range, 9)
-        if dense:
-            times = action_frames(action)
+        if dense or half_steps:
+            times = action_frames(action, half_steps=half_steps)
         hits = []
         for t in times:
             scene.frame_set(int(t), subframe=t % 1)
@@ -110,22 +110,26 @@ if __name__ == "__main__":
     if not bpy.app.background:
         raise RuntimeError("Run in background Blender with --factory-startup")
     args = sys.argv[sys.argv.index("--") + 1:]
-    if not args or args[1:] not in ([], ["--dense"]):
-        raise ValueError("Expected GLB [--dense]")
+    if not args or args[1:] not in ([], ["--dense"], ["--half-steps"]):
+        raise ValueError("Expected GLB [--dense | --half-steps]")
     model = Path(args[0]).resolve()
     dense = "--dense" in args
+    half_steps = "--half-steps" in args
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(model))
     scene = bpy.context.scene
     seated_pose(scene)
     apron = apron_review(scene)
-    sleeves = sleeve_review(scene, dense)
+    sleeves = sleeve_review(scene, dense, half_steps=half_steps)
     report = dict(apron=apron, sleeves=sleeves)
-    filename = "silhouette-dense.json" if dense else "silhouette-review.json"
+    tier = "half" if half_steps else "dense" if dense else "review"
+    filename = f"silhouette-{tier}.json"
     model.with_name(filename).write_text(json.dumps(report, indent=2), encoding="utf8")
     print("apron", apron)
     print("sleeves", {k: v for k, v in sleeves.items() if k != "clips"})
     print("remaining", {name: len(c["hits"]) for name, c in sleeves["clips"].items() if c["hits"]})
+    if half_steps:
+        assert not sleeves["frames"], "Hair crosses a puff sleeve"
     if apron:
         assert not apron["addedAcrossLayers"]
         for name in ("idle", "talk", "listen", "tailGreeting", "wave", "bow", "sitSeiza"):

@@ -213,7 +213,7 @@ def correct(base):
 
 
 def append_float(src, rows, kind):
-    width = 3 if kind == "VEC3" else 1
+    width = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[kind]
     view = len(src.doc["bufferViews"])
     src.doc["bufferViews"].append({"buffer": 0, "byteLength": 0})
     idx = len(src.doc["accessors"])

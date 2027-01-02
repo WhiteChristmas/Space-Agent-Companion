@@ -23,6 +23,23 @@ test("gaze follows biological Eyes -> Head -> Body lag ordering and converges wi
   assert.ok(s.browLift > 0.08 && s.browLift <= 0.16)
 })
 
+test("kneeling lets the torso settle under the hands while eyes and head keep tracking", () => {
+  for (const fps of [30, 60]) {
+    const ctl = new GazeExpressionController()
+    const look = (clip, x) => ctl.step(1 / fps, { clip, x, y: x, pointing: true })
+    let s
+    for (let i = 0; i < 2 * fps; i++) s = look("idle", 1)
+    const standing = s.bodyYaw
+    s = look("sitSeiza", -1)
+    assert.ok(s.bodyYaw > 0 && s.bodyYaw < standing)
+    for (let i = 0; i < 2 * fps; i++) s = look("sitSeiza", -1)
+    assert.ok(s.eyeX < -.95 && s.headYaw < -.1 && s.headPitch < -.05)
+    assert.ok(Math.abs(s.bodyYaw) < .0004 && Math.abs(s.bodyPitch) < .0002)
+    for (let i = 0; i < fps; i++) s = look("listen", -1)
+    assert.ok(s.bodyYaw < -.04 && s.bodyPitch < -.015)
+  }
+})
+
 test("reflex blink fires on sharp saccade with cooldown protection and respects suppression", () => {
   const ctl = new GazeExpressionController()
   for (let i = 0; i < 60; i++) ctl.step(1 / 60, { x: 0, y: 0, pointing: true, clip: "idle" })

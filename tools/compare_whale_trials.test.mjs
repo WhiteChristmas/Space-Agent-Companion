@@ -57,6 +57,12 @@ test("silhouette trials must measure V31 itself", () => {
   assert.equal(compareTrials(run(19),run(31),31)[0]["V31"],901)
 })
 
+test("arm and hair trials distinguish V31.1 from the silhouette study", () => {
+  assert.throws(()=>compareTrials(run(19),run(31),31.1))
+  assert.throws(()=>compareTrials(run(19),run(31.1),31))
+  assert.equal(compareTrials(run(19),run(31.1),31.1)[0]["V31.1"],901)
+})
+
 test("kneeling measurements cannot be attributed to the V30.5 candidate", () => {
   assert.throws(()=>compareTrials(run(19),run(30.5),30.6))
   assert.throws(()=>compareTrials(run(19),run(30.6),30.5))

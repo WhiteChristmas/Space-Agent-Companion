@@ -34,6 +34,25 @@ for(const role of trial?["whale"]:["whale","dragon"]){
         assert.equal(skirt.primitives.length,2)
         for(const part of skirt.primitives)assert.equal(part.targets.length,2)
       }
+      if(Number(trial.slice(3))>=31.1){
+        const {reach,underarmVertices,elbowVertices}=doc.asset.extras
+        assert.ok(Number.isInteger(underarmVertices)&&underarmVertices>0)
+        assert.ok(Number.isInteger(elbowVertices)&&elbowVertices>0)
+        for(const name of ["stretch","cheer","hello","puzzle","dance","shy","shrug","airHeart","tailGreeting"]){
+          assert.ok(reach[name]?.length,"Missing clearance pass for "+name)
+          const clip=doc.animations.find(c=>c.name===name)
+          const rotations=clip.channels.filter(c=>c.target.path==="rotation")
+          const clock=clip.samplers[rotations.find(c=>doc.nodes[c.target.node].name==="head").sampler].input
+          for(const bone of reach[name]){
+            const tracks=rotations.filter(c=>doc.nodes[c.target.node].name===bone)
+            assert.equal(tracks.length,1,name+" "+bone)
+            const sampler=clip.samplers[tracks[0].sampler]
+            assert.equal(doc.accessors[sampler.output].type,"VEC4")
+            assert.equal(doc.accessors[sampler.output].count,doc.accessors[clock].count)
+            if(bone.startsWith("DS_hair_"))assert.equal(sampler.input,clock)
+          }
+        }
+      }
     }
     if(role==="whale"&&doc.asset?.extras?.vrm===true){
       const bytes=i=>{

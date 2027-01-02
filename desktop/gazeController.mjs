@@ -69,10 +69,12 @@ export class GazeExpressionController {
     this.headYaw += (headYawGoal - this.headYaw) * aHead
     this.headPitch += (headPitchGoal - this.headPitch) * aHead
 
-    // Stage 3: Upper body follows head subtly (tau = 380 ms)
+    // Let the torso settle as the palms land on the apron. Turning the
+    // chest here sweeps both hands through the skirt. Keep eye/head targets.
     const aBody = 1 - Math.exp(-dt / 0.380)
-    const bodyYawGoal = noGaze ? 0 : clamp(this.headYaw * 0.34, -0.055, 0.055)
-    const bodyPitchGoal = noGaze ? 0 : clamp(this.headPitch * 0.30, -0.025, 0.025)
+    const holdTorso = noGaze || clip === "sitSeiza"
+    const bodyYawGoal = holdTorso ? 0 : clamp(this.headYaw * 0.34, -0.055, 0.055)
+    const bodyPitchGoal = holdTorso ? 0 : clamp(this.headPitch * 0.30, -0.025, 0.025)
     this.bodyYaw += (bodyYawGoal - this.bodyYaw) * aBody
     this.bodyPitch += (bodyPitchGoal - this.bodyPitch) * aBody
 
