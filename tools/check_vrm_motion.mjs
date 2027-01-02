@@ -3,7 +3,7 @@ import {deliveryVersions,groundedStudies} from "./whale_mobile.mjs"
 import {skirtWeights} from "./whale_seated_tracks.mjs"
 import {restorePicoChannels} from "./whale_pico_channels.mjs"
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
-import {checkProfile,irisProbes} from "./whale_profile.mjs"
+import {checkProfile,headLandmarks,irisProbes} from "./whale_profile.mjs"
 import {checkGaze} from "./whale_gaze.mjs"
 import {GazeExpressionController} from "../desktop/gazeController.mjs"
 import assert from "node:assert/strict"
@@ -34,6 +34,7 @@ if(process.argv.includes("--face")){
 // Scan the actual front surface, so a dark lash folded inside the eyelid
 // cannot pass by retaining its original colour or vertex count.
 function checkClosedLashes(){
+  const point=headLandmarks(j)
   const mesh=j.meshes[j.nodes.find(n=>n.name==="Head").mesh]
   const skin=mesh.primitives.find(p=>j.materials[p.material].name==="WhaleFace")
   if(!skin)return // Earlier studies used the original painted lids.
@@ -50,7 +51,8 @@ function checkClosedLashes(){
     for(const side of sides)for(let mm=24;mm<=64;mm+=5){
       let streak=0,longest=0
       for(let y=1496;y<=1510;y+=.5){
-        ray.origin.set(side*mm/1000,y/1000,.45)
+        const [x,h]=point(side*mm,y)
+        ray.origin.set(x/1000,h/1000,.45)
         const hit=tree.raycastFirst(ray,T.DoubleSide,0,.16)
         // Eyeliner is the only dark vertex colour in this band.
         streak=hit&&color[4*hit.face.a]<32?streak+1:0

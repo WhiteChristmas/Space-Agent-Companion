@@ -38,6 +38,13 @@ for(const role of trial?["whale"]:["whale","dragon"]){
         assert.ok(hem.samples > 0 && hem.added === 0)
         assert.ok(tail.vertices > 0 && tail.peakMm < 24)
       }
+      if (version >= 54) {
+        const {headScale, Head, WhaleIris, Hair, standing} = doc.asset.extras.proportions54
+        assert.equal(headScale, 1.067)
+        assert.ok(Head > 15 && WhaleIris > 5 && Hair > 40)
+        assert.equal(standing.shapedClips, 43)
+        assert.deepEqual(standing.planted, ["idle", "listen", "talk"])
+      }
       assert.equal(doc.asset.extras.remaster,"Whale portrait study "+trial.slice(3))
       assert.equal(doc.asset.extras.whaleDelivery,30)
       assert.equal(doc.asset.extras.profile,target)

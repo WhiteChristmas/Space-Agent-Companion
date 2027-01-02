@@ -88,6 +88,10 @@ export function checkGaze(doc,arrays,nodes,inverseBind){
     }
     const translation=tracks.get(id+":translation"),rotation=tracks.get(id+":rotation")
     assert.ok(translation&&rotation,"Missing eye transform")
+    if(doc.asset.extras.proportions54){
+      const neutral=new T.Vector3().fromArray(translation,3)
+      assert.ok(neutral.distanceTo(nodes[id].position)<1e-6,"Neutral gaze must match the new eye bind")
+    }
     const blink=closed.filter(l=>l.name==="EA_blink"||l.name===(side>0?"EA_blink_L":"EA_blink_R"))
     for(const lid of blink)for(const p of lid.white.filter(inEye))for(const view of views){
       if(visible(lid.tree,p,view))whiteLeaks++

@@ -283,7 +283,7 @@ def bake(src, mapping):
             keys = legs.data.shape_keys.key_blocks
             for v, i in zip(legs.data.vertices, ids):
                 dy, dz = (
-                    sum(k.data[v.index].co[axis] - v.co[axis] for k in list(keys)[1:])
+                    sum(keys["Knee fold." + side].data[v.index].co[axis] - v.co[axis] for side in "LR")
                     for axis in (1, 2)
                 )
                 delta[i] = (0.0, dz, -dy)

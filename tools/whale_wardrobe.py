@@ -46,6 +46,7 @@ PASSES = {
     "v50": "whale_gather50",
     "v52": "whale_grip52",
     "v53": "whale_cloth53",
+    "v54": "whale_proportions54",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
@@ -927,6 +928,11 @@ def candidate(probe=False):
             legs = bpy.data.objects["Legs and stockings"].data
             profile = legs.attributes.get("V44 contour offset")
             shaped = {v.index for v in legs.vertices if profile and profile.data[v.index].vector.length > 1e-7}
+            if legs.shape_keys.key_blocks.get("V54 Lower leg contour"):
+                from whale_drape import offsets as key_offsets
+
+                lower = key_offsets(legs.shape_keys.key_blocks["V54 Lower leg contour"])
+                shaped.update(i for i, delta in enumerate(lower) if delta.length > 1e-7)
             waist = set(INNER + EDGE)
             assert shaped.isdisjoint(waist)
             assert test.pop("Legs and stockings") == len(waist) + len(shaped)
@@ -978,7 +984,10 @@ def candidate(probe=False):
         if TAIL:
             result["tail"] = whale_tail_clearance.verify()
         for version, stage in passes.items():
-            result[version] = stage.verify()
+            if version == "v49" and "v54" in passes:
+                result[version] = stage.verify(head_scale=passes["v54"].SIZE)
+            else:
+                result[version] = stage.verify()
         return result
 
     src.extras["wardrobe"] = {

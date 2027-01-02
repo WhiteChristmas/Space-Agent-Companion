@@ -4,7 +4,7 @@ import {face,fringe,curl,back,hand,fluke,irisPalette,closeLid,neckline,silhouett
 import {createPaint,skinColor} from "./whale_face_paint.mjs"
 import {makeTrim,refineHands,removeOldTrim} from "./whale_trim.mjs"
 import {inkHull,strandColor,wisps} from "./whale_ink.mjs"
-import {profileAt,checkProfile,checkLips,speechProfiles,irisProbes} from "./whale_profile.mjs"
+import {profileAt,checkProfile,checkLips,speechProfiles,irisProbes,headLandmarks} from "./whale_profile.mjs"
 
 test("lace clears the chin without flattening the pearl or shifting the sleeves",()=>{
   const lace=neckline([0,1.429,.28])
@@ -100,6 +100,20 @@ test("face sections interpolate both edges and exclude the back of the head",()=
   assert.deepEqual(profileAt(pos,[0,1,2,3,4,5],1500),[20,30])
   assert.deepEqual(profileAt(pos,[2,1,0],1000),[40,60])
   assert.throws(()=>profileAt(pos,[3,4,5],1500),/Missing face section/)
+})
+
+test("V54 measures the same jaw and eyelash landmarks around the fixed chin",()=>{
+  const doc={asset:{extras:{remaster:"Whale portrait study 53"}}}
+  assert.deepEqual(headLandmarks(doc)(-40,1500),[-40,1500])
+  doc.asset.extras.remaster="Whale portrait study 54"
+  assert.throws(()=>headLandmarks(doc),/head scale/)
+  doc.asset.extras.proportions54={headScale:1.067}
+  const point=headLandmarks(doc)
+  assert.deepEqual(point(0,1415),[0,1415])
+  const [x,y]=point(-40,1500)
+  assert.ok(Math.abs(x+42.68)<1e-6 && Math.abs(y-1505.695)<1e-6)
+  doc.asset.extras.proportions54.headScale=1
+  assert.throws(()=>headLandmarks(doc),/head scale/)
 })
 
 test("export checks catch one drifting jaw key even when the rest pose passes",()=>{

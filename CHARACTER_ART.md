@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v53/whale-v53.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 当前评审母版 | `art-local/whale/v54/whale-v54.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
-| 双端评审包 | `build/portraits/v53/` | [V53 双端候选](#whale-v53)、测量记录与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v54/` | [V54 双端候选](#whale-v54)、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -665,10 +665,17 @@ node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb
 
 本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
 
+<a id="whale-v54"></a>
+### V54 · 全身比例和站姿
+
+[比例记录和复验](docs/WHALE_PROPORTIONS54.md)包含原画量法、手臂惯性和尾部复测。使用同一份 V53 母版创建 V54，在 Blender 的形态键中查看 `V54 Crown to chin`、`V54 Crown and back locks` 和 `V54 Lower leg contour`。头部与虹膜配套，统一倍率由[制作脚本](tools/whale_proportions54.py)定义。复核五官时使用导出后的文件，脚本会将最终的口型位移与追视轨道换到新比例。待机、倾听和说话的重心与侧裙曲线在[站姿脚本](tools/whale_standing54.py)里调整。
+
+有 V53 母版时，将下方循环改成 `foreach ($v in 54)`。没有 V53 时，从 V50 顺序执行 `foreach ($v in 52,53,54)`。复查脚本 `check_whale_52.py` 继续使用实际版本参数。Blender 读取头显版时用还原后的 `review-standard.glb`，Node 动作检查与预览播放器直接读取 `whale-portrait.glb`，避免重复恢复动画。
+
 <a id="whale-v53"></a>
 ### V52 至 V53 · 握持和裙摆
 
-**当前候选**　[测量与局限](docs/WHALE_52_53.md)。V51 只调整头显交付，所以 Blender 母版从 V50 到 V52 再到 V53。保留十个右臂和手指关节的旋转曲线、独立的握持标记、问候与坐姿各自的形态键。源工程与试装包留在本机，稳定模型保持 V19。
+**V53 基线**　[测量与局限](docs/WHALE_52_53.md)。V51 只调整头显交付，所以 Blender 母版从 V50 到 V52 再到 V53。保留十个右臂和手指关节的旋转曲线、独立的握持标记、问候与坐姿各自的形态键。源工程与试装包留在本机，稳定模型保持 V19。
 
 使用 Blender 5.3、Node.js 与已有 V50 母版按顺序执行。改动造型步骤前将旧母版另存，避免覆盖手工调整。头显的标准通道复查副本只供离线检查。
 
@@ -695,6 +702,11 @@ foreach ($v in 52,53) {
         $model = if ($target -eq "headset") { "$d/whale-portrait.glb" } else { "$d/whale-desktop.glb" }
         node tools/check_vrm_motion.mjs $model --overlays --sleeves --dynamics --emphasis --grip
         if ($LASTEXITCODE) { throw "grip $target V$v" }
+        node tools/check_whale_step.mjs $model
+        if ($LASTEXITCODE) { throw "step $target V$v" }
+        $review = if ($target -eq "headset") { "$h/review-standard.glb" } else { $model }
+        blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_seated.py -- $review
+        if ($LASTEXITCODE) { throw "seat $target V$v" }
         node tools/check_whale_interruptions.mjs $model --json --html "$d/interruptions.html" > "$d/interruptions.json"
         if ($LASTEXITCODE) { throw "interruptions $target V$v" }
         blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- "v$v" $target

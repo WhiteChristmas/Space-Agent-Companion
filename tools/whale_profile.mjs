@@ -7,6 +7,15 @@ const legacy=[[1424,25],[1436,42],[1448,54],[1460,63],[1472,67]]
 const tapered=[[1424,18],[1436,36.4],[1448,50],[1460,61],[1472,66.3]]
 const sculpted=[[1424,20],[1436,36.7],[1448,51.9],[1460,62.4],[1472,66.7]]
 
+// Project the original landmarks through the same chin-anchored similarity.
+// Reject missing V54 calibration instead of measuring at the wrong latitude.
+export function headLandmarks(doc){
+  const version=Number(doc.asset?.extras?.remaster?.split(" ").at(-1))
+  const scale=version>=54 ? doc.asset.extras.proportions54?.headScale : 1
+  if(version>=54)assert.equal(scale,1.067,"Missing V54 head scale")
+  return (x,y)=>[x*scale,1415+(y-1415)*scale]
+}
+
 // Both irises share an atlas. Select the centre and eight points on the
 // inner colour ring independently on each disc, before skinning.
 export function irisProbes(pos,uv){
@@ -100,6 +109,7 @@ export function checkLips(pos,blink,vowels){
 }
 
 export function checkProfile(doc,arrays,includeSpeech=false){
+  const point=headLandmarks(doc)
   const version=Number(doc.asset?.extras?.remaster?.split(" ").at(-1))
   // The two archived V31 experiments carry a draft tag and the earlier outline.
   const weight=doc.asset?.extras?.silhouette?.jawWeight??1
@@ -128,7 +138,8 @@ export function checkProfile(doc,arrays,includeSpeech=false){
       })
       return positions
     })
-    for(const [height,width] of sections){
+    for(const [y,x] of sections){
+      const [width,height]=point(x,y)
       const cheeks=profileAt(face,arrays[skin.indices],height)
       const outline=profileAt(ink,arrays[line.indices],height)
       for(const [side,x] of cheeks.entries()){

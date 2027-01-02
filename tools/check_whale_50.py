@@ -14,11 +14,11 @@ import whale_gather50
 import whale_pinch41
 
 
-def inspect(model):
+def inspect(model, *, head_scale=1.0):
     report = inspect_lips(model)
     report.update(
         v48=whale_drape48.verify(),
-        v49=whale_locks49.verify(),
+        v49=whale_locks49.verify(head_scale=head_scale),
         grip=whale_pinch41.verify(),
         v50=whale_gather50.verify(),
     )

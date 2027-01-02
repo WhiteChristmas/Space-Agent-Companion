@@ -68,7 +68,7 @@ def bake(src):
     src.extras["contour44"] = report
 
 
-def sections(body):
+def sections(body, *, lower_leg=False):
     p = np.array([v.co[:] for v in body.data.vertices])
     edges = np.array([e.vertices[:] for e in body.data.edges])
     a, b = p[edges[:, 0]], p[edges[:, 1]]
@@ -80,6 +80,13 @@ def sections(body):
 
     # Section the actual rest triangles by intersecting their edges with horizontal planes.
     dimensions = {}
+    if lower_leg:
+        for height in (135, 146, 168, 190, 220, 260):
+            section = cut(height / 1000)
+            for side, sign in (("L", 1), ("R", -1)):
+                leg = section[sign * section[:, 0] > 0]
+                dimensions[f"{side}{height}"] = (np.ptp(leg[:, :2], axis=0) * 1000).round(2).tolist()
+        return dimensions
     for name, height in (("chest", 1.238), ("waist", 1.129), ("hip", .84), ("calf", .26)):
         section = cut(height)
         if name == "calf":

@@ -170,7 +170,8 @@ def verify_clip(body, rig, name, shoe, rest):
         assert margin > 0, (name, t, margin)
         centers.append(center)
         margins.append(margin)
-    travel = float(np.ptp(np.array(centers)[:, CLIPS[name][0]]))
+    axis = 0 if name in {"idle", "listen", "talk"} else CLIPS[name][0]
+    travel = float(np.ptp(np.array(centers)[:, axis]))
     assert travel > 0.015, (name, travel)
     return dict(
         samples=len(frames),

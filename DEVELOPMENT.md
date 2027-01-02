@@ -159,9 +159,9 @@ adb -s $device logcat -d --pid=$appPid -s NaiwaRig:I
 
 在休眠头显上，系统可能同时报告 `Total frames rendered: 0` 和一个看似有效的百分位数。此时保留验收表中的空值。实际空间画面仍需佩戴头显，用空间渲染性能工具复核。
 
-### V53 角色候选
+### V54 角色候选
 
-从[V52 至 V53 制作步骤](CHARACTER_ART.md#whale-v53)和[头显动画与设备回读](docs/WHALE_PICO51.md)开始。使用 `python tools/whale_trial.py --version 53 --pair` 在本机私有工程生成 V19、V53 和配套测试 APK。先用 `whaleMorphPlayback` 和 `-e whaleVersion 53` 核对形态与阴影，核实后再开始长时测量。[同机三轮验收](docs/WHALE_ACCEPTANCE.md)单独记录设备观测值。既有单轮工具可诊断回调和内存采样，无法替代实际帧时与峰值。
+从[V54 比例与站姿](CHARACTER_ART.md#whale-v54)和[头显动画与设备回读](docs/WHALE_PICO51.md)开始。使用 `python tools/whale_trial.py --version 54 --pair` 在本机私有工程生成 V19、V54 和配套测试 APK。先用 `whaleMorphPlayback` 和 `-e whaleVersion 54` 核对形态与阴影，核实后再开始长时测量。[同机三轮验收](docs/WHALE_ACCEPTANCE.md)单独记录设备观测值。既有单轮工具可诊断回调和内存采样，无法替代实际帧时与峰值。
 
 ### V19 与 V30 同机对照
 

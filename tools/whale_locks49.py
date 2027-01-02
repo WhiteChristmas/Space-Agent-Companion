@@ -135,7 +135,7 @@ def bake(src):
     src.extras["locks49"] = report
 
 
-def verify():
+def verify(*, head_scale=1.0):
     hair = bpy.data.objects["Hair"].data
     head = head_object().data
     assert hair.shape_keys is None and len(head.shape_keys.key_blocks) == 24
@@ -153,7 +153,7 @@ def verify():
         reach = float((sign*lock[:, 0]).max())
         height = float(lock[:, 2].min())
         assert 95 < reach < 117 and 1334 < height < 1345, (label, reach, height)
-        assert abs(wing[0] - (215 if sign > 0 else -198)) < 2, (label, wing)
+        assert abs(wing[0] - head_scale * (215 if sign > 0 else -198)) < 2, (label, wing)
         metrics[label] = dict(curlReachMm=round(reach, 2), tipHeightMm=round(height, 2),
                               earTipMm=wing.round(2).tolist())
     return metrics

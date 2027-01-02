@@ -113,6 +113,8 @@ def fit():
 
 def wardrobe_offset(obj):
     name = GARMENTS.get(obj.name)
+    if obj.name == "Legs and stockings":
+        name = "V54 Lower leg contour"
     keys = obj.data.shape_keys
     if not name or not keys or name not in keys.key_blocks:
         return None
