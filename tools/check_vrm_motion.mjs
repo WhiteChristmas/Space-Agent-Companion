@@ -1,4 +1,5 @@
 // Offline triangle tests for the local DeepSeek VRM export. Same dependencies as check_whale_seat.
+import {deliveryVersions,groundedStudies} from "./whale_mobile.mjs"
 import {WhaleDynamics} from "../desktop/dynamics.mjs"
 import {checkProfile,irisProbes} from "./whale_profile.mjs"
 import {checkGaze} from "./whale_gaze.mjs"
@@ -142,7 +143,8 @@ for(const m of j.meshes)for(const p of m.primitives){
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
 const study=j.asset.extras.remaster
-const liftedTail=study==="Whale portrait study 24.60"||/^Whale portrait study (2[5-9]|30(?:\.(?:2|3|31|4|41|5))?)$/.test(study)
+const liftedTail=study==="Whale portrait study 24.60"||/^Whale portrait study 2[5-9]$/.test(study)||
+  deliveryVersions.some(version=>study==="Whale portrait study "+version)
 const seatedDrape=liftedTail||["24.57","24.58"].some(v=>study==="Whale portrait study "+v)
 const fittedBelt=seatedDrape||study==="Whale portrait study 24.56"
 const roundedHem=fittedBelt||study==="Whale portrait study 24.55"
@@ -321,7 +323,7 @@ const idle=j.animations.find(a=>a.name==="idle")
 const rest=new Map(idle.channels.map(({target:t,sampler:s})=>[
   t.node+":"+t.path,arrays[idle.samplers[s].output]
 ]))
-let total=0,bad=0,floor=Infinity
+let total=0,bad=0,floor=Infinity,maxFloorGap=-Infinity
 const clips=j.animations.filter(a=>!["jawLevel","blinkLevel","gazeLevel","gazePitch"].includes(a.name))
 assert.ok(clips.length>=33)
 roots.forEach(o=>o.updateMatrixWorld(true))
@@ -913,7 +915,12 @@ for(const clip of clips){
       }
     }
     if(clip.name==="sitSeiza"){
-      for(let k=1;k<coords.length;k+=3)floor=Math.min(floor,coords[k])
+      // A clip-wide minimum alone would pass even if the character floated
+      // between lifting the shoes and bringing the folded skirt to the floor.
+      let lowest=Infinity
+      for(let k=1;k<coords.length;k+=3)lowest=Math.min(lowest,coords[k])
+      floor=Math.min(floor,lowest)
+      maxFloorGap=Math.max(maxFloorGap,lowest)
     }
     if(stanceStat&&f>=0){
       if(!stanceStat.ref){
@@ -981,5 +988,7 @@ if(dynamics){
   }
 }
 seams?.report()
-console.log({total,bad,floor})
+console.log({total,bad,floor,maxFloorGap})
+if(groundedStudies.has(study))assert.ok(Number.isFinite(maxFloorGap)&&maxFloorGap<.006,
+  `Seated transition leaves the floor by ${maxFloorGap*1000} mm`)
 if(bad||!Number.isFinite(floor)||floor < -.001)process.exitCode=1

@@ -63,11 +63,12 @@ private data class BodyRequest(
 
 // Match desktop/whaleBehavior.mjs. The seated hold still moves the tail, hair and
 // cloth. Follow the nearer standing endpoint without skipping any time range.
-// [seconds from upright, playback speed] slows the largest hip drop and keeps
-// the longest path within 346 ms.
+// [seconds from upright, playback speed] spends more time transferring
+// weight, then speeds up near standing (<=346 ms).
 private const val HOLD_SPEED = 40f
 private val exitPhases = listOf(
-    2.5f to HOLD_SPEED, 2.15f to 11f, 1.25f to 7f, .8f to 9f, .5f to 12f, 0f to 24f,
+    2.5f to HOLD_SPEED, 2.4f to 11f, 2.08f to 17f, 1.95f to 7f, 1.42f to 6f,
+    1.25f to 7.5f, .78f to 8.4f, .5f to 11.5f, .36f to 20f, 0f to 32f,
 )
 
 internal fun seatExitSeconds(at: Float, elapsed: Float): Float {

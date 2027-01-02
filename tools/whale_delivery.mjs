@@ -3,10 +3,10 @@ import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs"
 import {execFileSync} from "node:child_process"
-import {legacyWhaleLod,mobileWhale,pack} from "./whale_mobile.mjs"
+import {deliveryFlags,legacyWhaleLod,mobileWhale,pack} from "./whale_mobile.mjs"
 
-assert.ok(process.argv.length===2 || (process.argv.length===3 && ["--v30.2","--v30.3","--v30.31","--v30.4","--v30.41","--v30.5"].includes(process.argv[2])),
-  "Usage: node tools/whale_delivery.mjs [--v30.2 | --v30.3 | --v30.31 | --v30.4 | --v30.41 | --v30.5]")
+assert.ok(process.argv.length===2 || (process.argv.length===3 && deliveryFlags.includes(process.argv[2])),
+  "Usage: node tools/whale_delivery.mjs ["+deliveryFlags.join(" | ")+"]")
 const version = process.argv[2]?.slice(3) ?? "30"
 const sourceVersion = ({"30":"29", "30.31":"30.3"})[version] ?? version
 const root = "build/portraits/v"+version

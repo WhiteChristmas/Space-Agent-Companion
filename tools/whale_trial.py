@@ -129,7 +129,8 @@ def package_clients(project, output, hashes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", choices=("30", "30.2", "30.3", "30.31", "30.4", "30.41", "30.5"), default="30")
+    versions = json.loads(Path(__file__).with_name("whale_versions.json").read_text(encoding="utf8"))
+    parser.add_argument("--version", choices=versions, default="30")
     version = parser.parse_args().version
     folder = ROOT / "build/portraits" / ("v" + version)
     subprocess.run(["node", "tools/check_portraits.mjs", "--v" + version], cwd=ROOT, check=True)

@@ -2,12 +2,12 @@
 import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
 import {readFileSync} from "node:fs"
-import {legacyWhaleLod,whaleTriangles} from "./whale_mobile.mjs"
+import {deliveryFlags,legacyWhaleLod,whaleTriangles} from "./whale_mobile.mjs"
 
 const hash=b=>createHash("sha256").update(b).digest("hex")
 const trial=process.argv[2]
-assert.ok(!trial || (["--v30","--v30.2","--v30.3","--v30.31","--v30.4","--v30.41","--v30.5"].includes(trial) && process.argv.length===3),
-  "Usage: node tools/check_portraits.mjs [--v30 | --v30.2 | --v30.3 | --v30.31 | --v30.4 | --v30.41 | --v30.5]")
+assert.ok(!trial || (deliveryFlags.includes(trial) && process.argv.length===3),
+  "Usage: node tools/check_portraits.mjs ["+deliveryFlags.join(" | ")+"]")
 const root=trial && "build/portraits/"+trial.slice(2)
 for(const role of trial?["whale"]:["whale","dragon"]){
   const mobile=readFileSync((trial?root+"/headset/":"app/src/main/assets/")+role+"-portrait.glb")

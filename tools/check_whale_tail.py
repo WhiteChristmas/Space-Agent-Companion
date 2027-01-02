@@ -197,7 +197,9 @@ if __name__ == "__main__":
     if not bpy.app.background:
         raise RuntimeError("Run in background Blender with --factory-startup")
     version, target = sys.argv[sys.argv.index("--") + 1:]
-    assert version in ("v30.2", "v30.3", "v30.31", "v30.4", "v30.41", "v30.5")
+    versions = json.loads(Path(__file__).with_name("whale_versions.json").read_text(encoding="utf8"))
+    rank = versions.index(version.removeprefix("v"))
+    assert version == "v" + versions[rank] and rank >= versions.index("30.2")
     model = {"desktop": "whale-desktop.glb", "headset": "whale-portrait.glb"}[target]
     folder = Path(__file__).resolve().parents[1] / "build/portraits" / version / target
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -210,19 +212,19 @@ if __name__ == "__main__":
     print("samples", sum(item["samples"] for item in data.values()))
     assert not any(v["flukeFrames"] or v["detachedFrames"] for v in data.values())
     assert not data["sitSeiza"]["lowerFrames"]
-    if version in ("v30.3", "v30.31", "v30.4", "v30.41", "v30.5"):
+    if rank >= versions.index("30.3"):
         assert not data["bow"]["lowerFrames"] and not data["bow"]["obstacleFrames"]
-    if version in ("v30.31", "v30.4", "v30.41", "v30.5"):
+    if rank >= versions.index("30.31"):
         accents = check_actions(ACCENTS, half_steps=True)
         (folder / "tail-accents.json").write_text(json.dumps(accents, indent=2), encoding="utf8")
-        if version in ("v30.4", "v30.41", "v30.5"):
+        if rank >= versions.index("30.4"):
             validate_accents(accents)
             assert all(not data[name]["lowerFrames"] for name in ACCENTS)
-    if version in ("v30.41", "v30.5"):
+    if rank >= versions.index("30.41"):
         from whale_daily import DAILY
 
         daily = check_actions(DAILY, half_steps=True)
         (folder / "tail-daily.json").write_text(json.dumps(daily, indent=2), encoding="utf8")
-        if version == "v30.5":
+        if rank >= versions.index("30.5"):
             assert not any(row["lowerFrames"] for row in data.values())
             validate_daily(daily)

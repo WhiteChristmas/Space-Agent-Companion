@@ -96,13 +96,17 @@ def fit():
 def bake(src):
     rig = bpy.data.objects["Outer skirt"].find_armature()
     write_rotations(src, rig, {name: BONES for name in CLIPS})
+    write_translations(src, rig, CLIPS)
+
+
+def write_translations(src, rig, clips):
     hips = rig.data.bones["hips"]
     # Blender stores a translation relative to the bone's local bind transform.
     local = hips.parent.matrix_local.inverted() @ hips.matrix_local
     node = next(i for i, n in enumerate(src.doc["nodes"]) if n.get("name") == "hips")
     target = {"node": node, "path": "translation"}
     for clip in src.doc["animations"]:
-        if clip["name"] not in CLIPS:
+        if clip["name"] not in clips:
             continue
         channel = next(c for c in clip["channels"] if c["target"] == target)
         sampler = clip["samplers"][channel["sampler"]]

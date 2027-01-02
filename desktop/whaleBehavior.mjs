@@ -38,9 +38,12 @@ export function whaleRest(clips,round){
 }
 // Match PlayPet.kt. Travel to the nearer standing endpoint of the 10 s clip.
 // [seconds from upright, playback speed] measured against skirt and tail travel.
-// Slow down through the largest hip drop. The longest exit takes 346 ms.
+// Spend more time transferring weight, then speed up near standing (<=346 ms).
 const holdSpeed=40
-const exitPhases=[[2.5,holdSpeed],[2.15,11],[1.25,7],[.8,9],[.5,12],[0,24]]
+const exitPhases=[
+  [2.5,holdSpeed],[2.4,11],[2.08,17],[1.95,7],[1.42,6],
+  [1.25,7.5],[.78,8.4],[.5,11.5],[.36,20],[0,32]
+]
 export function seatExitSeconds(at,elapsed){
   let distance=Math.max(0,Math.min(at,10-at))
   // A cubic start costs 2/3 of its duration. Reinvest skipped hold time in it.

@@ -49,9 +49,12 @@ test("interrupted sits start at the actual pose and follow the nearer arc within
   const reverse=seatExitSeconds(2.5,1/30),forward=seatExitSeconds(7.5,1/30)
   assert.ok(reverse>2.48&&reverse<2.5&&forward>7.5&&forward<7.52)
   assert.ok(seatExitSeconds(5,1/72)<5.03)
-  // Both directions slow to 7x during the largest hip displacement.
-  assert.ok(Math.abs(seatExitSeconds(2,.1)-1.72)<1e-6)
-  assert.ok(Math.abs(seatExitSeconds(8,.1)-8.28)<1e-6)
+  // Cross the 7x to 6x boundary and check the weight transfer in both directions.
+  assert.ok(Math.abs(seatExitSeconds(2,.1)-1.752857)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(8,.1)-8.247143)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(1.9,.1)-1.66)<1e-6)
+  assert.ok(Math.abs(seatExitSeconds(8.1,.1)-8.34)<1e-6)
+  assert.equal(seatExitSeconds(5,.346),10)
 })
 test("head shoulders and hands react on both sides without capturing the hem",()=>{
   for(const side of [-1,1]){

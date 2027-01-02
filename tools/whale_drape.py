@@ -175,7 +175,7 @@ def settle_layers(rest, posed, faces, target=None):
     raise ValueError("New skirt contacts remain at the seated midpoint")
 
 
-def sculpt(refine=None, *, constrain=False):
+def sculpt(refine=None, *, constrain=False, finish=None):
     scene = bpy.context.scene
     rig = bpy.data.objects["Outer skirt"].find_armature()
     anim = rig.animation_data
@@ -232,6 +232,8 @@ def sculpt(refine=None, *, constrain=False):
                 np.concatenate(triangles),
                 target=settled,
             )
+        if finish is not None:
+            settled = finish(pieces, np.concatenate(triangles), settled)
     offset = 0
     for obj, rest, posed, linear in pieces:
         move = settled[offset:offset + len(rest)] - posed
@@ -246,6 +248,11 @@ def sculpt(refine=None, *, constrain=False):
         key.value = 0
     anim.action, anim.action_slot, anim.use_nla, frame = previous
     scene.frame_set(int(frame), subframe=frame % 1)
+
+
+def settle_weight(phase, lead):
+    t = np.clip((phase - START) / (SETTLED - START), 0, 1)
+    return smooth(t + lead * t * (1 - t))
 
 
 def bake(src, mapping):
@@ -282,7 +289,7 @@ def bake(src, mapping):
     assert len(seconds) == 241 and seconds[0] == 0 and seconds[-1] == 10
     # Let the cloth keep settling for six frames after the hips stop at 58.
     phase = np.minimum(seconds, seconds[-1] - seconds) * 24
-    amount = smooth((phase - START) / (SETTLED - START))
+    amount = settle_weight(phase, bpy.context.scene.get("seated_drape_lead", 0.0))
     out = append_float(src, amount[:, None], "SCALAR")
     clip["channels"].append({
         "sampler": len(clip["samplers"]), "target": {"node": node, "path": "weights"}

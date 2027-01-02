@@ -145,9 +145,12 @@ class StagePresenceTest {
         val forward = seatExitSeconds(7.5f, 1f / 30f)
         assertTrue(reverse > 2.48f && reverse < 2.5f && forward > 7.5f && forward < 7.52f)
         assertTrue(seatExitSeconds(5f, 1f / 72f) < 5.03f)
-        // Both directions slow to 7x during the largest hip displacement.
-        assertEquals(1.72f, seatExitSeconds(2f, .1f), .000001f)
-        assertEquals(8.28f, seatExitSeconds(8f, .1f), .000001f)
+        // Cross the 7x to 6x boundary and check the weight transfer in both directions.
+        assertEquals(1.752857f, seatExitSeconds(2f, .1f), .000001f)
+        assertEquals(8.247143f, seatExitSeconds(8f, .1f), .000001f)
+        assertEquals(1.66f, seatExitSeconds(1.9f, .1f), .000001f)
+        assertEquals(8.34f, seatExitSeconds(8.1f, .1f), .000001f)
+        assertEquals(10f, seatExitSeconds(5f, .346f), 0f)
     }
 
     @Test fun seatedRestRequiresTheWhaleClipAndYieldsToQuietMode() {

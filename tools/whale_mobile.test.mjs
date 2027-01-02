@@ -1,10 +1,22 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {compactWhalePart, hairLocks, legacyWhaleLod, mobileWhale, pack, whaleTriangles} from "./whale_mobile.mjs"
+import {
+  compactWhalePart, deliveryFlags, deliveryVersions, groundedStudies,
+  hairLocks, legacyWhaleLod, mobileWhale, pack, whaleTriangles
+} from "./whale_mobile.mjs"
+
+test("trial flags select distinct candidates including the kneeling revision", () => {
+  assert.equal(new Set(deliveryVersions).size,deliveryVersions.length)
+  // Instrumentation reports numeric versions, so "30.60" and "30.6" would collide.
+  assert.ok(deliveryVersions.every(version=>Number.isFinite(Number(version))&&String(Number(version))===version))
+  assert.ok(deliveryFlags.includes("--v30.6"))
+  assert.ok(groundedStudies.has("Whale portrait study 30.6"))
+  assert.ok(!groundedStudies.has("Whale portrait study 30.5"))
+})
 
 test("only archived reduced candidates opt into the old LOD", () => {
   for (const version of ["30","30.2","30.3"]) assert.equal(legacyWhaleLod(version),true)
-  for (const version of ["30.31","30.4","30.41","30.5","31"]) assert.equal(legacyWhaleLod(version),false)
+  for (const version of ["30.31","30.4","30.41","30.5","30.6","31"]) assert.equal(legacyWhaleLod(version),false)
 })
 
 function indexedMesh(count) {

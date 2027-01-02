@@ -1,6 +1,13 @@
 // Keep the Blender geometry by default. The legacy LOD is only for reproducing
 // earlier candidates and comparing them on the same device.
 import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+
+// The ordered list also drives the Blender checks and trial packaging.
+export const deliveryVersions = JSON.parse(readFileSync(new URL("./whale_versions.json", import.meta.url),"utf8"))
+export const deliveryFlags = deliveryVersions.map(version=>"--v"+version)
+export const groundedStudies = new Set(deliveryVersions.slice(deliveryVersions.indexOf("30.6"))
+  .map(version=>"Whale portrait study "+version))
 
 const widths = {SCALAR:1, VEC2:2, VEC3:3, VEC4:4}
 const types = {5121:Uint8Array, 5123:Uint16Array, 5125:Uint32Array, 5126:Float32Array}

@@ -1,7 +1,8 @@
-// Offline Three.js playback check for local V24.58+ candidates. No renderer or textures required.
+// Offline Three.js playback check for the V19 baseline and local V24.58+ candidates.
 import assert from "node:assert/strict"
 import {AnimationMixer,LoopOnce,Vector3} from "../desktop/node_modules/three/build/three.module.js"
 import {loadPlayback} from "./whale_playback.mjs"
+import {groundedStudies} from "./whale_mobile.mjs"
 import {seatExitSeconds} from "../desktop/whaleBehavior.mjs"
 
 const {scene,animations,json}=await loadPlayback(process.argv[2])
@@ -10,16 +11,22 @@ assert.equal(clip.duration,10)
 const mixer=new AnimationMixer(scene)
 const action=mixer.clipAction(clip).setLoop(LoopOnce,1)
 action.clampWhenFinished=true
-const layers=["KneeFold","SeatedDrape"]
+const study=json.asset.extras?.remaster
+const legacy=study==="Whale portrait study 19"
+const layers=legacy?[]:["KneeFold","SeatedDrape"]
 if(json.meshes.some(m=>m.extras?.targetNames?.includes("TailLift")))layers.push("TailLift")
 const meshes=[]
 scene.traverse(obj=>{
   if(!obj.isSkinnedMesh)return
   const key=layers.find(name=>name in (obj.morphTargetDictionary||{}))
-  if(key||obj.name==="Spring_60_whale_tail")meshes.push({obj,key})
+  const skirt=legacy?[obj,obj.parent].some(o=>o.name.startsWith("Spring_59_skirt")):key==="SeatedDrape"
+  if(key||skirt||obj.name==="Spring_60_whale_tail")meshes.push({obj,key,skirt})
 })
-assert.ok(meshes.some(m=>m.key==="KneeFold"))
-assert.equal(meshes.filter(m=>m.key==="SeatedDrape").length,2)
+assert.ok(meshes.some(m=>m.skirt))
+if(!legacy){
+  assert.ok(meshes.some(m=>m.key==="KneeFold"))
+  assert.equal(meshes.filter(m=>m.key==="SeatedDrape").length,2)
+}
 assert.equal(meshes.filter(m=>m.obj.name==="Spring_60_whale_tail").length,1)
 
 const v=new Vector3()
@@ -50,7 +57,7 @@ function exit(at,fps){
     current.forEach(({xyz,weight},i)=>{
       assert.ok(weight>=0&&weight<=previous[i].weight+1e-5,`Reactivated ${meshes[i].key} at ${at}s, ${fps} fps, frame ${f}`)
       if(!xyz)return
-      const old=previous[i].xyz,part=meshes[i].key==="SeatedDrape"?"skirt":"tail"
+      const old=previous[i].xyz,part=meshes[i].skirt?"skirt":"tail"
       for(let j=0;j<xyz.length;j+=3){
         const mm=1000*Math.hypot(xyz[j]-old[j],xyz[j+1]-old[j+1],xyz[j+2]-old[j+2])
         peak[part]=Math.max(peak[part],mm)
@@ -72,4 +79,9 @@ for(const fps of [30,72]){
     peakSkirtMm:peak.skirt,peakTailMm:peak.tail})))
   assert.ok(rows[0].first.skirt<3&&rows[0].first.tail<2,"Abrupt interruption while the drape is settling")
   assert.ok(rows.every(r=>r.first.tail<25&&r.first.skirt<5),"Abrupt seated interruption")
+  if(legacy||groundedStudies.has(study)){
+    const limitMm=fps===30?180:78
+    assert.ok(rows.every(r=>Math.max(r.peak.skirt,r.peak.tail)<limitMm),
+      `Excessive movement after the first frame at ${fps} fps`)
+  }
 }

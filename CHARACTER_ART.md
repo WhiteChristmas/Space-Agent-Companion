@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v30.5/whale-v30.5.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 当前评审母版 | `art-local/whale/v30.6/whale-v30.6.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
-| 双端评审包 | `build/portraits/v30.5/` | 完整几何候选、测量记录与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v30.6/` | 完整几何候选、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -521,6 +521,55 @@ foreach ($target in 'desktop','headset') {
 [切换检查](tools/check_whale_transitions.py)按桌面端 180 毫秒过渡，在前段进度 65%、75%、85%、96% 分别开始，每次取 10 个姿态。检查待机到挥手、挥手到倾听、说话到思考及思考到说话，结果保存在 `tail-transitions.json`。37 段首尾的尾尖骨位置差均低于 0.01 毫米。[轨迹复测](tools/check_whale_swing.mjs)在 Three.js 中按每秒 48 次采样，把横向行程、路径长度和相邻点最大位移与转角写入 `tail-swing.json`。原采样和加密采样有重叠，不能相加。上裙出口和左飘带单列，动作混合未包含设备实时物理和手部交互。
 
 本机另存 `compare.png`、`rear.png`、`full.png`、`tiers.png` 与 `review.png`。双端模型均用桌面渲染器出图。`reference.png` 以相近的画面高度并排展示 ZipZipPipe 原画与问候动作，两者姿势有差别。`motion.html` 可同步查看两版的动作和转场，`whale-v30.5.html` 可近看和旋转本版。以上命令不生成评审页和截图。
+
+<a id="whale-kneeling"></a>
+### V30.6 跪坐支撑与中途起身
+
+从本机 V30.5 母版另存。已有 V30.6 工程时跳过 `create`。沿用 V30.5 所需的 Blender、Node.js 和本地素材。回放检查沿用 V30.31 的 Three.js 环境。稳定版文件和本机试装包分开保存。
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.6 create
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.6 probe
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.6 candidate
+node tools/whale_delivery.mjs --v30.6
+node tools/check_portraits.mjs --v30.6
+foreach ($target in 'desktop','headset') {
+    $file = if ($target -eq 'desktop') { 'whale-desktop.glb' } else { 'whale-portrait.glb' }
+    $parent = "build/portraits/v30.5/$target/$file"
+    $model = "build/portraits/v30.6/$target/$file"
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_seated.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v30.6 $target
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_transitions.py -- $model
+    node tools/check_whale_swing.mjs $parent $model
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --lap --hem --digits --stance --arms --fingers --expression --physics
+    node tools/check_vrm_motion.mjs $model --lap --hem --digits
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+    node tools/check_whale_exit.mjs $model
+}
+node tools/check_whale_exit.mjs build/portraits/whale-desktop.glb
+node tools/check_whale_exit.mjs app/src/main/assets/whale-portrait.glb
+python tools/whale_trial.py --version 30.6
+```
+
+[跪坐修形](tools/whale_kneeling.py)在坐姿空间调整外裙、里布及花边，保留鞋跟空间。膝前分成两处支撑，中央向内收。第 52–64 帧让布料略早落下，起身按相反顺序展开。[过渡检查](tools/whale_seat_contacts.py)按半帧检测布层相交，把必要的位移还原到同一个形态键。最终稿经 6 轮修正，最大调整 0.285 毫米。按鞋与裙边的最低位置修正骨盆高度，站姿与坐稳高度保持不变。
+
+两端各保留 134,399 个三角形、19 个材质、48 段动画和 23 个面部形态键。各自与 V30.5 对照，5,220 个二进制数据段中有 6 段变化，分别是外裙和里布的 `SeatedDrape` 位移与法线，以及 `sitSeiza` 的裙摆权重和骨盆平移。头部和其他动画数据不变。
+
+**双端复查。** [回读工具](tools/check_whale_seated.py)在每个 GLB 旁生成 `seated-review.json`。两份报告内容一致。射线位置、方向和前版相同，透空数仅代表该组射线未命中。各部位对照数值见[精修方案](docs/WHALE_PLAN.md#seated)。
+
+- 481 个起坐姿态未检出鞋裙相交、外裙或里布主片自交、鲸尾穿入下裙。51 个布料形变开关对照姿态未新增相交三角形对。计入原有装饰与布层搭接，中点关闭形变时有 4,289 对，开启后有 4,199 对。
+- 坐下和起身阶段每四分之一帧检查一次，514 个采样的最大离地间隙为 5.42 毫米。Three.js 半帧检查开启和关闭模拟时分别为 5.02 和 4.25 毫米。另测待机混入坐姿的四帧过渡，第 −2 帧最低点低于地面 0.797 毫米，与 V30.5 一致，仍在原 1 毫米容差内。
+- 起身打断在距站姿 1.42–1.95 秒的区段降到 6 倍速，位移较小的区段加快。最长轨迹耗时约 345.2 毫秒，实际显示还受调度影响。用同一 V30.6 候选对照旧节奏，30 帧/秒时裙摆的最大单帧位移由 201.21 降至 172.82 毫米，72 帧/秒时由 84.21 降至 73.19 毫米。V19 和 V30.6 均通过首帧检查与全程峰值检查。
+
+**尚未消除的接触。** 以正后方为 0°，另取左右 30° 和 60° 的水平视线，检查相交线段中点到视点之间有无遮挡。三角形均按不透明处理。每个中点只计一次，最终观感仍需看着色、透明度和双眼画面。
+
+| 位置 | 抽查结果 | 复核重点 |
+|---|---|---|
+| 尾根出口 | 跪坐第 120 帧有 143 对外裙、149 对内衬搭接。84 个中点在至少一侧可见，全部属于外裙 | 低头和转身时接缝有无断开、内衬外露 |
+| 左飘带与尾巴 | 挥手第 4 帧有 20 对相交，其中 10 个中点可见。说话第 3 帧为 7 / 16 | 近看摆动时有无穿出或闪烁 |
+| 长发与泡袖 | 跪坐第 92 帧左袖 10 / 54、第 148 帧右袖 10 / 17 个交线中点可见 | V31 调肩颈和发束时复查，V32 收肘后重测 |
+
+本机 `build/portraits/v30.6/` 另存 `weight.png`、`views.png`、`rear.png`、`tiers.png` 与 `motion.html`。回放页用两版电脑 GLB 和各自的起身速度，可旋转、慢放、定位离地最大帧并模拟第 2.5 秒打断。截图与回放未开启实时布料，头显模型对照图也由电脑渲染。上述命令不生成截图或回放页。独立试装包未安装。
 
 ## 分版验收
 
