@@ -93,6 +93,30 @@ for(const role of trial?["whale"]:["whale","dragon"]){
       const hair=hairParts[0]
       const count=doc.accessors[hair.attributes.POSITION].count
       assert.ok(count>19206)
+      if(trial&&Number(trial.slice(3))>=37){
+        const {shoulderSupport}=doc.asset.extras
+        assert.ok(Number.isInteger(shoulderSupport)&&shoulderSupport>0&&shoulderSupport<count)
+        const skin=doc.skins[doc.nodes.find(n=>n.name==="Hair").skin]
+        const joints=doc.accessors[hair.attributes.JOINTS_0],weights=doc.accessors[hair.attributes.WEIGHTS_0]
+        assert.equal(joints.componentType,5121)
+        assert.equal(weights.componentType,5126)
+        const bones=bytes(joints.bufferView),values=bytes(weights.bufferView)
+        const names=skin.joints.map(j=>doc.nodes[j].name)
+        let blended=0
+        for(let i=0;i<count;i++){
+          let total=0,support=0,free=0
+          for(let k=4*i;k<4*i+4;k++){
+            const weight=values.readFloatLE(4*k)
+            assert.ok(weight>=0&&weight<=1&&bones[k]<names.length)
+            if(names[bones[k]]==="chest")support+=weight
+            else if(names[bones[k]].startsWith("DS_hair_"))free+=weight
+            total+=weight
+          }
+          assert.ok(Math.abs(total-1)<1e-5)
+          if(support>.1&&free>.1)blended++
+        }
+        assert.ok(blended>0,"Missing shoulder / hair joint blends")
+      }
       for(const attr of Object.values(hair.attributes))assert.equal(doc.accessors[attr].count,count)
       assert.ok(doc.accessors[hair.indices].max[0]<count)
       const irisNode=doc.nodes.find(n=>n.name==="WhaleIris")

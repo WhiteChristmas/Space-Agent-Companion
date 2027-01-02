@@ -113,7 +113,7 @@ const meshes=[]
 const overlays=process.argv.includes("--overlays")
 const follow=process.argv.includes("--follow")
 assert.ok(!follow||!overlays,"Use either the desktop gaze controller or the forced overlay sweep")
-const checkSleeves=(!!j.asset.extras.reach&&!overlays)||follow||process.argv.includes("--sleeves")
+const checkSleeves=!!j.asset.extras.shoulderSupport||(!!j.asset.extras.reach&&!overlays)||follow||process.argv.includes("--sleeves")
 for(const m of j.meshes)for(const p of m.primitives){
   if(j.materials[p.material].name==="ContactShadow")continue
   const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes
