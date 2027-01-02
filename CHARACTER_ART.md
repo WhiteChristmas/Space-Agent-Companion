@@ -655,7 +655,7 @@ python tools/whale_trial.py --version 31.1
 | 表情和头发 | 23 个脸部形态、99 个说话眨眼组合和 900 个睁眼检查通过。6,588 个虹膜探测点未发现头发遮挡。32 个问候、33 个说话和 484 个叠加采样未发现下齿穿出 |
 | 布料和鲸尾 | 开关惯性各 3,704 个基础采样，鲸尾和下裙 3,161 个采样、4 段切换共 160 个采样通过。30 和 72 帧/秒各测 6 处起身打断。围裙 178 个采样未新增跨层相交，花边搭接和尾根问题保留 |
 
-**以下两组仍会失败。** [连续追视与强制叠加](docs/WHALE_PLAN.md#reach)分别运行，保留非零退出码。`--follow` 让桌面控制器按连续移动的目标驱动胸廓和头部，每段从居中开始。它不代表 PICO 运行时。`--overlays` 保留原有手臂、裙摆等组合检查。加 `--sleeves` 还会检查泡袖和头发，能用于 V31 基线。V31.1 的基础动作已默认检查发袖。
+**以下两组在 V31.1 当时的控制器下失败。** [连续追视与强制叠加](docs/WHALE_PLAN.md#reach)分别运行，保留非零退出码。`--follow` 让桌面控制器按连续移动的目标驱动胸廓和头部，每段从居中开始。它不代表 PICO 运行时。`--overlays` 保留原有手臂、裙摆等组合检查。加 `--sleeves` 还会检查泡袖和头发，能用于 V31 基线。V31.1 的基础动作已默认检查发袖。
 
 ```powershell
 node tools/check_vrm_motion.mjs build/portraits/v31.1/desktop/whale-desktop.glb --follow --dynamics --emphasis
@@ -664,6 +664,75 @@ node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb
 ```
 
 本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
+
+<a id="whale-v35"></a>
+### V31.2 至 V35 · 两端候选与验收
+
+**交付状态**　应用 6.1.0（36）仍用大肥鱼 V19，默认角色是奶蛙。V35 供本机评审，模型、参考图、回放、安装包和测试日志按[本地资源说明](ASSETS.md)保管。没有头显性能与佩戴结论。
+
+| 版本 | 制作步骤 | 保留与变化 |
+|---|---|---|
+| V31.2 | [肩部发束](tools/whale_clearance.py) | 从 V31.1 另存母版。在 `Hair` 的前两个造型键之上加 `V31.2 Turn clearance`，17,414 个顶点受影响，最大位移 30.282 毫米。回读时合并进静态基形，保留原有骨骼及发梢惯性 |
+| V32 | [动作曲线](tools/whale_gestures.py) | 从 V31.2 另存。待机、倾听、挥手、打招呼、鲸尾问候、思考、递手、欢呼、伸懒腰、跪坐共 10 段。沿用原采样时刻与腿部动作，坐姿绕肩腕连线收肘，手腕反向补偿 |
+| V33 | [行为](docs/WHALE_PRESENCE.md)与[连续动作](docs/WHALE_INTERRUPTS.md) | 复用 V32 主源。身体保留动作自身的转动，视线输入只驱动头眼。挥手转倾听的交叉淡入持续 300 毫秒 |
+| V34 | [材质与着色](docs/WHALE_FINISH.md) | 从 V32 另存。改 6 个材质，保护其余材质和贴图。头显保留完整几何。镜面扩展为可选 |
+| V35 | [同机对照](docs/WHALE_ACCEPTANCE.md) | 复用 V34 主源。校准两端起身速度，提前缓冲，保留同一模型双档及对照包 |
+
+**复现。** 按 [V31.1](#whale-reach) 准备本机依赖与母版。V33、V35 是交付版，分别由 V32、V34 主源导出，不创建多余的 Blender 工程。母版已有时跳过创建，保留人工修改。PowerShell 在项目根目录执行以下命令。
+
+```powershell
+foreach ($v in '31.2','32','33','34','35') {
+    if ($v -in '31.2','32','34') {
+        if (!(Test-Path "art-local/whale/v$v/whale-v$v.blend")) {
+            blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" create
+            if ($LASTEXITCODE) { throw "create V$v" }
+        }
+        foreach ($op in 'probe','candidate') {
+            blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" $op
+            if ($LASTEXITCODE) { throw "$op V$v" }
+        }
+    }
+    node tools/whale_delivery.mjs "--v$v"
+    if ($LASTEXITCODE) { throw "delivery V$v" }
+}
+foreach ($target in 'desktop','headset') {
+    $file = if ($target -eq 'desktop') { 'whale-desktop.glb' } else { 'whale-portrait.glb' }
+    $dir = "build/portraits/v35/$target"
+    $model = "$dir/$file"
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_silhouette.py -- $model --half-steps
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_smile.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_seated.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v35 $target
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_transitions.py -- $model
+    node tools/check_vrm_motion.mjs $model --arms --face --dynamics --emphasis --physics --gaze --turns --stance --digits --lap --hem --fingers --expression
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --follow
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --overlays
+    node tools/check_vrm_motion.mjs $model --lap --hem --digits
+    node tools/check_whale_exit.mjs $model
+    node tools/check_whale_interruptions.mjs $model --html "$dir/interruptions.html" --json > "$dir/interruptions.json"
+    node tools/check_whale_finish34.mjs $model "build/portraits/v33/$target/$file"
+}
+```
+
+**极端叠加单独运行。** 下列命令保留非零退出码。V35 两档各 491 / 4,670 个姿态出现发袖相交，V31.1 为 1,545 个。工作 48、睡眠 41、跳舞 34，优先逐帧核对。不能根据离线相交次数推断头显可见的时间占比。
+
+```powershell
+node tools/check_vrm_motion.mjs build/portraits/v35/desktop/whale-desktop.glb --dynamics --emphasis --overlays --sleeves
+node tools/check_vrm_motion.mjs build/portraits/v35/headset/whale-portrait.glb --dynamics --emphasis --overlays --sleeves
+```
+
+**V35 离线结果。** 下表的样本量按单档统计。两档分别检查。头显 GLB 使用电脑加载器，追视和回放采用桌面控制器。设备实测另记。
+
+| 复测项 | 结果与限制 |
+|---|---|
+| 基础和连续运动 | 5,676 个发袖姿态无相交。基础、连续追视、关闭动态模拟各 3,704 个样本通过，常规叠加 4,670 个样本通过。待机和倾听的骨盆横移分别为 35 和 27 毫米，站立脚底滑动均小于 0.02 毫米 |
+| 眼睛与嘴型 | 900 个眼部检查无虹膜和眼白漏边，问候 32、说话 33、组合 484 个样本无下齿穿出。实机音画同步待验 |
+| 下裙与鲸尾 | 3,161 个尾裙姿态及 160 个动作切换未命中下裙相交、尾根脱开或尾鳍相交。与 V31.1 比较日常摆尾的幅度、弧长与峰值不变 |
+| 跪坐接触 | 左右掌面到布面的距离分别为 7.43、5.95 毫米，袖口最近点为 3.0、2.8 毫米。围裙透空 0 / 2,112，后摆透空 745 / 10,268。围裙展开与收回 178 个采样没有新增跨层接触，围裙内部仍有 257 个新增相交面配对。起身交线有 84 个中点从至少一个检查角度可见，不能据此认定整裙无穿插 |
+| 打断与回摆 | 各 36 组连续回放及 11 个起点 × 2 档帧率的裙尾退出通过。30 Hz 下，挥手转倾听的最大腕部角速度 583 度每秒。起身最大反向位移 39.51 → 14.71 毫米，现位于左肩第 9 帧。72 Hz 下左肩第 21 帧仍有 4.08 毫米，腕部角速度峰值约 2,069 → 2,084 度每秒 |
+| 材质和体积 | 桌面 40,350,076 字节，头显 26,344,644 字节。相对 V33 两端均只增 456 字节。各 134,399 个三角形、25 次绘制、19 张贴图，最大 4096 × 4096。同机 720 方图、预热 5 帧后 31 帧读回中位数，桌面 8.2 → 8.8 毫秒，标准 glTF 预览头显文件 8.3 → 8.1 毫秒。受并行检查影响，不用于推断实际帧率 |
+
+本机 `build/portraits/v35/index.html` 提供原画和两个模型同机位参照、动作选段与材质复看。`review.html` 可同步旋转 V31.1 与 V35，支持 17 处动作定位、慢放和逐帧。原画与模型的视角和站姿有差别。V35 的空闲手更靠近裙边，双脚仍较对称，短卷侧面有前伸感。时长 18 秒的 `V35-motion.mp4` 是离线动作选段，未启用实时追视与布料。各档 `interruptions.html` 可复核连续切换，`finish34/index.html` 可复核明暗背景。先按[三轮验收](docs/WHALE_ACCEPTANCE.md)确认是否采用，所有个人资源和产物留在本机。
 
 ## 分版验收
 

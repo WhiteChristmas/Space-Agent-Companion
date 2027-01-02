@@ -93,9 +93,13 @@ def compile_clients(project, baseline=None):
          "Bypass", "-File", "desktop/build.ps1"],
         cwd=project, env=env, check=True,
     )
+
     def assemble(*tasks):
+        # In the private pair project the smaller replacement can otherwise
+        # leave an unused 12 MB hole in the incremental APK.
+        clean = [":app:clean"] if baseline else []
         subprocess.run(
-            [str(project / "gradlew.bat"), "--offline", "--no-daemon", ":app:assembleDebug", *tasks],
+            [str(project / "gradlew.bat"), "--offline", "--no-daemon", *clean, ":app:assembleDebug", *tasks],
             cwd=project, env=env, check=True,
         )
 

@@ -16,7 +16,7 @@ node tools/whale_acceptance.mjs --init
 $dir = "build/portraits/v35/acceptance"
 ```
 
-从本轮打印的 `Private trial` 目录复制 `v19.apk` 和 `app-debug.apk`，分别放到 `$dir/v19.apk` 和 `$dir/v35.apk`。同一目录的 `app-debug-androidTest.apk` 用于设备上的测试。两套应用共用一份隔离工程，编译时只替换该工程内的角色模型。桌面预览包 `desktop-preview.zip` 和校验记录 `review.json` 留在本机。初始化只新建 `observations.json`，重复执行会拒绝覆盖。不要把个人日志、模型、试装包、原始测量或填写过的表格加入版本库。
+从本轮打印的 `Private trial` 目录复制 `v19.apk` 和 `app-debug.apk`，分别放到 `$dir/v19.apk` 和 `$dir/v35.apk`。同一目录的 `app-debug-androidTest.apk` 用于设备上的测试。两套应用共用一份隔离工程，编译时只替换该工程内的角色模型。两次构建均先清理该私有工程的应用构建目录，避免增量归档给旧模型预留的空隙影响体积对比。桌面预览包 `desktop-preview.zip` 和校验记录 `review.json` 留在本机。初始化只新建 `observations.json`，重复执行会拒绝覆盖。不要把个人日志、模型、试装包、原始测量或填写过的表格加入版本库。
 
 ```powershell
 node tools/whale_acceptance.mjs --identity
