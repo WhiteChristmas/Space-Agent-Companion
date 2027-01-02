@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v31/whale-v31.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 当前评审母版 | `art-local/whale/v45/whale-v45.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
-| 双端评审包 | `build/portraits/v31/` | 完整几何候选、测量记录与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v45/` | [V45 完整几何候选](#whale-v45)、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -665,10 +665,40 @@ node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb
 
 本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
 
+<a id="whale-v45"></a>
+### V41 至 V45 · 手指、服装、身材与表情
+
+**当前候选**　V45 可从 [V40 母版](#whale-v40) 连续制作。每个阶段读取上版母版并另存，导出则以同一原始主源重放全部工序。保持肩腕节奏、眼球绑定、23 个表情、48 段动作及双端完整几何。见[分版结果与局限](docs/WHALE_41_45.md)。
+
+| 阶段 | 制作工序 | 核对 `build/portraits/v45/review.json` |
+|---|---|---|
+| V41 | [问候手指](tools/whale_pinch41.py) | `contacts.v41` 的指尖距离、拇指距离和采样数 |
+| V42 | [围裙与花边](docs/WHALE_APRON42.md) | `contacts.v42` 的内部与跨层新增相交 |
+| V43 | [鲸尾出口](docs/WHALE_FLUKE43.md) | `contacts.v43` 五个坐姿的闭环宽度、长度和可见交线 |
+| V44 | [肩颈和小腿](docs/WHALE_SHAPE44.md) | `contacts.v44` 的肩高与着装截面 |
+| V45 | [面部精修](docs/WHALE_PORTRAIT45.md) | `contacts.v45.lipPairs` 记录唇片自交，`contacts.v39.mouth` 记录嘴唇、下半脸与口腔内件相交 |
+
+```powershell
+foreach ($v in 41..45) {
+    if (!(Test-Path "art-local/whale/v$v/whale-v$v.blend")) {
+        blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" create
+        if ($LASTEXITCODE) { throw "create V$v" }
+    }
+    foreach ($op in 'probe','candidate') {
+        blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" $op
+        if ($LASTEXITCODE) { throw "$op V$v" }
+    }
+    node tools/whale_delivery.mjs "--v$v"
+    if ($LASTEXITCODE) { throw "delivery V$v" }
+}
+```
+
+用[交付文件复查脚本](docs/WHALE_41_45.md#复测两份交付文件)核对 V41 至 V45 的变化，接着复用下方 V40 的 `foreach ($target ...)` 检查。把 `$dir` 指向 `build/portraits/v45/$target`，鲸尾检查的版本参数改为 `v45`。口型和日常摆尾的上一版输入都使用 `build/portraits/v40/$target/$file`。双端分别执行，保留同版本的姿态、追视与强制转头日志。制作同机对照包使用 `python tools/whale_trial.py --version 45 --pair`，接着按[验收手册](docs/WHALE_ACCEPTANCE.md)确认身份。V35、V40 和 V45 各自保留独立的验收目录。
+
 <a id="whale-v40"></a>
 ### V36 至 V40 · 大肥鱼问候与坐姿
 
-**当前进度**　[V40 离线候选](docs/WHALE_36_40.md)沿用 48 段动作、23 个表情和每档 134,399 个三角形。问候时左脚支撑、右脚斜收，肩部、手腕与裙摆错开起落。回放原画与 V35 时，比较头部倾斜、下巴弧线、手腕与裙边、鞋跟和裙摆的高度差。手指尚未捏住裙褶。稳定大肥鱼为 V19，默认角色为奶蛙。
+**上轮对照**　[V40 离线候选](docs/WHALE_36_40.md)沿用 48 段动作、23 个表情和每档 134,399 个三角形。问候时左脚支撑、右脚斜收，肩部、手腕与裙摆错开起落。回放原画与 V35 时，比较头部倾斜、下巴弧线、手腕与裙边、鞋跟和裙摆的高度差。手指尚未捏住裙褶。稳定大肥鱼为 V19，默认角色为奶蛙。
 
 **复现**　先按 [V35](#whale-v35) 准备 V34 母版、V35 双端文件与摆尾记录。V36 只改起身时钟，复用 V34。V37 从 V34 开始，之后各版依次从上一份 Blender 母版创建。使用本机 Blender 5.3，在项目根目录执行，已有母版时跳过创建以保留手工调整。
 

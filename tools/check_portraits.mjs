@@ -88,6 +88,30 @@ for(const role of trial?["whale"]:["whale","dragon"]){
       if(trial&&Number(trial.slice(3))>=40){
         assert.deepEqual(doc.asset.extras.greetingStep,[47,46,0],"Missing V40 greeting step in Blender axes")
       }
+      if(trial&&Number(trial.slice(3))>=41){
+        const greeting=doc.animations.find(c=>c.name==="tailGreeting")
+        assert.equal(doc.asset.extras.greetingFingers,15)
+        const joints=new Set(greeting.channels.filter(c=>c.target.path==="rotation").map(c=>doc.nodes[c.target.node].name))
+        for(const joint of ["lower_arm.R","hand.R","thumb_proximal.R"])assert.ok(joints.has(joint),joint)
+        for(const digit of ["index","middle","ring","little"])for(const part of ["proximal","intermediate","distal"]){
+          const joint=digit+"_"+part+".R"
+          assert.ok(joints.has(joint),joint)
+        }
+      }
+      if(trial&&Number(trial.slice(3))>=44){
+        for(const name of ["Bodice and sleeves","Visible skin","Legs and stockings"]){
+          const region=doc.asset.extras.contour44[name]
+          assert.ok(region.count>0&&region.peakMm>0&&region.peakMm<20,name)
+        }
+      }
+      if(trial&&Number(trial.slice(3))>=45){
+        const face=doc.asset.extras.portrait45
+        assert.equal(typeof face.WhaleIris,"boolean")
+        assert.equal(typeof face.WhaleFace,"boolean")
+        assert.ok(face.weight>=0&&face.weight<=1)
+        if(face.EA_aa!=null||face.EA_happy_mouth!=null)
+          assert.ok(face.EA_aa>0&&face.EA_aa===face.EA_happy_mouth)
+      }
       for(const req of ["airHeart","slowBlink","yawn","tiptoe","curiousLean","tailGreeting","shiftWeight","doubleWave","offerHands","bashfulTurn","report","idle","talk","listen","think","wave","sitSeiza","jawLevel","blinkLevel","gazeLevel","gazePitch"]){
         assert.ok(names.includes(req),"VRM missing clip "+req)
       }

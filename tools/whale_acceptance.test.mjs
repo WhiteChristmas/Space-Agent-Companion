@@ -150,7 +150,7 @@ test("V40 keeps the V35 review gates and rejects a V35 run or log", () => {
   assert.throws(() => acceptanceForm(19))
 })
 
-test("isolated CLI keeps the V35 and V40 packages, forms and logs separate", t => {
+test("isolated CLI keeps the V35, V40 and V45 packages, forms and logs separate", t => {
   const temp = resolve(tmpdir())
   const root = mkdtempSync(join(temp, "whale-review-"))
   t.after(() => {
@@ -204,28 +204,31 @@ for version in (19, int(sys.argv[2])):
   assert.equal(checked.status, 0, checked.stdout)
   assert.equal(JSON.parse(checked.stdout).status, "readyForReview")
 
-  const args40 = ["--version", "40"]
-  const v40 = join(root, "build/portraits/v40/acceptance")
-  assert.equal(run("--init", ...args40).status, 0)
-  const path40 = join(v40, "observations.json")
-  assert.deepEqual(JSON.parse(readFileSync(path40, "utf8")).runs.map(r => r.version), [19,40,19,40,19,40])
-  assert.equal(run("--init", ...args40).status, 2)
-  assert.equal(run(...args40, "--identity").status, 1)
-  for (const v of [19,35]) copyFileSync(join(folder, "v"+v+".apk"), join(v40, v===19?"v19.apk":"v40.apk"))
-  assert.equal(run("--identity", ...args40).status, 1)
-  build("headset", v40, 40)
-  const id40 = run("--identity", ...args40)
-  assert.equal(id40.status, 0)
-  const sample = fixture(JSON.parse(id40.stdout), 40)
-  writeFileSync(path40, JSON.stringify(sample.form))
-  assert.equal(JSON.parse(run("--check", ...args40).stdout).status, "incomplete")
-  sample.logs.forEach((log,i) => writeFileSync(join(v40, `0${i+1}-v${sample.form.runs[i].version}.txt`), log))
-  const result = run("--check", ...args40)
-  assert.equal(result.status, 0, result.stdout)
-  for (const {render, diagnostics} of JSON.parse(result.stdout).rounds) {
-    assert.deepEqual(render.samples, {V19:600,V40:600})
-    assert.equal(render.numbers.find(row => row.metric === "renderP95Ms").V40, 10)
-    assert.equal(diagnostics.find(row => row.metric === "uiCallbackP95Ms").V40, 30)
+  for (const version of [40,45]) {
+    const key = "V" + version
+    const args = ["--version", String(version)]
+    const dir = join(root, `build/portraits/v${version}/acceptance`)
+    assert.equal(run("--init", ...args).status, 0)
+    const formPath = join(dir, "observations.json")
+    assert.deepEqual(JSON.parse(readFileSync(formPath, "utf8")).runs.map(r => r.version), [19,version,19,version,19,version])
+    assert.equal(run("--init", ...args).status, 2)
+    assert.equal(run(...args, "--identity").status, 1)
+    for (const v of [19,35]) copyFileSync(join(folder, "v"+v+".apk"), join(dir, v===19?"v19.apk":`v${version}.apk`))
+    assert.equal(run("--identity", ...args).status, 1)
+    build("headset", dir, version)
+    const resultId = run("--identity", ...args)
+    assert.equal(resultId.status, 0)
+    const sample = fixture(JSON.parse(resultId.stdout), version)
+    writeFileSync(formPath, JSON.stringify(sample.form))
+    assert.equal(JSON.parse(run("--check", ...args).stdout).status, "incomplete")
+    sample.logs.forEach((log,i) => writeFileSync(join(dir, `0${i+1}-v${sample.form.runs[i].version}.txt`), log))
+    const result = run("--check", ...args)
+    assert.equal(result.status, 0, result.stdout)
+    for (const {render, diagnostics} of JSON.parse(result.stdout).rounds) {
+      assert.deepEqual(render.samples, {V19:600,[key]:600})
+      assert.equal(render.numbers.find(row => row.metric === "renderP95Ms")[key], 10)
+      assert.equal(diagnostics.find(row => row.metric === "uiCallbackP95Ms")[key], 30)
+    }
   }
   assert.equal(run().stdout, checked.stdout)
   assert.equal(run("--check", "--version", "35").stdout, checked.stdout)
@@ -239,7 +242,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 sys.path.insert(0, "tools")
 import whale_trial as trial
-for version in ("35", "40"):
+for version in ("35", "40", "45"):
     base = trial.ROOT / f"build/portraits/v{version}"
     pair = base / "acceptance"
     control = trial.ROOT / "app/src/main/assets/whale-portrait.glb"

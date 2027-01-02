@@ -39,6 +39,7 @@ PASSES = {
     "v42": "whale_apron42",
     "v43": "whale_fluke43",
     "v44": "whale_shape44",
+    "v45": "whale_portrait45",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",

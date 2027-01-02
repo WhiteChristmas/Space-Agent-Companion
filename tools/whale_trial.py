@@ -1,4 +1,4 @@
-"""Build private client packages and optional V35 or V40 comparison APKs offline."""
+"""Build private client packages and optional V35, V40 or V45 comparison APKs offline."""
 
 import argparse
 import hashlib
@@ -158,11 +158,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     versions = json.loads(Path(__file__).with_name("whale_versions.json").read_text(encoding="utf8"))
     parser.add_argument("--version", choices=versions, default="30")
-    parser.add_argument("--pair", action="store_true", help="Also build the V19 control and instrumentation for V35 or V40")
+    parser.add_argument("--pair", action="store_true", help="Also build the V19 control and instrumentation for V35, V40 or V45")
     args = parser.parse_args()
     version = args.version
-    if args.pair and version not in ("35", "40"):
-        parser.error("--pair requires --version 35 or --version 40")
+    if args.pair and version not in ("35", "40", "45"):
+        parser.error("--pair requires --version 35, 40 or 45")
     baseline = ROOT / "app/src/main/assets/whale-portrait.glb" if args.pair else None
     if baseline and (not baseline.is_file() or baseline.resolve() != baseline):
         parser.error("Missing local V19 control model")
