@@ -51,6 +51,12 @@ test("portrait changes require their own V30.41 trial", () => {
   assert.equal(compareTrials(run(19),run(30.41),30.41)[0]["V30.41"],901)
 })
 
+test("daily motion and hair tests require the V30.5 portrait", () => {
+  assert.throws(()=>compareTrials(run(19),run(30.41),30.5))
+  assert.throws(()=>compareTrials(run(19),run(30.5),30.41))
+  assert.equal(compareTrials(run(19),run(30.5),30.5)[0]["V30.5"],901)
+})
+
 test("bow candidate measurements must not be paired with the rear hem candidate", () => {
   assert.throws(()=>compareTrials(run(19),run(30.2),30.3))
   assert.throws(()=>compareTrials(run(19),run(30.3),30.2))

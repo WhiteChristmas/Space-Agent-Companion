@@ -476,7 +476,7 @@ export function buildLegBriefsPng() {
   return rgbPng(W, H, raw)
 }
 
-function rgbPng(W, H, raw) {
+export function rgbPng(W, H, raw) {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(W, 0)
   ihdr.writeUInt32BE(H, 4)

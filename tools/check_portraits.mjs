@@ -6,8 +6,8 @@ import {legacyWhaleLod,whaleTriangles} from "./whale_mobile.mjs"
 
 const hash=b=>createHash("sha256").update(b).digest("hex")
 const trial=process.argv[2]
-assert.ok(!trial || (["--v30","--v30.2","--v30.3","--v30.31","--v30.4","--v30.41"].includes(trial) && process.argv.length===3),
-  "Usage: node tools/check_portraits.mjs [--v30 | --v30.2 | --v30.3 | --v30.31 | --v30.4 | --v30.41]")
+assert.ok(!trial || (["--v30","--v30.2","--v30.3","--v30.31","--v30.4","--v30.41","--v30.5"].includes(trial) && process.argv.length===3),
+  "Usage: node tools/check_portraits.mjs [--v30 | --v30.2 | --v30.3 | --v30.31 | --v30.4 | --v30.41 | --v30.5]")
 const root=trial && "build/portraits/"+trial.slice(2)
 for(const role of trial?["whale"]:["whale","dragon"]){
   const mobile=readFileSync((trial?root+"/headset/":"app/src/main/assets/")+role+"-portrait.glb")
@@ -82,6 +82,9 @@ for(const role of trial?["whale"]:["whale","dragon"]){
         const disc = doc.images[doc.textures[irisPaint.index].source]
         assert.equal(disc.mimeType,"image/png")
         h.update(bytes(disc.bufferView))
+        const coat=doc.materials[hair.material].pbrMetallicRoughness.baseColorTexture
+        const crown=doc.images[doc.textures[coat.index].source]
+        h.update(bytes(crown.bufferView))
         const digest=h.digest("hex")
         rigHash??=digest
         assert.equal(digest,rigHash,"V30 rig, geometry or animation drift between clients")

@@ -178,11 +178,26 @@ def validate_accents(data):
                 ), (name, part, frame)
 
 
+def validate_daily(data):
+    from whale_daily import DAILY
+
+    assert set(data) == DAILY
+    assert sum(row["samples"] for row in data.values()) == 4469
+    for name, row in data.items():
+        for key in ("lowerFrames", "flukeFrames", "detachedFrames"):
+            assert not row[key], (name, key, row[key][:5])
+        for part, frames in row["obstacles"].items():
+            if part != "Spring_63_ribbon_left_tail":
+                assert not frames, (name, part, frames[:5])
+    # The left ribbon originally touches the shaft in 707 half-step samples.
+    assert sum(len(row["obstacleFrames"]) for row in data.values()) <= 707
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise RuntimeError("Run in background Blender with --factory-startup")
     version, target = sys.argv[sys.argv.index("--") + 1:]
-    assert version in ("v30.2", "v30.3", "v30.31", "v30.4", "v30.41")
+    assert version in ("v30.2", "v30.3", "v30.31", "v30.4", "v30.41", "v30.5")
     model = {"desktop": "whale-desktop.glb", "headset": "whale-portrait.glb"}[target]
     folder = Path(__file__).resolve().parents[1] / "build/portraits" / version / target
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -195,11 +210,19 @@ if __name__ == "__main__":
     print("samples", sum(item["samples"] for item in data.values()))
     assert not any(v["flukeFrames"] or v["detachedFrames"] for v in data.values())
     assert not data["sitSeiza"]["lowerFrames"]
-    if version in ("v30.3", "v30.31", "v30.4", "v30.41"):
+    if version in ("v30.3", "v30.31", "v30.4", "v30.41", "v30.5"):
         assert not data["bow"]["lowerFrames"] and not data["bow"]["obstacleFrames"]
-    if version in ("v30.31", "v30.4", "v30.41"):
+    if version in ("v30.31", "v30.4", "v30.41", "v30.5"):
         accents = check_actions(ACCENTS, half_steps=True)
         (folder / "tail-accents.json").write_text(json.dumps(accents, indent=2), encoding="utf8")
-        if version in ("v30.4", "v30.41"):
+        if version in ("v30.4", "v30.41", "v30.5"):
             validate_accents(accents)
             assert all(not data[name]["lowerFrames"] for name in ACCENTS)
+    if version in ("v30.41", "v30.5"):
+        from whale_daily import DAILY
+
+        daily = check_actions(DAILY, half_steps=True)
+        (folder / "tail-daily.json").write_text(json.dumps(daily, indent=2), encoding="utf8")
+        if version == "v30.5":
+            assert not any(row["lowerFrames"] for row in data.values())
+            validate_daily(daily)

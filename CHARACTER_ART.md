@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v30.41/whale-v30.41.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
-| 评审输出 | `build/portraits/v30.3/` | 穿衣候选、预览图、原减面版本及测量记录 |
-| 双端评审包 | `build/portraits/v30.41/` | 完整几何候选与本机试装包，未替换稳定模型 |
+| 当前评审母版 | `art-local/whale/v30.5/whale-v30.5.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
+| 双端评审包 | `build/portraits/v30.5/` | 完整几何候选、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -477,6 +477,50 @@ python tools/whale_trial.py --version 30.41
 新候选回读后自动检查下排牙齿与下巴前侧三角面。单独运行[复查脚本](tools/check_whale_smile.py)也能比较旧版。两端各自的问候从 4 / 32 个关键帧相交降至 0，讲话保持 0 / 33。另组合 4 档张口、11 档微笑和 11 档眨眼，从 209 / 484 降至 0。组合为压力测试，不能用来估计日常发生率。此检查只覆盖下齿与下巴，不覆盖全部口腔或设备实时混合。
 
 本机评审目录中的 `compare.png`、`full.png`、`turnaround.png`、`expressions.png` 和 `tiers.png` 分别记录近景、全身、五向、表情和双端资产。最后一张由同一桌面渲染器生成。交互预览为 `whale-v30.41.html`。图片和预览单独保存，以上导出命令不会生成它们。
+
+<a id="whale-daily"></a>
+### V30.5 日常动作与长发分层
+
+从 V30.41 本机工程制作。已有 V30.5 母版时跳过 `create`。Blender 进程需要能调用 Node.js 来生成长发贴图。双端运动与起身复测沿用 V30.31 的步骤，版本号改为 `30.5`。
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.5 create
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.5 probe
+blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- --v30.5 candidate
+node tools/whale_delivery.mjs --v30.5
+node tools/check_portraits.mjs --v30.5
+python tools/whale_trial.py --version 30.5
+```
+
+[日常动作](tools/whale_daily.py)按每段四分之三处的尾根俯仰计算补偿。动作进行到 37% 开始抬起，66% 达到目标，82% 后回落。中段两节分担反向转角。两端与 V30.41 逐块核对，动作只改 37 × 3 条尾骨旋转轨道。骨盆、后裙、手臂、脚底和其他动作保留原值。
+
+[长发](tools/whale_locks.py)按表面边缘距离分配细边、反光和暗部，分束错开水蓝色起点。测距时合并 UV 接缝的重合点，原网格保持不变。[颜色贴图](tools/whale_lock_paint.mjs)沿用 768 × 768 尺寸，写入前限制最亮处的颜色值。导出差异限于长发 UV、顶点色和一张 PNG。两端各 134,399 个三角形、19 个材质和 48 段动画。发梢的宽片轮廓仍待调整。
+
+以下回归需要 V30.41 和 V30.5 两版的双端导出物。第一次比较先为旧版生成 `tail-daily.json`。已有同一份模型的记录时，可跳过旧版采样。
+
+```powershell
+foreach ($target in 'desktop','headset') {
+    $file = if ($target -eq 'desktop') { 'whale-desktop.glb' } else { 'whale-portrait.glb' }
+    $parent = "build/portraits/v30.41/$target/$file"
+    $model = "build/portraits/v30.5/$target/$file"
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v30.41 $target
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v30.5 $target
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_transitions.py -- $model
+    node tools/check_whale_swing.mjs $parent $model
+}
+```
+
+| 单端检查 | V30.41 | V30.5 |
+|---|---|---|
+| 44 段原采样，鲸尾与下裙 | 496 / 3,161 | 0 / 3,161 |
+| 37 段加密到半帧并包含片尾，鲸尾与下裙 | 999 / 4,469 | 0 / 4,469 |
+| 同一组加密采样，鲸尾与左飘带 | 707 / 4,469 | 683 / 4,469，无新增命中时间点 |
+| 四组动作切换，鲸尾与下裙 | 桌面基线 21 / 160 | 两端各 0 / 160 |
+| 待机、挥手的尾尖骨横向行程 | 266.3、396.0 毫米 | 270.2、403.1 毫米 |
+
+[切换检查](tools/check_whale_transitions.py)按桌面端 180 毫秒过渡，在前段进度 65%、75%、85%、96% 分别开始，每次取 10 个姿态。检查待机到挥手、挥手到倾听、说话到思考及思考到说话，结果保存在 `tail-transitions.json`。37 段首尾的尾尖骨位置差均低于 0.01 毫米。[轨迹复测](tools/check_whale_swing.mjs)在 Three.js 中按每秒 48 次采样，把横向行程、路径长度和相邻点最大位移与转角写入 `tail-swing.json`。原采样和加密采样有重叠，不能相加。上裙出口和左飘带单列，动作混合未包含设备实时物理和手部交互。
+
+本机另存 `compare.png`、`rear.png`、`full.png`、`tiers.png` 与 `review.png`。双端模型均用桌面渲染器出图。`reference.png` 以相近的画面高度并排展示 ZipZipPipe 原画与问候动作，两者姿势有差别。`motion.html` 可同步查看两版的动作和转场，`whale-v30.5.html` 可近看和旋转本版。以上命令不生成评审页和截图。
 
 ## 分版验收
 
