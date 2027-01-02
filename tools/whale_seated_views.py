@@ -10,6 +10,9 @@ import bpy
 from mathutils import Vector
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from whale_drape import NODE, is_skirt, sector_gaps
+
 
 def seated_pose(scene):
     action = bpy.data.actions["sitSeiza"]
@@ -54,7 +57,8 @@ def geometry(scene):
         xyz = np.empty(len(mesh.data.vertices) * 3, dtype=np.float32)
         mesh.data.vertices.foreach_get("co", xyz)
         matrix = np.array(mesh.matrix_world)
-        yield obj.name, xyz.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
+        name = NODE if is_skirt(obj) else obj.name
+        yield name, xyz.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
 
 
 def front_profile(skirt):
@@ -129,13 +133,17 @@ def render(path):
     shading.show_cavity = True
     shading.cavity_type = "BOTH"
     out.mkdir(exist_ok=True)
+    gaps = sector_gaps(meshes[NODE])
     report = dict(
         sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
         frame=float(frame),
         kneeFold=float(fold),
         mmPerPixel=span * 1000 / width,
         groundRowPx=height / 2 + float(low + high) * width / (2 * span),
-        front=front_profile(meshes["Spring_59_skirt"]),
+        front=front_profile(meshes[NODE]),
+        sectorGapsMm=gaps.tolist(),
+        maxGapMm=float(gaps.max()),
+        meanGapMm=float(gaps.mean()),
         views={},
     )
     for name, (yaw, right, left, end) in views.items():

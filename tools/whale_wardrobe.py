@@ -14,9 +14,13 @@ from whale_limbs import master, Portrait, OUT
 from whale_joints import FEET, HANDS, weight_map
 
 BASE = "V24.4 Fitting body"
-VERSIONS = ("v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53", "v24.54", "v24.55", "v24.56")
+VERSIONS = (
+    "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
+    "v24.54", "v24.55", "v24.56", "v24.57",
+)
 VERSION = next((v for v in VERSIONS if "--" + v in sys.argv), VERSIONS[0])
-BELT = VERSION == "v24.56"
+DRAPE = VERSION == "v24.57"
+BELT = DRAPE or VERSION == "v24.56"
 ROUND_HEM = BELT or VERSION == "v24.55"
 CONTACTS = ROUND_HEM or VERSION == "v24.54"
 RESHAPE = CONTACTS or VERSION == "v24.53"
@@ -551,9 +555,13 @@ def create():
     if path.exists():
         raise FileExistsError(path)
     if ROUND_HEM:
-        parent = "v24.55" if BELT else "v24.54"
+        parent = VERSIONS[VERSIONS.index(VERSION) - 1]
         bpy.ops.wm.open_mainfile(filepath=str(master(parent)), load_ui=False)
-        if BELT:
+        if DRAPE:
+            import whale_drape
+
+            whale_drape.sculpt()
+        elif BELT:
             import whale_belt
 
             whale_belt.fit()
@@ -631,6 +639,7 @@ def transfer(src):
             assert obj.find_armature() == bpy.data.objects[BASE].find_armature()
             assert obj.matrix_basis.is_identity and (
                 not obj.data.shape_keys or (CONTACTS and label == "Legs and stockings")
+                or (DRAPE and node == SKIRT)
             ), label
             part = primitive(src, node, slot)
             ids, indices = mapping(src, part, obj)
@@ -859,10 +868,17 @@ def candidate(probe=False):
         import whale_belt
 
         band = whale_belt.bake(src, primitive(src, SKIRT, 0), mapping)
+    if DRAPE:
+        import whale_drape
+
+        whale_drape.bake(src, mapping)
 
     def verify(obj):
         check = whale_belt.validate_band(band) if BELT else None
-        return whale_contacts.verify(obj, check)
+        result = whale_contacts.verify(obj, check)
+        if DRAPE:
+            result["drape"] = whale_drape.verify_transition()
+        return result
 
     src.extras["wardrobe"] = {
         name: list(parts.values()) for name, parts in PIECES.items()

@@ -113,7 +113,13 @@ for(const m of j.meshes)for(const p of m.primitives){
   const offset=meshes.reduce((n,x)=>n+x.pos.length/3,0)
   const fold=m.extras?.targetNames?.indexOf("KneeFold")??-1
   const knee=fold<0?null:arrays[p.targets[fold].POSITION]
-  meshes.push({pos,joint,w,offset,primitive:p,knee})
+  const settle=m.extras?.targetNames?.indexOf("SeatedDrape")??-1
+  const drape=settle<0?null:arrays[p.targets[settle].POSITION]
+  if(drape){
+    assert.equal(drape.length,pos.length)
+    assert.equal(arrays[p.targets[settle].NORMAL].length,pos.length)
+  }
+  meshes.push({pos,joint,w,offset,primitive:p,knee,drape})
   const labels=Array.from({length:pos.length/3},(_,i)=>{
     let k=i*4
     for(let t=k+1;t<i*4+4;t++)if(w[t]>w[k])k=t
@@ -134,7 +140,8 @@ for(const m of j.meshes)for(const p of m.primitives){
 const coords=new Float32Array(meshes.reduce((n,x)=>n+x.pos.length,0))
 const attr=new T.BufferAttribute(coords,3)
 const study=j.asset.extras.remaster
-const fittedBelt=study==="Whale portrait study 24.56"
+const seatedDrape=study==="Whale portrait study 24.57"
+const fittedBelt=seatedDrape||study==="Whale portrait study 24.56"
 const roundedHem=fittedBelt||study==="Whale portrait study 24.55"
 const kneeFold=roundedHem||study==="Whale portrait study 24.54"
 const fittedFeet=kneeFold||["24.31","24.32","24.4","24.41","24.42","24.5","24.51","24.52","24.53"].some(v=>study==="Whale portrait study "+v)
@@ -281,13 +288,14 @@ function prepareSeams(){
   }
 }
 const trees={}
-function update(fold=0){
+function update(fold=0,settle=0){
   roots.forEach(o=>o.updateMatrixWorld(true))
   skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
-  for(const {pos,joint,w,offset,knee} of meshes){
+  for(const {pos,joint,w,offset,knee,drape} of meshes){
+    const delta=drape??knee,amount=drape?settle:fold
     for(let i=0,k=0;i<pos.length;i+=3,k+=4){
-      const x=pos[i],o=i+offset*3
-      const y=pos[i+1]+(knee?fold*knee[i+1]:0),z=pos[i+2]+(knee?fold*knee[i+2]:0)
+      const x=pos[i]+(delta?amount*delta[i]:0),o=i+offset*3
+      const y=pos[i+1]+(delta?amount*delta[i+1]:0),z=pos[i+2]+(delta?amount*delta[i+2]:0)
       let X=0,Y=0,Z=0
       for(let a=k;a<k+4;a++){
         if(!w[a])continue
@@ -385,6 +393,20 @@ function worldRollDeg(key){
 
 // Measure four regions independently so one low fold can't hide a floating back.
 function checkHem(){
+  if(seatedDrape){
+    // Include both materials, even vertices whose dominant weight isn't a skirt joint.
+    const sectors=Array(36).fill(Infinity)
+    for(const {offset,pos,drape} of meshes){
+      if(!drape)continue
+      for(let i=offset;i<offset+pos.length/3;i++){
+        const angle=Math.atan2(attr.getX(i),attr.getZ(i)-.277)
+        const sector=Math.floor((angle/Math.PI+1)*18)%36
+        sectors[sector]=Math.min(sectors[sector],attr.getY(i)*1000)
+      }
+    }
+    console.log("Seated 36-sector gaps (mm)",{min:Math.min(...sectors),max:Math.max(...sectors)})
+    assert.ok(Math.min(...sectors)>=0&&Math.max(...sectors)<=26,"Hem outside floor contact band")
+  }
   const gaps={front:Infinity,back:Infinity,left:Infinity,right:Infinity}
   const point=new T.Vector3()
   let tip=-Infinity,edge=-Infinity
@@ -799,6 +821,14 @@ for(const clip of clips){
   const kneeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Body"&&
     j.meshes[j.nodes[c.target.node].mesh].extras?.targetNames?.[0]==="KneeFold")
   const foldKeys=kneeTrack&&arrays[clip.samplers[kneeTrack.sampler].output]
+  const drapeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Spring_59_skirt")
+  const drapeKeys=drapeTrack&&arrays[clip.samplers[drapeTrack.sampler].output]
+  if(seatedDrape&&clip.name==="sitSeiza"){
+    assert.equal(meshes.filter(m=>m.drape).length,2)
+    assert.equal(drapeKeys?.length,count)
+    assert.ok(drapeKeys.every((v,i)=>v>=0&&v<=1&&Math.abs(v-drapeKeys[count-1-i])<1e-5))
+    assert.ok(drapeKeys[0]===0&&drapeKeys.at(-1)===0&&Math.max(...drapeKeys)===1)
+  }else if(seatedDrape)assert.ok(!drapeTrack,"Unexpected drape outside sitSeiza")
   if(clip.name==="sitSeiza"&&kneeFold){
     assert.equal(foldKeys?.length,count)
     assert.ok(foldKeys[0]===0&&foldKeys.at(-1)===0&&Math.max(...foldKeys)>.99)
@@ -850,7 +880,8 @@ for(const clip of clips){
     if(emphasis&&speaking.includes(clip.name))
       for(const [bone,delta] of accents)bone.quaternion.multiply(delta)
     const fold=foldKeys?weight*(foldKeys[frame]+(mix?(foldKeys[frame+1]-foldKeys[frame])*mix:0)):0
-    update(fold)
+    const settle=drapeKeys?weight*(drapeKeys[frame]+(mix?(drapeKeys[frame+1]-drapeKeys[frame])*mix:0)):0
+    update(fold,settle)
     seams?.sample(clip.name,f)
     checkWaist?.(clip.name,f)
     total++

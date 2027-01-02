@@ -333,8 +333,10 @@ def verify(body, check_band=None):
     anim.use_nla = False
     keys = body.data.shape_keys
     fold = keys.key_blocks["KneeFold"]
-    channel = keys.animation_data
-    channel.use_nla = False
+    layers = [(keys, fold)]
+    for layer in bpy.data.shape_keys:
+        if "SeatedDrape" in layer.key_blocks:
+            layers.append((layer, layer.key_blocks["SeatedDrape"]))
 
     def region(p):
         x, _y, z = p.center
@@ -360,16 +362,15 @@ def verify(body, check_band=None):
         action = bpy.data.actions[name]
         anim.action = action
         anim.action_slot = action.slots[slot]
-        if name == "sitSeiza":
-            channel.action = action
-            channel.action_slot = next(
-                s
-                for s in action.slots
-                if s.identifier.startswith("KE") and s.identifier[2:] == keys.name
-            )
-        else:
-            channel.action = None
-            fold.value = 0
+        for layer, key in layers:
+            channel = layer.animation_data
+            channel.use_nla = False
+            if name == "sitSeiza":
+                channel.action = action
+                channel.action_slot = action.slots["KE" + layer.name]
+            else:
+                channel.action = None
+                key.value = 0
         start, end = action.frame_range
         peak = 0
         for frame in [*range(int(start), int(end) + 1, 1), end]:

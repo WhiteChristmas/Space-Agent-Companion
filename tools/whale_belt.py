@@ -115,7 +115,9 @@ def validate_band(ids):
     """Build a contact check once after reimport, then reuse it for each pose."""
     from mathutils.bvhtree import BVHTree
 
-    obj = bpy.data.objects["Spring_59_skirt"]
+    from whale_drape import imported_skirt, validate_frame
+
+    obj = imported_skirt()
     faces = [
         tuple(f.vertices)
         for f in obj.data.polygons
@@ -128,6 +130,8 @@ def validate_band(ids):
     rest = [obj.data.vertices[i].co.copy() for i in vertices]
 
     def check(name, frame, graph):
+        if obj.data.shape_keys:
+            validate_frame(obj, name, frame, graph)
         mesh = obj.evaluated_get(graph).data
         points = [mesh.vertices[i].co.copy() for i in vertices]
         tree = BVHTree.FromPolygons(points, local, all_triangles=True)
