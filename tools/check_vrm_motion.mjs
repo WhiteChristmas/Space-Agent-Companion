@@ -122,6 +122,12 @@ for(const m of j.meshes)for(const p of m.primitives){
   const knee=fold<0?null:arrays[p.targets[fold].POSITION]
   const settle=m.extras?.targetNames?.indexOf("SeatedDrape")??-1
   const drape=settle<0?null:arrays[p.targets[settle].POSITION]
+  const carry=m.extras?.targetNames?.indexOf("GreetingFold")??-1
+  const gather=carry<0?null:arrays[p.targets[carry].POSITION]
+  if(gather){
+    assert.ok(drape&&gather.length===pos.length&&gather.some(v=>v!==0))
+    assert.equal(arrays[p.targets[carry].NORMAL].length,pos.length)
+  }
   const unwind=m.extras?.targetNames?.indexOf("ApronEase")??-1
   const apron=unwind<0?null:arrays[p.targets[unwind].POSITION]
   if(apron){
@@ -134,7 +140,7 @@ for(const m of j.meshes)for(const p of m.primitives){
     assert.equal((drape??tail).length,pos.length)
     assert.equal(arrays[p.targets[drape?settle:lift].NORMAL].length,pos.length)
   }
-  meshes.push({pos,joint,w,offset,primitive:p,knee,drape,apron,tail})
+  meshes.push({pos,joint,w,offset,primitive:p,knee,drape,apron,gather,tail})
   const sleeves=checkSleeves&&j.materials[p.material].name==="Material_upper_body"
   const labels=Array.from({length:pos.length/3},(_,i)=>{
     let k=i*4
@@ -310,16 +316,16 @@ function prepareSeams(){
   }
 }
 const trees={}
-function update(fold=0,settle=0,lift=0,unfold=0){
+function update(fold=0,settle=0,lift=0,unfold=0,carry=0){
   roots.forEach(o=>o.updateMatrixWorld(true))
   skin.joints.forEach((n,i)=>mats[i].multiplyMatrices(nodes[n].matrixWorld,inv[i]))
-  for(const {pos,joint,w,offset,knee,drape,apron,tail} of meshes){
+  for(const {pos,joint,w,offset,knee,drape,apron,gather,tail} of meshes){
     const delta=drape??tail??knee,amount=drape?settle:tail?lift:fold
     for(let i=0,k=0;i<pos.length;i+=3,k+=4){
       const o=i+offset*3
-      const x=pos[i]+(delta?amount*delta[i]:0)+(apron?unfold*apron[i]:0)
-      const y=pos[i+1]+(delta?amount*delta[i+1]:0)+(apron?unfold*apron[i+1]:0)
-      const z=pos[i+2]+(delta?amount*delta[i+2]:0)+(apron?unfold*apron[i+2]:0)
+      const x=pos[i]+(delta?amount*delta[i]:0)+(apron?unfold*apron[i]:0)+(gather?carry*gather[i]:0)
+      const y=pos[i+1]+(delta?amount*delta[i+1]:0)+(apron?unfold*apron[i+1]:0)+(gather?carry*gather[i+1]:0)
+      const z=pos[i+2]+(delta?amount*delta[i+2]:0)+(apron?unfold*apron[i+2]:0)+(gather?carry*gather[i+2]:0)
       let X=0,Y=0,Z=0
       for(let a=k;a<k+4;a++){
         if(!w[a])continue
@@ -869,9 +875,9 @@ for(const clip of clips){
     j.meshes[j.nodes[c.target.node].mesh].extras?.targetNames?.[0]==="KneeFold")
   const foldKeys=kneeTrack&&arrays[clip.samplers[kneeTrack.sampler].output]
   const drapeTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Spring_59_skirt")
-  const {drape:drapeKeys,apron:apronKeys}=drapeTrack?skirtWeights(
+  const {drape:drapeKeys,apron:apronKeys,gather:gatherKeys}=drapeTrack?skirtWeights(
     j.meshes[j.nodes[drapeTrack.target.node].mesh].extras.targetNames,
-    arrays[clip.samplers[drapeTrack.sampler].output],count):{}
+    arrays[clip.samplers[drapeTrack.sampler].output],count,clip.name):{}
   const tailTrack=clip.channels.find(c=>c.target.path==="weights"&&j.nodes[c.target.node].name==="Spring_60_whale_tail")
   const tailKeys=tailTrack&&arrays[clip.samplers[tailTrack.sampler].output]
   if(liftedTail&&clip.name==="sitSeiza"){
@@ -884,6 +890,9 @@ for(const clip of clips){
     assert.equal(meshes.filter(m=>m.drape).length,2)
     assert.equal(drapeKeys?.length,count)
     if(j.asset.extras.silhouette)assert.ok(apronKeys&&meshes.filter(m=>m.apron).length===2)
+  }else if(clip.name==="tailGreeting"&&j.asset.extras.greetingFold){
+    assert.equal(meshes.filter(m=>m.gather).length,2)
+    assert.equal(gatherKeys?.length,count)
   }else if(seatedDrape)assert.ok(!drapeTrack,"Unexpected drape outside sitSeiza")
   if(clip.name==="sitSeiza"&&kneeFold){
     assert.equal(foldKeys?.length,count)
@@ -906,7 +915,9 @@ for(const clip of clips){
   const q=new T.Quaternion(),vec=new T.Vector3()
   // Negative indices sample a crossfade from idle into the first four frames.
   const cases=overlays?(canPullHem(clip.name,true)?tracking.concat(pulls):tracking):[null]
-  const step=overlays?Math.max(1,Math.floor((count-1)/8)):.5
+  // Include both edges of the short interval when the hand carries the fabric.
+  const greetingFold=clip.name==="tailGreeting" && j.asset.extras.greetingFold
+  const step=overlays&&!greetingFold?Math.max(1,Math.floor((count-1)/8)):.5
   for(let f=overlays?0:-4;f<=count-1;f+=step)for(const test of cases){
     dynamics?.restore()
     const weight=f<0?(f+4)/4:1
@@ -946,7 +957,7 @@ for(const clip of clips){
       dynamics?.step(dt,clip.name)
     }
     const sampleKey=keys=>keys?weight*(keys[frame]+(mix?(keys[frame+1]-keys[frame])*mix:0)):0
-    update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys),sampleKey(apronKeys))
+    update(sampleKey(foldKeys),sampleKey(drapeKeys),sampleKey(tailKeys),sampleKey(apronKeys),sampleKey(gatherKeys))
     seams?.sample(clip.name,f)
     checkWaist?.(clip.name,f)
     total++

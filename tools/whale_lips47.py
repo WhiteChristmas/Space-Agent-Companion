@@ -151,9 +151,7 @@ def bake(src):
                                 maxMm=round(float(np.max(np.linalg.norm(shift, axis=1)))*1000, 3))
 
 
-def verify():
-    from check_whale_face39 import poses
-
+def lip_sampler():
     obj = head_object()
     keys = obj.data.shape_keys.key_blocks
     assert len(keys) == 24
@@ -170,6 +168,13 @@ def verify():
         tree = BVHTree.FromPolygons(points.tolist(), faces, all_triangles=True)
         return sum(1 for i, j in tree.overlap(tree) if i < j and adjacent[i].isdisjoint(adjacent[j]))
 
+    return keys, pairs
+
+
+def verify():
+    from check_whale_face39 import poses
+
+    keys, pairs = lip_sampler()
     samples, hits = Counter(), Counter()
     for group, weights in poses(keys):
         samples[group] += 1

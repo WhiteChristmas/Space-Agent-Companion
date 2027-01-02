@@ -68,7 +68,7 @@ def identity(path, version):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--version", choices=("35", "40", "45"), default="35")
+    parser.add_argument("--version", choices=("35", "40", "45", "50"), default="35")
     candidate = int(parser.parse_args().version)
     folder = ROOT / f"v{candidate}/acceptance"
     result = {}

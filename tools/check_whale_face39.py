@@ -22,7 +22,7 @@ def poses(keys):
                     yield "vowels", {vowel: step/10, "EA_happy_mouth": smile, "EA_blink": blink}
 
 
-def measure():
+def measure(pose_source=poses):
     mesh = head_object().data
     keys = mesh.shape_keys.key_blocks
     ids = dict(vertex_ranges())
@@ -33,7 +33,7 @@ def measure():
             selected = [i for i in selected if keys[0].data[i].co.z < 1.495]
         shapes[label] = patch(mesh, keys, selected, material)
     seen, collisions = {}, {}
-    for group, weights in poses(keys):
+    for group, weights in pose_source(keys):
         seen[group] = seen.get(group, 0)+1
         skin = {k: shapes[k](weights) for k in ("cheek", "smile")}
         for label in ("teeth", "tongue", "inner"):

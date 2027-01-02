@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v45/whale-v45.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 当前评审母版 | `art-local/whale/v50/whale-v50.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
 | 原减面版本 | `build/portraits/v30.3/` | 保留早期头显几何、预览图及测量记录 |
-| 双端评审包 | `build/portraits/v45/` | [V45 完整几何候选](#whale-v45)、测量记录与本机试装包，未替换稳定模型 |
+| 双端评审包 | `build/portraits/v50/` | [V50 完整几何候选](#whale-v50)、测量记录与本机试装包，未替换稳定模型 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -665,10 +665,45 @@ node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb
 
 本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
 
+<a id="whale-v50"></a>
+### V46 至 V50 · 侧发、口型和提裙问候
+
+**当前候选**　从 [V45](#whale-v45) 继续制作。V46 调整双端起身节奏，直接使用 V45 的几何。V47 至 V50 逐版另存母版，保留 V19 的稳定文件。历史模型和本地素材的准备方式见 [ASSETS.md](ASSETS.md)。每版的对照结果、剩余缺陷和检查范围见 [V46 至 V50](docs/WHALE_46_50.md)。
+
+在仓库根目录用 Blender 5.3.1、Node.js 和已有的 V45 母版、原始候选执行。只在母版缺失时运行 `create`。改动已存在的造型工序时先把试稿另存，再从对应父版重新生成。
+
+```powershell
+node tools/whale_delivery.mjs --v46
+if ($LASTEXITCODE) { throw "delivery V46" }
+foreach ($v in 47..50) {
+    if (!(Test-Path "art-local/whale/v$v/whale-v$v.blend")) {
+        blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" create
+        if ($LASTEXITCODE) { throw "create V$v" }
+    }
+    foreach ($op in 'probe','candidate') {
+        blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" $op
+        if ($LASTEXITCODE) { throw "$op V$v" }
+    }
+    node tools/whale_delivery.mjs "--v$v"
+    if ($LASTEXITCODE) { throw "delivery V$v" }
+    node tools/check_portraits.mjs "--v$v"
+    if ($LASTEXITCODE) { throw "profile V$v" }
+}
+$base = "build/portraits/v50"
+blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_50.py -- "$base/desktop/whale-desktop.glb" "$base/headset/whale-portrait.glb"
+if ($LASTEXITCODE) { throw "V50 geometry" }
+node --test tools/whale_seated_tracks.test.mjs tools/whale_acceptance.test.mjs
+if ($LASTEXITCODE) { throw "V50 tracks or acceptance" }
+```
+
+`$base/review.json` 中的 `contacts.v41` 记录问候时指尖与布面的距离，`contacts.v48` 记录跪坐后摆，`contacts.v50.greeting` 记录逐层抬升与布料新增交叠，`contacts.v50.emotion` 记录五种情绪与五个元音的组合。问候和跪坐共用裙子节点。修改时保持形态顺序为 `SeatedDrape`、`ApronEase`、`GreetingFold`，两段动作只驱动各自的形态。
+
+接着复用下方 V40 的 `foreach ($target ...)` 复测，将 `$dir` 指向 `build/portraits/v50/$target`，鲸尾检查的版本参数改为 `v50`，对照输入使用 `build/portraits/v45/$target/$file`。按[同机验收手册](docs/WHALE_ACCEPTANCE.md)生成 V19 与 V50 配对包，两个版本的安装包和所有回放只留在本机。
+
 <a id="whale-v45"></a>
 ### V41 至 V45 · 手指、服装、身材与表情
 
-**当前候选**　V45 可从 [V40 母版](#whale-v40) 连续制作。每个阶段读取上版母版并另存，导出则以同一原始主源重放全部工序。保持肩腕节奏、眼球绑定、23 个表情、48 段动作及双端完整几何。见[分版结果与局限](docs/WHALE_41_45.md)。
+**历史候选**　V45 可从 [V40 母版](#whale-v40) 连续制作。每个阶段读取上版母版并另存，导出则以同一原始主源重放全部工序。保持肩腕节奏、眼球绑定、23 个表情、48 段动作及双端完整几何。见[分版结果与局限](docs/WHALE_41_45.md)。
 
 | 阶段 | 制作工序 | 核对 `build/portraits/v45/review.json` |
 |---|---|---|

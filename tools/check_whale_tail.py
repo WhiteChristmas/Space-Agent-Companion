@@ -95,8 +95,11 @@ def check_actions(names=None, *, half_steps=False):
         for layer in layers:
             motion = layer.animation_data
             motion.use_nla = False
-            motion.action = action if seated else None
-            if seated:
+            # V50 also drives the skirt during the greeting. Its tail has
+            # no matching shape track, so only bind the active layer.
+            carried = action.name == "tailGreeting" and "GreetingFold" in layer.key_blocks
+            motion.action = action if seated or carried else None
+            if seated or carried:
                 motion.action_slot = action.slots["KE" + layer.name]
             else:
                 for key in list(layer.key_blocks)[1:]:

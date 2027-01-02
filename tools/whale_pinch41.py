@@ -1,5 +1,7 @@
 """V41. Let the right fingertips meet the side fold during tailGreeting."""
 
+from contextlib import contextmanager
+
 import bpy
 import numpy as np
 from mathutils import Matrix
@@ -67,8 +69,9 @@ def bake(src):
     src.extras["greetingFingers"] = len(bpy.data.actions[CLIP]["v41_rotations"])
 
 
-def verify():
-    """Measure the whole hand through the gesture, including interpolated poses."""
+@contextmanager
+def greeting_pose():
+    """Switch the armature and any paired cloth track, then restore both."""
     scene = bpy.context.scene
     skirt = imported_skirt()
     body, = [o for o in scene.objects if o.type == "MESH" and o.data.shape_keys
@@ -79,6 +82,10 @@ def verify():
     bases = [(b, b.matrix_basis.copy()) for b in rig.pose.bones]
     keys = [(key, key.mute) for obj in (body, skirt)
             for key in list(obj.data.shape_keys.key_blocks)[1:]]
+    shapes = skirt.data.shape_keys
+    channel = shapes.animation_data if "GreetingFold" in shapes.key_blocks else None
+    if channel:
+        saved = channel.action, channel.action_slot, channel.use_nla
     try:
         anim.use_nla = False
         action = anim.action = bpy.data.actions[CLIP]
@@ -87,15 +94,26 @@ def verify():
         for bone, _ in bases:
             bone.matrix_basis = Matrix.Identity(4)
         for key, _ in keys:
-            key.mute = True
-        return clearance(scene, body, skirt, action.frame_range[1])
+            key.mute = key.name != "GreetingFold"
+        if channel:
+            channel.use_nla = False
+            channel.action = action
+            channel.action_slot = action.slots["KE"+shapes.name]
+        yield scene, body, skirt, action.frame_range[1]
     finally:
+        if channel:
+            channel.action, channel.action_slot, channel.use_nla = saved
         for key, muted in keys:
             key.mute = muted
         for bone, basis in bases:
             bone.matrix_basis = basis
         anim.action, anim.action_slot, anim.use_nla, frame = old
         scene.frame_set(int(frame), subframe=frame % 1)
+
+
+def verify():
+    with greeting_pose() as args:
+        return clearance(*args)
 
 
 def clearance(scene, body, skirt, end):

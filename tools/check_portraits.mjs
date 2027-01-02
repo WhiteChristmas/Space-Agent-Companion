@@ -48,10 +48,16 @@ for(const role of trial?["whale"]:["whale","dragon"]){
         assert.equal(silhouette.WhaleFace.fixedLipSeam,48)
         assert.ok(silhouette.jawWeight>=0&&silhouette.jawWeight<=1)
         const skirt=doc.meshes.find(m=>m.extras?.targetNames?.includes("SeatedDrape"))
-        assert.deepEqual(skirt.extras.targetNames,["SeatedDrape","ApronEase"])
-        assert.deepEqual(skirt.weights,[0,0])
+        const layers=["SeatedDrape","ApronEase"]
+        if(Number(trial.slice(3))>=50){
+          layers.push("GreetingFold")
+          const counts=doc.asset.extras.greetingFold
+          assert.ok(counts["Outer skirt"]>0&&counts.Lining>0)
+        }
+        assert.deepEqual(skirt.extras.targetNames,layers)
+        assert.deepEqual(skirt.weights,layers.map(()=>0))
         assert.equal(skirt.primitives.length,2)
-        for(const part of skirt.primitives)assert.equal(part.targets.length,2)
+        for(const part of skirt.primitives)assert.equal(part.targets.length,layers.length)
       }
       if(Number(trial.slice(3))>=31.1){
         const {reach,underarmVertices,elbowVertices}=doc.asset.extras

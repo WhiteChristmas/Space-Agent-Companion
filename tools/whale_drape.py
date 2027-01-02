@@ -140,6 +140,42 @@ def verify_transition():
     return dict(samples=len(frames), added=0, midpointBefore=len(before), midpointAfter=len(after))
 
 
+def separate_layers(faces, groups, posed, points, extra, *, margin=0.00002, require_axis=True):
+    # Keep the original cloth ordering. The shortest escape direction
+    # alone can flip a thin return through the adjacent layer.
+    i, j = faces[np.array(extra).T]
+    old = axes(posed[i], posed[j]).transpose(0, 2, 1)
+    separated = (posed[i] @ old).max(1) < (posed[j] @ old).min(1)
+    a, b = points[i], points[j]
+    normals = axes(a, b)
+    left, right = a @ normals.transpose(0, 2, 1), b @ normals.transpose(0, 2, 1)
+    gap = right.min(1) - left.max(1)
+    valid = separated & (np.linalg.norm(normals, axis=2) > 0.99)
+    keep = valid.any(axis=1)
+    if require_axis:
+        assert keep.all(), "No original separating direction"
+    elif not keep.all():
+        # A coplanar pair has no consistent direction. Do not invent one
+        # while fitting multiple frames. Count it in the exported audit.
+        i, j, left, right, gap, normals, valid = [
+            arr[keep] for arr in (i, j, left, right, gap, normals, valid)
+        ]
+    axis = np.where(valid, gap, -np.inf).argmax(axis=1)
+    rows = np.arange(len(i))
+    direction = normals[rows, axis]
+    left, right = left[rows, :, axis], right[rows, :, axis]
+    middle = (left.max(1) + right.min(1))[:, None] / 2
+    push = np.zeros_like(points)
+    for ids, distance in (
+        (i, -np.maximum(left - middle + margin, 0)),
+        (j, np.maximum(middle - right + margin, 0)),
+    ):
+        np.add.at(push, groups[ids], distance[:, :, None] * direction[:, None])
+    push = push[groups]
+    length = np.linalg.norm(push, axis=1)
+    return push * np.minimum(0.4, 0.00045 / np.maximum(1e-10, length))[:, None]
+
+
 def settle_layers(rest, posed, faces, target=None):
     groups, contacts = contact_query(rest, faces)
     baseline = contacts(posed)
@@ -153,31 +189,7 @@ def settle_layers(rest, posed, faces, target=None):
             assert adjustment < 0.002, ("excessive local correction", adjustment)
             print("seated drape", step, "passes, max adjustment mm", adjustment * 1000)
             return points
-        # Keep the original cloth ordering. The shortest escape direction
-        # alone can flip a thin return through the adjacent layer.
-        i, j = faces[np.array(extra).T]
-        old = axes(posed[i], posed[j]).transpose(0, 2, 1)
-        separated = (posed[i] @ old).max(1) < (posed[j] @ old).min(1)
-        a, b = points[i], points[j]
-        normals = axes(a, b)
-        left, right = a @ normals.transpose(0, 2, 1), b @ normals.transpose(0, 2, 1)
-        gap = right.min(1) - left.max(1)
-        valid = separated & (np.linalg.norm(normals, axis=2) > 0.99)
-        assert valid.any(axis=1).all(), "No original separating direction"
-        axis = np.where(valid, gap, -np.inf).argmax(axis=1)
-        rows = np.arange(len(i))
-        direction = normals[rows, axis]
-        left, right = left[rows, :, axis], right[rows, :, axis]
-        middle = (left.max(1) + right.min(1))[:, None] / 2
-        push = np.zeros_like(points)
-        for ids, distance in (
-            (i, -np.maximum(left - middle + 0.00002, 0)),
-            (j, np.maximum(middle - right + 0.00002, 0)),
-        ):
-            np.add.at(push, groups[ids], distance[:, :, None] * direction[:, None])
-        push = push[groups]
-        length = np.linalg.norm(push, axis=1)
-        points += push * np.minimum(0.4, 0.00045 / np.maximum(1e-10, length))[:, None]
+        points += separate_layers(faces, groups, posed, points, extra)
     raise ValueError("New skirt contacts remain at the seated midpoint")
 
 
@@ -292,7 +304,11 @@ def bake(src, mapping):
         ids, indices = mapping(src, part, obj)
         keys = obj.data.shape_keys.key_blocks
         shorten = ease_apron and label == "Outer skirt"
-        assert list(keys.keys()) == ["Basis", KEY] + ([APRON] if shorten else []) and not part.get("targets")
+        # V50 adds a greeting-only correction after both sitting channels.
+        expected = ["Basis", KEY] + ([APRON] if shorten else [])
+        if "GreetingFold" in keys:
+            expected.append("GreetingFold")
+        assert list(keys.keys()) == expected and not part.get("targets")
         # Read the actual V24.56 edits staged by transfer(), including the seam.
         def staged(name):
             view = doc["accessors"][part["attributes"][name]]["bufferView"]
