@@ -160,7 +160,9 @@ internal class WhaleDynamics(meshes: List<Pair<Entity, SkeletonPoseComponent>>) 
                 val nbs = pleatNeighbors[b.name].orEmpty().mapNotNull { prevCloth[it] }
                 if (nbs.isNotEmpty()) nbs.fold(MotionVec.ZERO) { acc, v -> acc + v } * (1f / nbs.size) else null
             } else null
-            val delta = spring.step(b.point, dt, obstacles, nbDelta, if (!b.hair) parent.point else null, b.restLen)
+            // Bones are registered parent first, so tips see this frame's mid offsets.
+            spring.step(b.point, dt, obstacles, nbDelta, if (!b.hair) parent.point else null, b.restLen, parent.spring)
+            val delta = spring.relativeOffset(parent.spring)
             val local = parent.orientation.inverse().rotate(delta) * (1f / parent.scale.coerceAtLeast(.1f))
             publish(b, b.bind!! + local)
         }

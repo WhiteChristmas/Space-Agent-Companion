@@ -51,6 +51,11 @@ class Turn {
   }
 }
 
+function capsuleDelta(out,point,start,axis){
+  out.subVectors(point,start)
+  return out.addScaledVector(axis,-Math.max(0,Math.min(1,out.dot(axis)/Math.max(axis.lengthSq(),1e-9))))
+}
+
 export class SecondaryPoint{
   constructor(bone,isHair,{layer=isHair?"tip":"cloth",stiffness,damping,cap,gravityY}={}){
     this.bone=bone
@@ -68,7 +73,11 @@ export class SecondaryPoint{
   }
   step(anchor,dt,segments,neighborDelta=null,parentAnchor=null,restLen=0){
     const p=this.position??=anchor.clone(),v=this.velocity
-    if(!(dt>=.0001&&dt<=.1)||p.distanceToSquared(anchor)>.15**2){
+    // The interrupted sit can travel more than 15 cm per frame at 30 Hz.
+    // Measure the animated anchor alone, excluding last frame's spring lag.
+    const from=new Vector3().subVectors(p,this.lastOffset)
+    if(!(dt>=.0001&&dt<=.1)||from.distanceToSquared(anchor)>Math.max(.15,7*dt)**2){
+      this.previousParent=null
       p.copy(anchor)
       v.setScalar(0)
       this.lastOffset.setScalar(0)
@@ -76,40 +85,58 @@ export class SecondaryPoint{
     }
     // Only apply gentle gravity sag while elevated above floor plane (protects sitSeiza hem gap).
     const grav=anchor.y>.08?this.gravityY:0
-    const target=new Vector3(anchor.x,anchor.y+grav,anchor.z)
-    if(neighborDelta)target.addScaledVector(neighborDelta,.28)
-    const d=new Vector3(),kN=neighborDelta?48:0
-    for(let left=dt;left>0;){
-      const h=Math.min(left,1/120)
-      v.multiplyScalar(Math.max(0,1-this.damping*h))
-        .addScaledVector(d.subVectors(target,p),h*this.stiffness)
-      if(neighborDelta)v.addScaledVector(neighborDelta,h*kN)
+    // Follow the moving anchor through each substep. Feeding the end pose to
+    // the entire frame stores excess velocity on release at low frame rates.
+    const count=Math.ceil(dt*120),h=dt/count
+    const d=new Vector3(),target=new Vector3()
+    const arc=!this.hair&&parentAnchor&&restLen>1e-4
+    const parent=arc?new Vector3():null
+    for(let i=1;i<=count;i++){
+      target.lerpVectors(from,anchor,i/count)
+      d.subVectors(target,p).clampLength(0,this.cap)
+      d.y+=grav
+      v.multiplyScalar(Math.max(0,1-this.damping*h)).addScaledVector(d,h*this.stiffness)
+      if(neighborDelta)v.addScaledVector(neighborDelta,h*(.28*this.stiffness+48))
       p.addScaledVector(v,h)
-      left-=h
+      if(arc){
+        parent.lerpVectors(this.previousParent??parentAnchor,parentAnchor,i/count)
+        p.sub(parent).clampLength(0,restLen*1.02).add(parent)
+      }
+      p.sub(target).clampLength(0,this.cap).add(target)
     }
-    // Inextensible arc constraint for cloth pleats so fabric swings on a realistic radius.
-    if(!this.hair&&parentAnchor&&restLen>1e-4){
-      d.subVectors(p,parentAnchor)
-      const len=d.length()
-      if(len>restLen*1.02)p.copy(parentAnchor).addScaledVector(d,(restLen*1.02)/len)
-    }
-    p.sub(anchor).clampLength(0,this.cap).add(anchor)
+    this.previousParent=parent
+    let origin=anchor
     for(const {start,axis,radius:limb,torso} of segments){
       // Torso capsules guide hair away from the chest/back without pushing seated skirt folds.
       if(torso&&!this.hair)continue
       const radius=limb+(this.hair ? (this.layer==="mid"?.006:.008) : .05)
-      d.subVectors(p,start)
-      d.addScaledVector(axis,-Math.max(0,Math.min(1,d.dot(axis)/Math.max(axis.lengthSq(),1e-9))))
+      capsuleDelta(d,p,start,axis)
       const n=d.length()
       if(n>=radius)continue
       this.contacts++
       if(n<1e-5)d.set(0,0,this.hair?-1:1)
       else d.divideScalar(n)
       p.addScaledVector(d,radius-n)
+      // A radial clamp after collision can pull the point straight back into
+      // the limb. Reserve normal clearance first, then keep tangential motion.
+      if(p.distanceToSquared(origin)>this.cap*this.cap){
+        let distance=capsuleDelta(target,origin,start,axis).length()
+        // Only a direct contact may borrow the parent's outward displacement.
+        // Free motion is independent, so the two springs never double the lag.
+        if(origin===anchor&&this.parentPoint&&radius-distance>this.cap&&target.dot(this.parentPoint.lastOffset)>0){
+          origin=anchor.clone().add(this.parentPoint.lastOffset)
+          distance=capsuleDelta(target,origin,start,axis).length()
+        }
+        if(distance>1e-5)d.copy(target).divideScalar(distance)
+        const push=Math.min(this.cap,radius-distance)
+        p.sub(origin).addScaledVector(d,-p.dot(d))
+          .clampLength(0,Math.sqrt(Math.max(0,this.cap*this.cap-push*push)))
+          .addScaledVector(d,push).add(origin)
+      }
       v.addScaledVector(d,-1.12*Math.min(0,v.dot(d)))
     }
-    d.subVectors(p,anchor).clampLength(0,this.cap)
-    p.copy(anchor).add(d)
+    p.sub(origin).clampLength(0,this.cap).add(origin)
+    d.subVectors(p,anchor)
     this.lastOffset.copy(d)
     return d
   }
@@ -135,6 +162,9 @@ export class WhaleDynamics{
         this.pointByName.set(name,pt)
       }
     }
+    const byBone=new Map(this.points.map(p=>[p.bone,p]))
+    for(const p of this.points)p.parentPoint=byBone.get(p.bone.parent)
+    this.points.sort((a,b)=>Number(!!a.parentPoint)-Number(!!b.parentPoint))
     for(const [from,to,radius] of [["hips","spine",.090],["neck","head",.042],["spine","chest",.095],["chest","neck",.075]]){
       const a=bones.get(from),b=bones.get(to)
       if(a&&b)this.segments.push({a,b,radius,torso:true,start:new Vector3(),axis:new Vector3()})
@@ -183,9 +213,15 @@ export class WhaleDynamics{
         }
         pAnc=parentPos.setFromMatrixPosition(p.bone.parent.matrixWorld).applyMatrix4(inv)
       }
-      const d=p.step(anchor,dt,this.segments,nbDelta,pAnc,p.restLen)
+      p.step(anchor,dt,this.segments,nbDelta,pAnc,p.restLen)
+    }
+    // Solve all points before publishing, so even an unordered rig uses the
+    // current parent offset. A strand tip already inherits its mid joint.
+    for(const p of this.points){
       const local=p.bone.parent.matrixWorld.clone().invert().multiply(this.root.matrixWorld)
-      p.bone.position.copy(anchor.add(d).applyMatrix4(local))
+      p.bone.position.copy(p.position)
+      if(p.parentPoint)p.bone.position.sub(p.parentPoint.lastOffset)
+      p.bone.position.applyMatrix4(local)
     }
   }
 }

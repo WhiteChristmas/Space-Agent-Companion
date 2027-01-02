@@ -1,5 +1,6 @@
 package com.example.picospatialdemo.pa7f3c912.ui.voice.components
 
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.sqrt
 
@@ -88,9 +89,13 @@ internal class SecondaryPoint(
     private val margin: Float = if (hair) .008f else .05f,
 ) {
     private var position: MotionVec? = null
+    private var previousParent: MotionVec? = null
     private var velocity = MotionVec.ZERO
     var lastOffset: MotionVec = MotionVec.ZERO
         private set
+
+    // The joint hierarchy already applies the mid strand's displacement.
+    fun relativeOffset(parent: SecondaryPoint?) = if (parent == null) lastOffset else lastOffset - parent.lastOffset
 
     fun step(
         anchor: MotionVec,
@@ -99,48 +104,73 @@ internal class SecondaryPoint(
         neighborDelta: MotionVec? = null,
         parentAnchor: MotionVec? = null,
         restLen: Float = 0f,
+        parentSpring: SecondaryPoint? = null,
     ): MotionVec {
         var p = position ?: anchor
-        val delta = p - anchor
-        if (dt !in .0001f.. .1f || delta.dot(delta) > .15f * .15f) {
+        // An interrupted sit can travel over 15 cm per frame at 30 Hz.
+        val from = p - lastOffset
+        val travel = anchor - from
+        val threshold = maxOf(.15f, 7f * dt)
+        if (dt !in .0001f.. .1f || travel.dot(travel) > threshold * threshold) {
             position = anchor
+            previousParent = null
             velocity = MotionVec.ZERO
             lastOffset = MotionVec.ZERO
             return MotionVec.ZERO
         }
         val grav = if (anchor.y > .08f) gravityY else 0f
-        var target = MotionVec(anchor.x, anchor.y + grav, anchor.z)
-        if (neighborDelta != null) target += neighborDelta * .28f
-        val kN = if (neighborDelta != null) 48f else 0f
-        var remaining = dt
-        while (remaining > 0f) {
-            val h = minOf(remaining, 1f / 120f)
-            var accel = (target - p) * stiffness - velocity * damping
-            if (neighborDelta != null) accel += neighborDelta * kN
-            velocity += accel * h
+        // Feed the animated path to the spring, limiting lag at every substep.
+        val count = ceil(dt * 120f).toInt()
+        val h = dt / count
+        val pull = neighborDelta?.times(h * (.28f * stiffness + 48f))
+        val parent = parentAnchor?.takeIf { !hair && restLen > 1e-4f }
+        val prior = previousParent
+        for (i in 1..count) {
+            val target = if (i == count) anchor else from + travel * (i.toFloat() / count)
+            val d = (target - p).limit(cap)
+            velocity = velocity * (1f - damping * h).coerceAtLeast(0f) +
+                MotionVec(d.x, d.y + grav, d.z) * (h * stiffness)
+            if (pull != null) velocity += pull
             p += velocity * h
-            remaining -= h
+            if (parent != null) {
+                val pivot = if (i == count || prior == null) parent else prior + (parent - prior) * (i.toFloat() / count)
+                p = pivot + (p - pivot).limit(restLen * 1.02f)
+            }
+            p = target + (p - target).limit(cap)
         }
-        // Inextensible arc constraint for cloth folds.
-        if (!hair && parentAnchor != null && restLen > 1e-4f) {
-            val seg = p - parentAnchor
-            val len = seg.length()
-            if (len > restLen * 1.02f) p = parentAnchor + seg * ((restLen * 1.02f) / len)
-        }
-        p = anchor + (p - anchor).limit(cap)
+        previousParent = parent
+        var origin = anchor
         for (body in obstacles) {
             if (body.torso && !hair) continue
             val d = body.distanceVector(p)
             val n = d.dot(d)
             val radius = body.radius + margin
             if (n >= radius * radius) continue
-            val normal = if (n > 1e-10f) d * (1f / sqrt(n)) else MotionVec(0f, 0f, if (hair) -1f else 1f)
+            var normal = if (n > 1e-10f) d * (1f / sqrt(n)) else MotionVec(0f, 0f, if (hair) -1f else 1f)
             p += normal * (radius - sqrt(n))
+            val proposed = p - origin
+            if (proposed.dot(proposed) > cap * cap) {
+                // Reserve normal clearance before applying the travel limit.
+                // Deep contact may use the parent's outward motion as support.
+                var axisDelta = body.distanceVector(origin)
+                var distance = axisDelta.length()
+                if (origin === anchor && parentSpring != null && radius - distance > cap &&
+                    axisDelta.dot(parentSpring.lastOffset) > 0f) {
+                    origin = anchor + parentSpring.lastOffset
+                    axisDelta = body.distanceVector(origin)
+                    distance = axisDelta.length()
+                }
+                if (distance > 1e-5f) normal = axisDelta * (1f / distance)
+                val push = minOf(cap, radius - distance)
+                val delta = p - origin
+                val tangent = delta - normal * delta.dot(normal)
+                p = origin + normal * push + tangent.limit(sqrt((cap * cap - push * push).coerceAtLeast(0f)))
+            }
             velocity -= normal * (1.12f * minOf(0f, velocity.dot(normal)))
         }
-        val offset = (p - anchor).limit(cap)
-        position = anchor + offset
-        lastOffset = offset
-        return offset
+        p = origin + (p - origin).limit(cap)
+        position = p
+        lastOffset = p - anchor
+        return lastOffset
     }
 }

@@ -1,11 +1,71 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { Vector3 } from "three"
+import { Bone, Vector3 } from "three"
 import { SecondaryPoint, WhaleDynamics } from "./dynamics.mjs"
 
 function makeBone(name, pos = [0, 1, 0]) {
   return { name, position: new Vector3(...pos) }
 }
+
+test("world-space hair lag is applied once, even when the tip is listed first", () => {
+  const root=new Bone(), hips=new Bone(), mid=new Bone(), tip=new Bone()
+  root.add(hips)
+  hips.add(mid)
+  mid.position.y=1
+  mid.add(tip)
+  tip.position.y=-.14
+  const sim=new WhaleDynamics(new Map([
+    ["hips",hips],["DS_hair_01_1_03",tip],["DS_hair_01_1_02",mid]
+  ]))
+  sim.step(1/30,"sitSeiza")
+  sim.restore()
+  hips.position.x=.18
+  sim.step(1/30,"sitSeiza")
+  const delivered=tip.getWorldPosition(new Vector3()).sub(new Vector3(.18,.86,0))
+  const point=sim.pointByName.get("DS_hair_01_1_03")
+  assert.ok(delivered.distanceTo(point.lastOffset)<1e-6)
+  assert.ok(Math.abs(delivered.length()-.025)<1e-5)
+})
+
+test("rapid lift followed by release agrees across frame rates, teleports still reset", () => {
+  for(const layer of ["mid","tip","cloth"]){
+    const rebound=[]
+    for(const fps of [30,60,72,90,120]){
+      const p=new SecondaryPoint(makeBone("spring"),layer!=="cloth",{layer})
+      const anchor=new Vector3(0,1,0)
+      p.step(anchor,1/fps,[])
+      for(let i=1;i<=fps;i++){
+        anchor.x=.18*Math.min(1,i*30/fps)
+        const delta=p.step(anchor,1/fps,[])
+        if(i===Math.ceil(fps/30))assert.ok(delta.x < -.012)
+        if(i===fps/6)rebound.push(delta.x)
+      }
+      assert.ok(Math.abs(p.lastOffset.x)<.0001)
+      assert.equal(p.step(new Vector3(1,1,0),1/fps,[]).length(),0)
+    }
+    assert.ok(Math.max(...rebound)-Math.min(...rebound)<.0005)
+  }
+})
+
+test("a sliding pleat reserves capsule clearance before limiting travel", () => {
+  const p=new SecondaryPoint(makeBone("pleat"),false)
+  const leg={start:new Vector3(),axis:new Vector3(0,2,0),radius:.07}
+  p.step(new Vector3(.11,1.014,0),1/120,[])
+  const delta=p.step(new Vector3(.11,1,0),1/120,[leg])
+  assert.ok(Math.abs(delta.x-.01)<.0001)
+  assert.ok(delta.y>.009&&delta.length()<=.014001)
+})
+
+test("an obstructed tip can use the mid joint's outward motion to clear a shoulder", () => {
+  const mid=new SecondaryPoint(makeBone("mid"),true,{layer:"mid",gravityY:0})
+  const tip=new SecondaryPoint(makeBone("tip"),true,{gravityY:0})
+  tip.parentPoint=mid
+  const shoulder={start:new Vector3(),axis:new Vector3(0,2,0),radius:.07}
+  mid.step(new Vector3(.063,1,0),1/60,[shoulder])
+  const delta=tip.step(new Vector3(.045,.9,0),1/60,[shoulder])
+  assert.ok(Math.abs(delta.x-.033)<1e-5)
+  assert.ok(delta.distanceTo(mid.lastOffset)<=.025001)
+})
 
 test("full-body obstacles follow both sides and tolerate a missing toe joint", () => {
   const bones = new Map()

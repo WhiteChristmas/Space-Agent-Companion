@@ -6,6 +6,62 @@ import org.junit.Test
 
 class SecondaryMotionTest {
     private val zero = MotionVec.ZERO
+    @Test fun strandTipInheritsTheMidJointOnceAndKeepsItsOwnRebound() {
+        val mid = SecondaryPoint(true, 340f, 25f, .013f, -.002f, .006f)
+        val tip = SecondaryPoint(true, 205f, 17f, .025f, -.004f, .008f)
+        for (x in listOf(0f, .18f)) {
+            mid.step(MotionVec(x, 1f, 0f), 1f / 30f, emptyList())
+            tip.step(MotionVec(x, .86f, 0f), 1f / 30f, emptyList(), parentSpring = mid)
+        }
+        val delivered = mid.relativeOffset(null) + tip.relativeOffset(mid)
+        assertEquals(0f, (delivered - tip.lastOffset).length(), .000001f)
+        assertEquals(.025f, delivered.length(), .00001f)
+    }
+
+    @Test fun rapidLiftReleaseAgreesAcrossFrameRatesAndTeleportsReset() {
+        val layers = listOf(
+            { SecondaryPoint(true, 340f, 25f, .013f, -.002f, .006f) },
+            { SecondaryPoint(true, 205f, 17f, .025f, -.004f, .008f) },
+            { SecondaryPoint(false, gravityY = -.0018f) },
+        )
+        for (makePoint in layers) {
+            val rebound = mutableListOf<Float>()
+            for (fps in listOf(30, 60, 72, 90, 120)) {
+                val spring = makePoint()
+                val dt = 1f / fps
+                spring.step(MotionVec(0f, 1f, 0f), dt, emptyList())
+                for (i in 1..fps) {
+                    val x = .18f * minOf(1f, i * 30f / fps)
+                    val delta = spring.step(MotionVec(x, 1f, 0f), dt, emptyList())
+                    if (i == (fps + 29) / 30) assertTrue(delta.x < -.012f)
+                    if (i == fps / 6) rebound.add(delta.x)
+                }
+                assertEquals(0f, spring.lastOffset.x, .0001f)
+                assertEquals(zero, spring.step(MotionVec(1f, 1f, 0f), dt, emptyList()))
+            }
+            assertTrue(rebound.max() - rebound.min() < .0005f)
+        }
+    }
+
+    @Test fun slidingPleatReservesCapsuleClearanceBeforeLimitingTravel() {
+        val pleat = SecondaryPoint(false, gravityY = -.0018f)
+        val leg = BodyCapsule(zero, MotionVec(0f, 2f, 0f), .07f)
+        pleat.step(MotionVec(.11f, 1.014f, 0f), 1f / 120f, emptyList())
+        val delta = pleat.step(MotionVec(.11f, 1f, 0f), 1f / 120f, listOf(leg))
+        assertEquals(.01f, delta.x, .0001f)
+        assertTrue(delta.y > .009f && delta.length() <= .014001f)
+    }
+
+    @Test fun obstructedTipCanUseTheMidJointsOutwardMotion() {
+        val mid = SecondaryPoint(true, cap = .013f, margin = .006f)
+        val tip = SecondaryPoint(true, cap = .025f)
+        val shoulder = listOf(BodyCapsule(zero, MotionVec(0f, 2f, 0f), .07f))
+        mid.step(MotionVec(.063f, 1f, 0f), 1f / 60f, shoulder)
+        val delta = tip.step(MotionVec(.045f, .9f, 0f), 1f / 60f, shoulder, parentSpring = mid)
+        assertEquals(.033f, delta.x, .00001f)
+        assertTrue(tip.relativeOffset(mid).length() <= .025001f)
+    }
+
     @Test fun hairAndClothPushOutOfCapsulesAndSettle() {
         val limb = BodyCapsule(zero, MotionVec(0f,1f,0f), .07f)
         for (hair in listOf(false,true)) for (fps in listOf(30,60,90,120)) {
