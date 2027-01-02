@@ -166,6 +166,10 @@ test("interrupted sits start at the actual pose and follow the nearer arc within
   assert.ok(Math.abs(seatExitSeconds(1.9,.1)-1.66)<1e-6)
   assert.ok(Math.abs(seatExitSeconds(8.1,.1)-8.34)<1e-6)
   assert.equal(seatExitSeconds(5,.346),10)
+  for(const time of [.14,.18,.22,.26,.30]){
+    assert.ok(Math.abs(10-seatExitSeconds(3,time)-seatExitSeconds(5,time))<1e-6)
+    assert.ok(Math.abs(seatExitSeconds(5,time)-seatExitSeconds(7,time))<1e-6)
+  }
 })
 test("head shoulders and hands react on both sides without capturing the hem",()=>{
   for(const side of [-1,1]){

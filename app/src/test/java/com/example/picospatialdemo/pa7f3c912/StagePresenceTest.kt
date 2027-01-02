@@ -151,6 +151,10 @@ class StagePresenceTest {
         assertEquals(1.66f, seatExitSeconds(1.9f, .1f), .000001f)
         assertEquals(8.34f, seatExitSeconds(8.1f, .1f), .000001f)
         assertEquals(10f, seatExitSeconds(5f, .346f), 0f)
+        for (time in listOf(.14f, .18f, .22f, .26f, .30f)) {
+            assertEquals(10f - seatExitSeconds(3f, time), seatExitSeconds(5f, time), .00001f)
+            assertEquals(seatExitSeconds(5f, time), seatExitSeconds(7f, time), .00001f)
+        }
     }
 
     @Test fun seatedRestRequiresTheWhaleClipAndYieldsToQuietMode() {

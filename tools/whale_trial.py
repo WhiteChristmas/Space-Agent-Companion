@@ -1,4 +1,4 @@
-"""Build and verify private V30 client packages offline without installing or launching."""
+"""Build private client packages and optional V35 comparison APKs offline."""
 
 import argparse
 import hashlib
@@ -23,7 +23,8 @@ SOURCES = (
     "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.jar",
     "gradle/wrapper/gradle-wrapper.properties", "app/build.gradle.kts",
     "app/proguard-rules.pro", "app/src/main/AndroidManifest.xml",
-    "app/src/main/java/*.kt", "app/src/main/res/*.png", "app/src/main/res/*.xml",
+    "app/src/main/java/*.kt", "app/src/androidTest/java/*.kt",
+    "app/src/main/res/*.png", "app/src/main/res/*.xml",
     "app/src/main/assets/box.usdz", "app/src/main/assets/naiwa-gaga.wav",
     "app/src/main/assets/naiwa.glb", "app/src/main/assets/dragon.glb",
     "app/src/main/assets/whale.glb", "desktop/Companion.cs", "desktop/*.jsx",
@@ -75,7 +76,7 @@ def stage(project, headset, desktop, hashes):
             archive.extract(item, project / "desktop/build/sdk")
 
 
-def compile_clients(project):
+def compile_clients(project, baseline=None):
     env = dict(os.environ, npm_config_offline="true")
     # Let Windows PowerShell discover its own Get-FileHash module when
     # launched through a PowerShell 7 terminal.
@@ -92,9 +93,31 @@ def compile_clients(project):
          "Bypass", "-File", "desktop/build.ps1"],
         cwd=project, env=env, check=True,
     )
-    subprocess.run(
-        [str(project / "gradlew.bat"), "--offline", "--no-daemon", ":app:assembleDebug"],
-        cwd=project, env=env, check=True,
+    def assemble(*tasks):
+        subprocess.run(
+            [str(project / "gradlew.bat"), "--offline", "--no-daemon", ":app:assembleDebug", *tasks],
+            cwd=project, env=env, check=True,
+        )
+
+    if baseline is None:
+        assemble()
+        return
+
+    # Both APKs come from this fresh isolated project. Keep the real app's
+    # assets, Gradle build and installed client untouched throughout.
+    staged = project / "app/src/main/assets/whale-portrait.glb"
+    saved = project.parent / "candidate.glb"
+    staged.rename(saved)
+    try:
+        shutil.copyfile(baseline, staged)
+        assemble()
+        shutil.copyfile(project / "app/build/outputs/apk/debug/app-debug.apk", project.parent / "v19.apk")
+    finally:
+        saved.replace(staged)
+    assemble(":app:assembleDebugAndroidTest")
+    shutil.copyfile(
+        project / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+        project.parent / "app-debug-androidTest.apk",
     )
 
 
@@ -131,7 +154,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     versions = json.loads(Path(__file__).with_name("whale_versions.json").read_text(encoding="utf8"))
     parser.add_argument("--version", choices=versions, default="30")
-    version = parser.parse_args().version
+    parser.add_argument("--pair", action="store_true", help="Also build the V19 control and instrumentation for V35")
+    args = parser.parse_args()
+    version = args.version
+    if args.pair and version != "35":
+        parser.error("--pair requires --version 35")
+    baseline = ROOT / "app/src/main/assets/whale-portrait.glb" if args.pair else None
+    if baseline and (not baseline.is_file() or baseline.resolve() != baseline):
+        parser.error("Missing local V19 control model")
     folder = ROOT / "build/portraits" / ("v" + version)
     subprocess.run(["node", "tools/check_portraits.mjs", "--v" + version], cwd=ROOT, check=True)
     headset, desktop, hashes = candidates(folder)
@@ -143,8 +173,17 @@ def main():
     project = output / "project"
     print("Private trial:", output.relative_to(ROOT), flush=True)
     stage(project, headset, desktop, hashes)
-    compile_clients(project)
+    compile_clients(project, baseline)
     report = package_clients(project, output, hashes)
+    if baseline:
+        from whale_apk_identity import identity
+
+        control = identity(output / "v19.apk", 19)
+        candidate = identity(output / "app-debug.apk", 35)
+        if control["code"] != candidate["code"] or control["portrait"] != digest(baseline):
+            raise ValueError("Control model or application code mismatch")
+        report["control"] = control
+        report["instrumentation"] = digest(output / "app-debug-androidTest.apk")
     (output / "review.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
 

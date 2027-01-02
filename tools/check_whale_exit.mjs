@@ -78,7 +78,9 @@ function exit(at,fps){
 }
 
 for(const fps of [30,72]){
-  const rows=[2.5,3,4,5,6,7.5].map(t=>exit(t,fps))
+  // The first transfer just after sitting can be sharper than at the exact
+  // boundary. Check both sides of the mirrored hold.
+  const rows=[2.5,2.55,2.75,3,4,5,6,7,7.25,7.45,7.5].map(t=>exit(t,fps))
   console.table(rows.map(({at,first,peak})=>({fps,at,firstSkirtMm:first.skirt,firstTailMm:first.tail,
     peakSkirtMm:peak.skirt,peakTailMm:peak.tail})))
   assert.ok(rows[0].first.skirt<3&&rows[0].first.tail<2,"Abrupt interruption while the drape is settling")

@@ -73,14 +73,14 @@ private data class BodyRequest(
 // weight, then speeds up near standing (<=346 ms).
 private const val HOLD_SPEED = 40f
 private val exitPhases = listOf(
-    2.5f to HOLD_SPEED, 2.4f to 11f, 2.08f to 17f, 1.95f to 7f, 1.42f to 6f,
+    2.5f to HOLD_SPEED, 2.4f to 11f, 2.2f to 22f, 2.08f to 16f, 2f to 8f, 1.95f to 7f, 1.42f to 6f,
     1.25f to 7.5f, .78f to 8.4f, .5f to 11.5f, .36f to 20f, 0f to 32f,
 )
 
 internal fun seatExitSeconds(at: Float, elapsed: Float): Float {
     var distance = minOf(at, 10f - at).coerceAtLeast(0f)
     // A cubic start costs 2/3 of its duration. Reinvest skipped hold time in it.
-    val ramp = minOf(.09f, .04f + 1.5f * (5f - distance) / HOLD_SPEED)
+    val ramp = minOf(.09f + .05f * maxOf(0f, distance - 2f), .04f + 1.5f * (5f - distance) / HOLD_SPEED)
     val t = elapsed.coerceAtLeast(0f)
     var left = if (t < ramp) t * t * t / (3f * ramp * ramp) else t - 2f * ramp / 3f
     for ((edge, speed) in exitPhases) {
