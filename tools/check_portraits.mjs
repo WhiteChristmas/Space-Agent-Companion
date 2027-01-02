@@ -24,6 +24,16 @@ for(const role of trial?["whale"]:["whale","dragon"]){
       assert.equal(doc.asset.extras.whaleDelivery,30)
       assert.equal(doc.asset.extras.profile,target)
       assert.equal(doc.asset.extras.vrm,true)
+      if(Number(trial.slice(3))>=31.2){
+        const {vertices,maxMm}=doc.asset.extras.turnClearance
+        assert.ok(Number.isInteger(vertices)&&vertices>0&&maxMm>0&&maxMm<40)
+      }
+      if(Number(trial.slice(3))>=32){
+        assert.deepEqual(doc.asset.extras.gestureChannels,{
+          idle:4,listen:28,wave:26,hello:26,tailGreeting:26,think:27,
+          offerHands:26,cheer:28,stretch:28,sitSeiza:4
+        })
+      }
       if(Number(trial.slice(3))>=31){
         const {silhouette}=doc.asset.extras
         assert.equal(silhouette.WhaleFace.fixedLipSeam,48)

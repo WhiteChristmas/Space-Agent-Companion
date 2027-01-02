@@ -29,6 +29,7 @@ PASSES = {
     "v31": "whale_silhouette",
     "v31.1": "whale_reach",
     "v31.2": "whale_clearance",
+    "v32": "whale_gestures",
 }
 VERSIONS = (
     "v24.4", "v24.41", "v24.5", "v24.51", "v24.52", "v24.53",
