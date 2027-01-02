@@ -8,9 +8,9 @@
 |---|---|---|
 | 初始参照 | `build/portraits/whale-desktop.glb` | 首次迁移时读取，保留来源、署名、许可和校验值 |
 | 首版母版 | `art-local/whale/v22/whale-v22.blend` | 首次迁移时的网格、骨骼、动作和正交相机 |
-| 当前评审母版 | `art-local/whale/v29/whale-v29.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
-| 评审输出 | `build/portraits/v29/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
-| 双端评审包 | `build/portraits/v30/` | 私有双档 GLB、试装包、近景和动作回放 |
+| 当前评审母版 | `art-local/whale/v30.2/whale-v30.2.blend` | 在副本中修改试衣体、服装、权重和修正形态键 |
+| 评审输出 | `build/portraits/v30.2/` | 穿衣候选、预览图及测量记录，未替换客户端模型 |
+| 双端评审包 | `build/portraits/v30.2/` | 私有双档 GLB、试装包、近景和动作回放 |
 | 旧研究工程 | `build/portraits/whale-study.blend` | 旧脚本可重建，仅供查阅 |
 
 工程、贴图、模型、录音和评审图只留在本地。仓库提交制作工具、测试、文档和允许公开的数值记录。私人资源的使用条件见 [ASSETS.md](ASSETS.md)。协作者先确认素材授权，再通过获准渠道取得对应版本的工程。仅从公开代码不能还原私人美术修改。
@@ -395,6 +395,20 @@ python tools/whale_trial.py
 两份 GLB 分别运行 `node tools/check_vrm_motion.mjs <GLB> --dynamics --emphasis --face --turns --gaze --lap --hem --digits --stance --arms --fingers --expression --physics`，保留模型路径、`--dynamics --emphasis` 并将 `--face` 起的参数换为 `--overlays` 再测。再运行 `node tools/check_whale_exit.mjs <GLB>`。两端基础和叠加采样分别为 3,704 与 4,670 个，未触发门限。起身检查通过。
 
 可选头显测试须在已安装对应候选 APK 和调试测试 APK、屏幕唤醒且服务断开的测试设备上单独运行。用 `adb -s $serial shell am instrument -w -e class "$pkg.MotionSmokeTest#whaleCandidate" -e whaleCandidate yes -e requireFrames yes "$pkg.test/androidx.test.runner.AndroidJUnitRunner"`，其中 `$pkg` 为应用 ID。检查 `PortraitPreview` 输出，确认没有跳过。记录加载日志、自动跪坐到挥手再转倾听、主线程回调间隔 P50/P95 和四次 PSS。日志轮询包含读取开销。首帧可见时间、合成器帧时、峰值内存、头眼跟随、触碰、语音同步和连续打断仍需独立实测。
+
+### V30.2 跪坐后摆
+
+从 V29 母版按上文 Blender 流程运行 `--v30.2 create`、`probe`、`candidate`。V30 和 V30.1 没有单独改动 Blender 母版。先在跪坐空间内计算外裙和内衬的下垂量，再将两层约束到原有接触范围并反算回 `SeatedDrape`。第一版压低了鞋跟上方的布并导致起身首帧位移超过 3 毫米，已弃用。当前按坐姿中心留出半径 355 毫米的区域，向外渐增下垂量，保留上裙和前片。双端对比 V30，只有两个裙片的坐姿位置和法线形态数据块变化。
+
+从背面向坐姿中心线水平发射 10,268 条射线，横向覆盖正负 300 毫米，高度 5 至 139 毫米。只统计裙面和内衬，排除鞋、腿、前裙遮挡。第 120 帧未命中数从 2,438 降至 1,208，离地 25 毫米及以上从 1,467 降至 471。这一指标反映指定窗口内的透空，包含自然褶边间隙。另测第 64、92、148、176 帧。鞋与裙面按 481 个半帧采样复测，51 次布料开关对照未增加接触。尾根与上裙在中点仍有 292 对三角形相交。
+
+```powershell
+node tools/whale_delivery.mjs --v30.2
+node tools/check_portraits.mjs --v30.2
+python tools/whale_trial.py --version 30.2
+```
+
+产物在 `build/portraits/v30.2/`，沿用 V30 双档预算，旧版和稳定版文件保留。两档各自按 V30 的基础、叠加、起身命令复查。实机对照命令见[开发手册](DEVELOPMENT.md#v19-与-v30-同机对照)。
 
 ## 分版验收
 

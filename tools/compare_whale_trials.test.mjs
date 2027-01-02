@@ -25,6 +25,14 @@ test("paired trials report signed deltas with original units and only known fiel
   assert.ok(!JSON.stringify(rows).includes("ignored"))
 })
 
+test("V30.2 must be explicitly requested and cannot be confused with V30", () => {
+  assert.throws(()=>compareTrials(run(19),run(30.2)))
+  assert.throws(()=>compareTrials(run(19),run(30),30.2))
+  const [load] = compareTrials(run(19),run(30.2),30.2)
+  assert.equal(load["V30.2"],901)
+  assert.equal(load.V30,undefined)
+})
+
 test("reversed, skipped, failed, partial and concatenated trials cannot look like a valid pair", () => {
   const b = run(30)
   for (const invalid of [run(19), b.replace("CODE: 0","CODE: -3"), b.replace("CODE: 0","CODE: -2"),

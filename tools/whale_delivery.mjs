@@ -5,7 +5,11 @@ import {mkdirSync,readFileSync,writeFileSync} from "node:fs"
 import {execFileSync} from "node:child_process"
 import {mobileWhale,pack} from "./whale_mobile.mjs"
 
-const root = "build/portraits/v30"
+assert.ok(process.argv.length===2 || (process.argv.length===3 && process.argv[2]==="--v30.2"),
+  "Usage: node tools/whale_delivery.mjs [--v30.2]")
+const version = process.argv[2] ? "30.2" : "30"
+const sourceVersion = version==="30" ? "29" : version
+const root = "build/portraits/v"+version
 const digest = data => createHash("sha256").update(data).digest("hex")
 
 function profile(source, target) {
@@ -13,8 +17,8 @@ function profile(source, target) {
   const doc = JSON.parse(source.toString("utf8",20,end))
   const extras = doc.asset.extras
   assert.equal(extras.whaleLighting,1)
-  assert.equal(extras.remaster,"Whale portrait study 29")
-  Object.assign(extras,{remaster:"Whale portrait study 30",whaleDelivery:30,profile:target})
+  assert.equal(extras.remaster,"Whale portrait study "+sourceVersion)
+  Object.assign(extras,{remaster:"Whale portrait study "+version,whaleDelivery:30,profile:target})
   const chunks = doc.bufferViews.map(v => {
     const start = end+8+(v.byteOffset??0)
     return source.subarray(start,start+v.byteLength)
@@ -52,7 +56,7 @@ function profile(source, target) {
   return pack(doc,chunks)
 }
 
-const input = readFileSync("build/portraits/v29/whale-v29.glb")
+const input = readFileSync(`build/portraits/v${sourceVersion}/whale-v${sourceVersion}.glb`)
 const desktop = profile(input,"desktop")
 const headset = profile(await mobileWhale(input),"headset")
 for (const name of ["headset","desktop"]) mkdirSync(root+"/"+name,{recursive:true})
@@ -60,4 +64,4 @@ writeFileSync(root+"/headset/whale-portrait.glb",headset)
 writeFileSync(root+"/desktop/whale-desktop.glb",desktop)
 writeFileSync(root+"/desktop/whale-desktop.glb.sha256",digest(headset)+" "+digest(desktop)+"\n")
 console.log({desktop:desktop.length,headset:headset.length})
-execFileSync(process.execPath,["tools/check_portraits.mjs","--v30"],{stdio:"inherit"})
+execFileSync(process.execPath,["tools/check_portraits.mjs","--v"+version],{stdio:"inherit"})

@@ -4,10 +4,13 @@ import {createHash} from "node:crypto"
 import {readFileSync} from "node:fs"
 
 const hash=b=>createHash("sha256").update(b).digest("hex")
-const trial=process.argv.includes("--v30")
+const trial=process.argv[2]
+assert.ok(!trial || (["--v30","--v30.2"].includes(trial) && process.argv.length===3),
+  "Usage: node tools/check_portraits.mjs [--v30 | --v30.2]")
+const root=trial && "build/portraits/"+trial.slice(2)
 for(const role of trial?["whale"]:["whale","dragon"]){
-  const mobile=readFileSync((trial?"build/portraits/v30/headset/":"app/src/main/assets/")+role+"-portrait.glb")
-  const path=(trial?"build/portraits/v30/desktop/":"build/portraits/")+role+"-desktop.glb"
+  const mobile=readFileSync((trial?root+"/headset/":"app/src/main/assets/")+role+"-portrait.glb")
+  const path=(trial?root+"/desktop/":"build/portraits/")+role+"-desktop.glb"
   const pc=readFileSync(path)
   assert.equal(readFileSync(path+".sha256","utf8").trim(),hash(mobile)+" "+hash(pc))
   let texture,clips,rigHash
@@ -16,6 +19,7 @@ for(const role of trial?["whale"]:["whale","dragon"]){
     const doc=JSON.parse(b.toString("utf8",20,end))
     assert.equal(b.readUInt32LE(8),b.length)
     if(trial){
+      assert.equal(doc.asset.extras.remaster,"Whale portrait study "+trial.slice(3))
       assert.equal(doc.asset.extras.whaleDelivery,30)
       assert.equal(doc.asset.extras.profile,target)
       assert.equal(doc.asset.extras.vrm,true)

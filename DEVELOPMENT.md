@@ -173,9 +173,11 @@ adb -s $serial shell am instrument -w -r -e class "$pkg.MotionSmokeTest#whaleCan
 node tools/compare_whale_trials.mjs build/portraits/v19-measurement.txt build/portraits/v30-measurement.txt
 ```
 
+测 V30.2 时设置 `$version = "30.2"`，使用与该版本配套的测试 APK。对照命令为 `node tools/compare_whale_trials.mjs build/portraits/v19-measurement.txt build/portraits/v30.2-measurement.txt --v30.2`。脚本区分 V30 和 V30.2，拒绝用其他版本的数据代替指定候选。
+
 先将 `$serial` 设为目标设备。未指定 `whaleVersion` 时仍要求 V30。测量后核对模型版本、48 段动画和候选的头显标记。只比较本次测试结果中的 `whaleMeasurement`，无需保存整台设备的日志。结果文件留在本机。脚本拒绝跳过、失败、混入多次结果、版本反置和样本不足的数据。它不读取设备标识，需自行保持测试环境一致。
 
-`delta` 为 V30 减 V19，按列名区分毫秒和 KiB。加载、待机、跪坐转挥手及挥手转倾听以日志观察时刻计，包含轮询与日志读取开销。四个 PSS 点分别在启动前、待机、跪坐和打断后采集，不能据此推断内存峰值。两个回调百分位只作主线程诊断。重复冷启动比较时按轮次分开保存。实际渲染帧时和佩戴反馈单列。
+`delta` 为指定候选减 V19，按列名区分毫秒和 KiB。加载、待机、跪坐转挥手及挥手转倾听以日志观察时刻计，包含轮询与日志读取开销。四个 PSS 点分别在启动前、待机、跪坐和打断后采集，不能据此推断内存峰值。两个回调百分位只作主线程诊断。重复冷启动比较时按轮次分开保存。实际渲染帧时和佩戴反馈单列。
 
 ### CosyVoice 3 本机复测
 

@@ -90,11 +90,8 @@ class MotionSmokeTest {
     /** Run alone in a fresh debug process. All numbers describe the application, not the XR compositor. */
     @Test fun whaleCandidate() {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("whaleCandidate") == "yes")
-        val expected = when (InstrumentationRegistry.getArguments().getString("whaleVersion", "30")) {
-            "19" -> 19
-            "30" -> 30
-            else -> error("Expected whaleVersion 19 or 30")
-        }
+        val expected = InstrumentationRegistry.getArguments().getString("whaleVersion", "30")
+        require(expected in setOf("19", "30", "30.2")) { "Expected whaleVersion 19, 30 or 30.2" }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as SpatialApplication
         val asset = "whale-portrait.glb"
@@ -169,7 +166,7 @@ class MotionSmokeTest {
                 assertTrue(extras.getBoolean("vrm"))
                 assertEquals("Whale portrait study $expected", extras.getString("remaster"))
                 assertEquals(48, model.getJSONArray("animations").length())
-                if (expected == 19) {
+                if (expected == "19") {
                     assertFalse(extras.has("whaleDelivery") || extras.has("profile"))
                     19
                 } else {
@@ -177,13 +174,13 @@ class MotionSmokeTest {
                     extras.getInt("whaleDelivery")
                 }
             }
-            assertEquals("Unexpected whale asset", expected, version)
-            Log.i("PortraitPreview", "whaleCandidate version=$version loadObservedMs=${loaded - start} " +
+            assertEquals("Unexpected whale delivery", expected.substringBefore('.').toInt(), version)
+            Log.i("PortraitPreview", "whaleCandidate version=$expected loadObservedMs=${loaded - start} " +
                 "idleObservedMs=${first - start} seatToWaveObservedMs=$wave waveToListenObservedMs=$listen " +
                 "pssBeforeKiB=$before pssReadyKiB=$ready pssSeatedKiB=$seated pssAfterKiB=$after")
             // Return one measurement with the current test result. Avoid collecting
             // historic logcat output or pairing timing and memory from different runs.
-            report.put("version", version)
+            report.put("version", expected.toDouble())
                 .put("loadObservedMs", loaded - start).put("idleObservedMs", first - start)
                 .put("seatToWaveObservedMs", wave).put("waveToListenObservedMs", listen)
                 .put("pssBeforeKiB", before).put("pssReadyKiB", ready)

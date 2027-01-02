@@ -134,10 +134,11 @@ def verify_transition():
     return dict(samples=len(frames), added=0, midpointBefore=len(before), midpointAfter=len(after))
 
 
-def settle_layers(rest, posed, faces):
+def settle_layers(rest, posed, faces, target=None):
     groups, contacts = contact_query(rest, faces)
     baseline = contacts(posed)
-    target = posed + displacement(posed)
+    if target is None:
+        target = posed + displacement(posed)
     points = target.copy()
     for step in range(32):
         extra = sorted(contacts(points) - baseline)
@@ -174,7 +175,7 @@ def settle_layers(rest, posed, faces):
     raise ValueError("New skirt contacts remain at the seated midpoint")
 
 
-def sculpt(refine=None):
+def sculpt(refine=None, *, constrain=False):
     scene = bpy.context.scene
     rig = bpy.data.objects["Outer skirt"].find_armature()
     anim = rig.animation_data
@@ -222,6 +223,15 @@ def sculpt(refine=None):
             delta = np.array([v.co[:] for v in key.data]) - rest
             current.append(posed + np.einsum("nij,nj->ni", linear, delta))
         settled = refine(np.concatenate(current))
+        if constrain:
+            # Keep the same contact baseline as verify_transition, even when
+            # refining a previously authored shape rather than the rest skirt.
+            settled = settle_layers(
+                np.concatenate([p[1] for p in pieces]),
+                np.concatenate([p[2] for p in pieces]),
+                np.concatenate(triangles),
+                target=settled,
+            )
     offset = 0
     for obj, rest, posed, linear in pieces:
         move = settled[offset:offset + len(rest)] - posed

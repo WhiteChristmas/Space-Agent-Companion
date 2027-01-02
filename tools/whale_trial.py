@@ -1,5 +1,6 @@
 """Build and verify private V30 client packages offline without installing or launching."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -10,7 +11,6 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-V30 = ROOT / "build/portraits/v30"
 PAIR = "whale-desktop.glb.sha256"
 SDK_SHA = "d035807b2aaba871e8c014759626f566e96934e6ce6f0587056ee81d5228c373"
 SDK_FILES = (
@@ -37,13 +37,13 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def candidates():
-    headset = V30 / "headset/whale-portrait.glb"
-    desktop = V30 / "desktop/whale-desktop.glb"
+def candidates(folder):
+    headset = folder / "headset/whale-portrait.glb"
+    desktop = folder / "desktop/whale-desktop.glb"
     expected = (desktop.parent / PAIR).read_text(encoding="ascii").lower().split()
     hashes = [digest(headset), digest(desktop)]
     if hashes != expected:
-        raise ValueError("V30 portrait hashes do not match the headset / desktop pair")
+        raise ValueError("Portrait hashes do not match the headset / desktop pair")
     return headset, desktop, hashes
 
 
@@ -128,8 +128,13 @@ def package_clients(project, output, hashes):
 
 
 def main():
-    headset, desktop, hashes = candidates()
-    trial = V30 / "trial"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", choices=("30", "30.2"), default="30")
+    version = parser.parse_args().version
+    folder = ROOT / "build/portraits" / ("v" + version)
+    subprocess.run(["node", "tools/check_portraits.mjs", "--v" + version], cwd=ROOT, check=True)
+    headset, desktop, hashes = candidates(folder)
+    trial = folder / "trial"
     if trial.resolve() != trial:
         raise ValueError("The private trial directory must be inside the project build folder")
     trial.mkdir(exist_ok=True)
