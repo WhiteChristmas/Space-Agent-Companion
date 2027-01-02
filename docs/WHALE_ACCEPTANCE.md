@@ -1,4 +1,4 @@
-# 大肥鱼 V35 头显同机验收
+# 大肥鱼 V35 与 V40 头显同机验收
 
 **当前保持 V19。** 本页说明如何取得和评审真实设备数据。工具只做本地检查，不连接设备，不安装应用，也不会启用语音或发布。没有获准使用的头显时，可准备模板、核对离线试装包、运行单测，佩戴与性能结论保持待验。
 
@@ -6,35 +6,43 @@
 
 ## 1. 准备两份可比的包
 
-在同一份干净的应用代码上分别打包稳定模型 V19 和头显候选 V35。用 `git rev-parse HEAD` 记录完整提交号。两包和测试 APK 来自同一提交，应用仍使用同一应用 ID。试装会覆盖设备上已有的应用，须另获授权。保留可恢复的 V19 安装包。
+每次选择一个候选，在同一份干净的应用代码上分别打包稳定模型 V19 和该候选。用 `git rev-parse HEAD` 记录完整提交号。两包和测试 APK 来自同一提交，应用仍使用同一应用 ID。试装会覆盖设备上已有的应用，须另获授权。保留可恢复的 V19 安装包。
 
-在仓库根目录用 Node.js 22 或更高版本、Python 3.11 或更高版本执行。
-
-```powershell
-python tools/whale_trial.py --version 35 --pair
-node tools/whale_acceptance.mjs --init
-$dir = "build/portraits/v35/acceptance"
-```
-
-从本轮打印的 `Private trial` 目录复制 `v19.apk` 和 `app-debug.apk`，分别放到 `$dir/v19.apk` 和 `$dir/v35.apk`。同一目录的 `app-debug-androidTest.apk` 用于设备上的测试。两套应用共用一份隔离工程，编译时只替换该工程内的角色模型。两次构建均先清理该私有工程的应用构建目录，避免增量归档给旧模型预留的空隙影响体积对比。桌面预览包 `desktop-preview.zip` 和校验记录 `review.json` 留在本机。初始化只新建 `observations.json`，重复执行会拒绝覆盖。不要把个人日志、模型、试装包、原始测量或填写过的表格加入版本库。
+在仓库根目录用 Node.js 22 或更高版本、Python 3.11 或更高版本执行。下文以 V40 为例。复核 V35 时将 `$version` 改为 `"35"`。已有验收记录时跳过初始化。
 
 ```powershell
-node tools/whale_acceptance.mjs --identity
+$version = "40"
+$dir = "build/portraits/v$version/acceptance"
+python tools/whale_trial.py --version $version --pair
+node tools/whale_acceptance.mjs --init --version $version
 ```
 
-[包内检查](../tools/whale_apk_identity.py)核对每个 APK 内唯一的 `assets/whale-portrait.glb`、模型版本、48 段动画和头显标记。V19 无交付标记。V35 的 `remaster` 为 `Whale portrait study 35`，`profile` 为 `headset`，交付管线沿用 `whaleDelivery = 30`。输出的 `sha256` 是整包摘要，`portrait` 是包内模型摘要，`code` 是 DEX 和 Android 清单的组合摘要。两包代码摘要须相同，模型摘要须不同。与本机试装目录的 `review.json` 中 `headset` 项再核对一次。工具不校验签名或证明构建机状态。
+从本轮打印的 `Private trial` 目录复制 `v19.apk` 和 `app-debug.apk`，按下表命名。保留同一目录的 `app-debug-androidTest.apk` 做配套测试。两套应用共用一份隔离工程，编译时只替换该工程内的角色模型。两次构建均先清理该私有工程的应用构建目录，避免增量归档给旧模型预留的空隙影响体积对比。桌面预览包 `desktop-preview.zip` 和校验记录 `review.json` 留在本机。
+
+| 候选 | 验收目录 | 对照包 | 候选包 |
+|---|---|---|---|
+| V40 | `build/portraits/v40/acceptance/` | `v19.apk` | `v40.apk` |
+| V35 | `build/portraits/v35/acceptance/` | `v19.apk` | `v35.apk` |
+
+`whale_acceptance.mjs` 省略 `--version` 仍读取 V35。两个目录各自保留对照包、表格和六份日志。请勿跨目录复用 V19 安装包或历史测量。初始化只新建 `observations.json`，重复执行会拒绝覆盖。重新试验前先将旧目录完整归档到本机私有位置。不要把个人日志、模型、试装包、原始测量或填写过的表格加入版本库。
+
+```powershell
+node tools/whale_acceptance.mjs --identity --version $version
+```
+
+[包内检查](../tools/whale_apk_identity.py)核对每个 APK 内唯一的 `assets/whale-portrait.glb`、模型版本、48 段动画和头显标记。V19 无交付标记。候选的 `remaster` 必须对应所选版本，例如 `Whale portrait study 40`，`profile` 为 `headset`，交付管线沿用 `whaleDelivery = 30`。输出的 `sha256` 是整包摘要，`portrait` 是包内模型摘要，`code` 是 DEX 和 Android 清单的组合摘要。两包代码摘要须相同，模型摘要须不同。与本机试装目录的 `review.json` 中 `headset` 项再核对一次。工具不校验签名或证明构建机状态。
 
 ## 2. 三轮冷启动
 
-使用同一台已授权的 PICO 真机，保持同一次系统开机、场景、亮度、刷新率、应用目标帧率、角色尺寸和采集方法。每次启动独立应用进程。每轮先 V19，再 V35。保留原次序，热态数据另存。若中途重启设备、换包失败、发生静默回退或仪表用例跳过，请保留这组失败记录，在新的空目录重新准备完整对照。
+使用同一台已授权的 PICO 真机，保持同一次系统开机、场景、亮度、刷新率、应用目标帧率、角色尺寸和采集方法。每次启动独立应用进程。每轮先 V19，再测所选候选。保留原次序，热态数据另存。若中途重启设备、换包失败、发生静默回退或仪表用例跳过，请保留这组失败记录，在新的空目录重新准备完整对照。
 
-| 轮次 | 先测 V19 | 再测 V35 |
-|---|---|---|
-| 第一轮 | `01-v19.txt` | `02-v35.txt` |
-| 第二轮 | `03-v19.txt` | `04-v35.txt` |
-| 第三轮 | `05-v19.txt` | `06-v35.txt` |
+| 轮次 | 先测 V19 | 选择 V40 时 | 选择 V35 时 |
+|---|---|---|---|
+| 第一轮 | `01-v19.txt` | `02-v40.txt` | `02-v35.txt` |
+| 第二轮 | `03-v19.txt` | `04-v40.txt` | `04-v35.txt` |
+| 第三轮 | `05-v19.txt` | `06-v40.txt` | `06-v35.txt` |
 
-获准试装后，每次确认当前包、已断开电脑服务、没有动作预览、屏幕唤醒。按[开发手册](../DEVELOPMENT.md#v19-与-v30-同机对照)单独运行一次 `MotionSmokeTest#whaleCandidate`，设置相应的 `whaleVersion` 为 `19` 或 `35`，使用 `-w -r` 和 `-e requireFrames yes`，将输出按上表命名到 `$dir`。无需录音、登录、开启摄像头或导出整机日志。只保留本次仪表结果。
+获准试装后，每次确认当前包、已断开电脑服务、没有动作预览、屏幕唤醒。按[开发手册](../DEVELOPMENT.md#v19-与-v30-同机对照)单独运行一次 `MotionSmokeTest#whaleCandidate`，设置 `whaleVersion` 为实际安装的模型版本。对照用 `19`，候选用 `$version`。使用 `-w -r` 和 `-e requireFrames yes`，将输出按上表命名到 `$dir`。无需录音、登录、开启摄像头或导出整机日志。只保留本次仪表结果。
 
 在 `observations.json` 的 `runs` 中按顺序逐次填写。空缺保留 `null` 或空数组，不能用上一轮数据补齐。不要填入序列号、IP、账号、配对码、聊天内容或自由文本备注。
 
@@ -55,7 +63,7 @@ node tools/whale_acceptance.mjs --identity
 
 ## 3. 佩戴复核
 
-在同一场景逐项对照 V19 与 V35。每个 `review` 字段只填 `"pass"`、`"fail"` 或 `null`。只要一处可复现的问题仍存在，就记录失败。在本机另存动作、时间点、视角和复现步骤，便于下一位协作者定位。
+在同一场景逐项对照 V19 与本次候选。每个 `review` 字段只填 `"pass"`、`"fail"` 或 `null`。只要一处可复现的问题仍存在，就记录失败。在本机另存动作、时间点、视角和复现步骤，便于下一位协作者定位。
 
 | 复核字段 | 操作与判断 |
 |---|---|
@@ -69,11 +77,11 @@ node tools/whale_acceptance.mjs --identity
 ## 4. 检查报告与回退
 
 ```powershell
-node tools/whale_acceptance.mjs --check
+node tools/whale_acceptance.mjs --check --version $version
 node --test tools/whale_acceptance.test.mjs tools/compare_whale_trials.test.mjs
 ```
 
-[三轮报告](../tools/whale_acceptance.mjs)以 JSON 输出，每轮列出 V19、V35 和候选减基准的差值。`diagnostics` 复用[单轮工具](../tools/compare_whale_trials.mjs)，`render` 列出独立采集的首帧、样本数、逐帧 P50 与 P95、掉帧和峰值内存。百分位使用升序第 ⌈样本数 × 百分比⌉ 项。有效数据不足时只看缺项，条件不一致的数字不可用于发布判断。
+[三轮报告](../tools/whale_acceptance.mjs)以 JSON 输出，每轮列出 `V19`、所选的 `V40` 或 `V35` 和候选减基准的差值。`diagnostics` 复用[单轮工具](../tools/compare_whale_trials.mjs)，`render` 列出独立采集的首帧、样本数、逐帧 P50 与 P95、掉帧和峰值内存。百分位使用升序第 ⌈样本数 × 百分比⌉ 项。有效数据不足时只看缺项，条件不一致的数字不可用于发布判断。
 
 - 每轮以 `1000 / targetFps` 毫秒为预算。候选 P95 超预算或高于该轮 V19 的 1.10 倍时记一次，两个条件同时满足仍只记一次。按未舍入数据比较，正好达到阈值不计。三轮中至少两轮触发就保留 V19，优先定位回退原因。10% 是当前计划的排查建议。
 - 候选三轮峰值 RSS 连续严格升高、任一人工失败、包身份不符、跳过或失败的测试都阻止替换。检查 `fail` 与 `missing` 定位问题。

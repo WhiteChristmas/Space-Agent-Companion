@@ -184,6 +184,10 @@ def verify_clip(body, rig, name, shoe, rest):
 
 
 def verify():
+    return measure_steps(CLIPS, verify_clip)
+
+
+def measure_steps(clips, measure):
     """Measure the imported shoes at keys and quarter steps, preserving the seated preview."""
     scene = bpy.context.scene
     (body,) = [
@@ -205,7 +209,7 @@ def verify():
     try:
         anim.use_nla = False
         knee.mute = True
-        return {name: verify_clip(body, rig, name, shoe, rest) for name in CLIPS}
+        return {name: measure(body, rig, name, shoe, rest) for name in clips}
     finally:
         knee.mute = muted
         anim.action, anim.action_slot, anim.use_nla, frame = previous

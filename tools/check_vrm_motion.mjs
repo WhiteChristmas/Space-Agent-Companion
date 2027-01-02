@@ -108,8 +108,7 @@ for(const x of [256,768]){
 }
 const groups={}
 const meshes=[]
-// Authored motion must clear the puff sleeves. The independent --sleeves
-// switch also applies this gate to older models or forced tracking extremes.
+// V37+ includes sleeves even in forced overlays. Keep --sleeves for old exports.
 const overlays=process.argv.includes("--overlays")
 const follow=process.argv.includes("--follow")
 assert.ok(!follow||!overlays,"Use either the desktop gaze controller or the forced overlay sweep")

@@ -665,6 +665,52 @@ node tools/check_vrm_motion.mjs build/portraits/v31.1/headset/whale-portrait.glb
 
 本机 `build/portraits/v31.1/` 保存 `compare.png`、`actions.png`、`face.png` 和 `clients.png`。打开 `review.html` 默认定位伸懒腰第 37 帧，可拖动旋转、慢放、逐帧和定位 11 处动作。`V31.1-reach.mp4` 和 `V31.1-full.mp4` 各 18 秒、24 帧/秒，欢呼使用半速。评审图和视频使用电脑回放，未开启实时布料和指针追踪。试装包在 `trial/run-*/`，用同目录的 `review.json` 核对包内模型。均留在本机。
 
+<a id="whale-v40"></a>
+### V36 至 V40 · 大肥鱼问候与坐姿
+
+**当前进度**　[V40 离线候选](docs/WHALE_36_40.md)沿用 48 段动作、23 个表情和每档 134,399 个三角形。问候时左脚支撑、右脚斜收，肩部、手腕与裙摆错开起落。回放原画与 V35 时，比较头部倾斜、下巴弧线、手腕与裙边、鞋跟和裙摆的高度差。手指尚未捏住裙褶。稳定大肥鱼为 V19，默认角色为奶蛙。
+
+**复现**　先按 [V35](#whale-v35) 准备 V34 母版、V35 双端文件与摆尾记录。V36 只改起身时钟，复用 V34。V37 从 V34 开始，之后各版依次从上一份 Blender 母版创建。使用本机 Blender 5.3，在项目根目录执行，已有母版时跳过创建以保留手工调整。
+
+```powershell
+foreach ($v in '36','37','38','39','40') {
+    if ($v -ne '36') {
+        if (!(Test-Path "art-local/whale/v$v/whale-v$v.blend")) {
+            blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" create
+            if ($LASTEXITCODE) { throw "create V$v" }
+        }
+        foreach ($op in 'probe','candidate') {
+            blender -b --factory-startup --python-exit-code 1 -P tools/whale_wardrobe.py -- "--v$v" $op
+            if ($LASTEXITCODE) { throw "$op V$v" }
+        }
+    }
+    node tools/whale_delivery.mjs "--v$v"
+    if ($LASTEXITCODE) { throw "delivery V$v" }
+}
+foreach ($target in 'desktop','headset') {
+    $file = if ($target -eq 'desktop') { 'whale-desktop.glb' } else { 'whale-portrait.glb' }
+    $dir = "build/portraits/v40/$target"
+    $model = "$dir/$file"
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_face39.py -- "build/portraits/v38/$target/$file" $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_silhouette.py -- $model --half-steps
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_smile.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_seated.py -- $model
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_tail.py -- v40 $target
+    blender -b --factory-startup --python-exit-code 1 -P tools/check_whale_transitions.py -- $model
+    node tools/check_whale_swing.mjs "build/portraits/v35/$target/$file" $model
+    node tools/check_whale_step.mjs $model
+    node tools/check_vrm_motion.mjs $model --dynamics --emphasis --face --turns --gaze --lap --hem --digits --stance --arms --fingers --expression --physics
+    node tools/check_vrm_motion.mjs $model --follow --dynamics --emphasis
+    node tools/check_vrm_motion.mjs $model --overlays --dynamics --emphasis
+    node tools/check_vrm_motion.mjs $model --lap --hem --digits
+    node tools/check_whale_exit.mjs $model
+    node tools/check_whale_interruptions.mjs $model --json --html "$dir/interruptions.html" > "$dir/interruptions.json"
+    node tools/check_whale_finish34.mjs $model
+}
+```
+
+自 V37 起，强制叠加默认检查发袖。给旧模型复测同一条件时须额外传入 `--sleeves`。V40 姿态与 V33 不同，材质检查只做单档分层观察。打包使用 `python tools/whale_trial.py --version 40 --pair`，安装前先按[同机三轮](docs/WHALE_ACCEPTANCE.md)核对身份，保留 V19 回退包。模型、母版、参考图和回放均留在本机。
+
 <a id="whale-v35"></a>
 ### V31.2 至 V35 · 两端候选与验收
 

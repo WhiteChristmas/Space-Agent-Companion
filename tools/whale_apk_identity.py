@@ -1,19 +1,19 @@
-"""Read only the two fixed local V35 acceptance packages. Never extract their contents."""
+"""Read only the selected local acceptance pair. Never extract APK contents."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import struct
-import sys
 from zipfile import ZipFile
 
 
-ROOT = Path(__file__).resolve().parents[1] / "build/portraits/v35/acceptance"
+ROOT = Path(__file__).resolve().parents[1] / "build/portraits"
 
 
 def identity(path, version):
-    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+    if path.resolve() != path or path.stat().st_nlink != 1 or not path.is_file():
         raise ValueError("Expected a local APK")
     with path.open("rb") as raw, ZipFile(raw) as apk:
         entries = apk.namelist()
@@ -67,12 +67,14 @@ def identity(path, version):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 1:
-        sys.exit("No arguments expected")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--version", choices=("35", "40"), default="35")
+    candidate = int(parser.parse_args().version)
+    folder = ROOT / f"v{candidate}/acceptance"
     result = {}
-    for version in (19, 35):
+    for version in (19, candidate):
         try:
-            result[version] = identity(ROOT / f"v{version}.apk", version)
+            result[version] = identity(folder / f"v{version}.apk", version)
         except FileNotFoundError:
             result[version] = None
         except Exception:

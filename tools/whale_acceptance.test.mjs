@@ -12,8 +12,8 @@ const pair = {
   35:{sha256:"3".repeat(64), portrait:"b".repeat(64), code:"e".repeat(64)},
 }
 
-function fixture(packages = structuredClone(pair)) {
-  const form = acceptanceForm()
+function fixture(packages = structuredClone(pair), candidate = 35) {
+  const form = acceptanceForm(candidate)
   for (const item in form.review) form.review[item] = "pass"
   const logs = form.runs.map((run, i) => {
     const v = run.version
@@ -38,7 +38,7 @@ function fixture(packages = structuredClone(pair)) {
       "INSTRUMENTATION_CODE: -1",
     ].join("\r\n")
   })
-  return {form, packages, logs, report:() => reviewWhale(form, packages, logs)}
+  return {form, packages, logs, report:() => reviewWhale(form, packages, logs, candidate)}
 }
 
 test("three ordered pairs separate true renderer percentiles from callback and PSS diagnostics", () => {
@@ -134,7 +134,23 @@ test("reject changed conditions, APK swaps, reused instrumentation, fallback and
   }
 })
 
-test("isolated CLI checks both package contents and never overwrites an existing review", t => {
+test("V40 keeps the V35 review gates and rejects a V35 run or log", () => {
+  const packages = {19:pair[19], 40:pair[35]}
+  const {form, logs, report} = fixture(packages, 40)
+  const reference = fixture()
+  assert.equal(report().status, "readyForReview")
+  assert.equal(reviewWhale(form, packages, logs).status, "hold")
+  assert.equal(reviewWhale(reference.form, packages, logs, 40).status, "hold")
+  logs[1] = reference.logs[1]
+  assert.ok(report().fail.includes("pair1.instrumentation"))
+  const next = fixture(packages, 40)
+  next.form.runs[1].frameMs.fill(17)
+  next.form.runs[5].frameMs.fill(17)
+  assert.deepEqual(next.report().fail, ["p95"])
+  assert.throws(() => acceptanceForm(19))
+})
+
+test("isolated CLI keeps the V35 and V40 packages, forms and logs separate", t => {
   const temp = resolve(tmpdir())
   const root = mkdtempSync(join(temp, "whale-review-"))
   t.after(() => {
@@ -143,12 +159,16 @@ test("isolated CLI checks both package contents and never overwrites an existing
   })
   const tools = join(root, "tools")
   mkdirSync(tools)
-  for (const file of ["whale_acceptance.mjs","whale_apk_identity.py","compare_whale_trials.mjs",
+  for (const file of ["whale_acceptance.mjs","whale_apk_identity.py","whale_trial.py","compare_whale_trials.mjs",
     "whale_mobile.mjs","whale_versions.json"]) {
     copyFileSync(new URL(file, import.meta.url), join(tools, file))
   }
-  const run = option => spawnSync(process.execPath, ["tools/whale_acceptance.mjs", option],
+  const run = (...args) => spawnSync(process.execPath, ["tools/whale_acceptance.mjs", ...args],
     {cwd:root, encoding:"utf8"})
+  for (const args of [["--init","--check"], ["--version","35","--version","40"],
+    ["--init","--version","19"], ["--init","--version","040"], ["--version","../40"]]) {
+    assert.equal(run(...args).status, 2)
+  }
   assert.equal(run("--init").status, 0)
   const folder = join(root, "build/portraits/v35/acceptance")
   assert.equal(run("--check").status, 1)
@@ -156,9 +176,9 @@ test("isolated CLI checks both package contents and never overwrites an existing
   const makePackages = `
 from zipfile import ZipFile
 import json, struct, sys
-for version in (19, 35):
+for version in (19, int(sys.argv[2])):
     extras = dict(vrm=True, remaster="Whale portrait study " + str(version))
-    if version == 35:
+    if version != 19:
         extras.update(profile=sys.argv[1], whaleDelivery=30)
     names = ["wave","idle","listen","sitSeiza"] + [str(i) for i in range(44)]
     data = json.dumps(dict(asset=dict(extras=extras), animations=[dict(name=n) for n in names])).encode()
@@ -168,7 +188,8 @@ for version in (19, 35):
         header = struct.pack("<4sIII4s", b"glTF", 2, 32+len(data), len(data), b"JSON")
         z.writestr("assets/whale-portrait.glb", header + data + struct.pack("<I4sI", 4, b"BIN\\0", 0))
 `
-  const build = profile => execFileSync("python", ["-I","-B","-c",makePackages,profile], {cwd:folder})
+  const build = (profile, dir=folder, version=35) => execFileSync("python",
+    ["-I","-B","-c",makePackages,profile,String(version)], {cwd:dir})
   build("desktop")
   assert.equal(run("--identity").status, 1)
   build("headset")
@@ -182,4 +203,66 @@ for version in (19, 35):
   const checked = run("--check")
   assert.equal(checked.status, 0, checked.stdout)
   assert.equal(JSON.parse(checked.stdout).status, "readyForReview")
+
+  const args40 = ["--version", "40"]
+  const v40 = join(root, "build/portraits/v40/acceptance")
+  assert.equal(run("--init", ...args40).status, 0)
+  const path40 = join(v40, "observations.json")
+  assert.deepEqual(JSON.parse(readFileSync(path40, "utf8")).runs.map(r => r.version), [19,40,19,40,19,40])
+  assert.equal(run("--init", ...args40).status, 2)
+  assert.equal(run(...args40, "--identity").status, 1)
+  for (const v of [19,35]) copyFileSync(join(folder, "v"+v+".apk"), join(v40, v===19?"v19.apk":"v40.apk"))
+  assert.equal(run("--identity", ...args40).status, 1)
+  build("headset", v40, 40)
+  const id40 = run("--identity", ...args40)
+  assert.equal(id40.status, 0)
+  const sample = fixture(JSON.parse(id40.stdout), 40)
+  writeFileSync(path40, JSON.stringify(sample.form))
+  assert.equal(JSON.parse(run("--check", ...args40).stdout).status, "incomplete")
+  sample.logs.forEach((log,i) => writeFileSync(join(v40, `0${i+1}-v${sample.form.runs[i].version}.txt`), log))
+  const result = run("--check", ...args40)
+  assert.equal(result.status, 0, result.stdout)
+  for (const {render, diagnostics} of JSON.parse(result.stdout).rounds) {
+    assert.deepEqual(render.samples, {V19:600,V40:600})
+    assert.equal(render.numbers.find(row => row.metric === "renderP95Ms").V40, 10)
+    assert.equal(diagnostics.find(row => row.metric === "uiCallbackP95Ms").V40, 30)
+  }
+  assert.equal(run().stdout, checked.stdout)
+  assert.equal(run("--check", "--version", "35").stdout, checked.stdout)
+  assert.deepEqual(JSON.parse(readFileSync(path,"utf8")), form)
+
+  // Exercise the pair selection and APK checks with the same tiny fixtures.
+  // No Android/desktop build, private assets, network or git checkout needed.
+  const packageTest = `
+import json, shutil, sys
+from unittest.mock import patch
+from zipfile import ZipFile
+sys.path.insert(0, "tools")
+import whale_trial as trial
+for version in ("35", "40"):
+    base = trial.ROOT / f"build/portraits/v{version}"
+    pair = base / "acceptance"
+    control = trial.ROOT / "app/src/main/assets/whale-portrait.glb"
+    control.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(pair / "v19.apk") as z:
+        control.write_bytes(z.read("assets/whale-portrait.glb"))
+    def compile_clients(project, baseline):
+        assert baseline == control
+        shutil.copyfile(pair / "v19.apk", project.parent / "v19.apk")
+        shutil.copyfile(pair / f"v{version}.apk", project.parent / "app-debug.apk")
+        (project.parent / "app-debug-androidTest.apk").write_bytes(b"test")
+    sys.argv = ["whale_trial.py", "--version", version, "--pair"]
+    with patch.object(trial, "stage"), patch.object(trial, "candidates", return_value=(None,None,None)), \\
+         patch.object(trial, "compile_clients", compile_clients), patch.object(trial.subprocess, "run") as check, \\
+         patch.object(trial, "package_clients", return_value={}):
+        trial.main()
+        assert check.call_args.args[0][-1] == "--v"+version
+    review, = (base / "trial").glob("run-*/review.json")
+    assert json.loads(review.read_text())["control"]["portrait"] == trial.digest(control)
+`
+  execFileSync("python", ["-I", "-B", "-c", packageTest], {cwd:root})
+  const invalid = spawnSync("python", ["-I", "-B", "tools/whale_trial.py", "--version", "30", "--pair"],
+    {cwd:root, encoding:"utf8"})
+  assert.equal(invalid.status, 2)
+  assert.match(invalid.stderr, /--pair requires/)
 })

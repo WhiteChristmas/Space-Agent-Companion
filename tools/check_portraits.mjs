@@ -85,6 +85,9 @@ for(const role of trial?["whale"]:["whale","dragon"]){
       clips??=names
       assert.deepEqual(names,clips)
       assert.equal(names.length,48)
+      if(trial&&Number(trial.slice(3))>=40){
+        assert.deepEqual(doc.asset.extras.greetingStep,[47,46,0],"Missing V40 greeting step in Blender axes")
+      }
       for(const req of ["airHeart","slowBlink","yawn","tiptoe","curiousLean","tailGreeting","shiftWeight","doubleWave","offerHands","bashfulTurn","report","idle","talk","listen","think","wave","sitSeiza","jawLevel","blinkLevel","gazeLevel","gazePitch"]){
         assert.ok(names.includes(req),"VRM missing clip "+req)
       }

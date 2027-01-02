@@ -1,4 +1,4 @@
-"""Build private client packages and optional V35 comparison APKs offline."""
+"""Build private client packages and optional V35 or V40 comparison APKs offline."""
 
 import argparse
 import hashlib
@@ -158,11 +158,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     versions = json.loads(Path(__file__).with_name("whale_versions.json").read_text(encoding="utf8"))
     parser.add_argument("--version", choices=versions, default="30")
-    parser.add_argument("--pair", action="store_true", help="Also build the V19 control and instrumentation for V35")
+    parser.add_argument("--pair", action="store_true", help="Also build the V19 control and instrumentation for V35 or V40")
     args = parser.parse_args()
     version = args.version
-    if args.pair and version != "35":
-        parser.error("--pair requires --version 35")
+    if args.pair and version not in ("35", "40"):
+        parser.error("--pair requires --version 35 or --version 40")
     baseline = ROOT / "app/src/main/assets/whale-portrait.glb" if args.pair else None
     if baseline and (not baseline.is_file() or baseline.resolve() != baseline):
         parser.error("Missing local V19 control model")
@@ -183,7 +183,7 @@ def main():
         from whale_apk_identity import identity
 
         control = identity(output / "v19.apk", 19)
-        candidate = identity(output / "app-debug.apk", 35)
+        candidate = identity(output / "app-debug.apk", int(version))
         if control["code"] != candidate["code"] or control["portrait"] != digest(baseline):
             raise ValueError("Control model or application code mismatch")
         report["control"] = control
